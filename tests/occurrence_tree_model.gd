@@ -71,7 +71,7 @@ func run_robustness() -> void:
 	check("a local Fix writes the flag into the held answer and drops the old constraint", old["children"][0]["fixed"] and old["children"][0]["constraint"] == null and Model.state_of(old["children"][0], []) == "fixed")
 
 
-const SKIPPED_KINDS := ["live_part", "live_part_filter", "live_part_restore"] ## the build tree's section 13 waits for Phase C (T2); skipped by name, never by default
+const SKIPPED_KINDS := [] ## kinds this model does not implement yet, skipped by name, never by default (C8: the three live_part kinds run now; nothing is skipped)
 
 
 func run_vectors() -> void:
@@ -95,6 +95,20 @@ func run_vectors() -> void:
 				var got: Array = Model.visible_rows(tree, c["open"], bool(c["grouping"]), c["unsaved_part_ids"], c["features"])
 				diff = first_difference(got, c["expected"])
 				ok = diff == ""
+			"live_part":
+				var live_got: Array = Model.visible_rows(tree, c["open"], bool(c["grouping"]), c["unsaved_part_ids"], c["features"], {"live": c["live"]})
+				diff = first_difference(live_got, c["expected"])
+				ok = diff == ""
+			"live_part_filter":
+				var live_res: Dictionary = Model.filtered_rows(tree, c["query"], c["open"], bool(c["grouping"]), c["unsaved_part_ids"], c.get("features", {}), c["live"])
+				diff = first_difference(live_res["rows"], c["expected"]["rows"])
+				if diff == "" and not same(live_res["unknown"], c["expected"]["unknown"]):
+					diff = "unknown: got %s want %s" % [JSON.stringify(live_res["unknown"]), JSON.stringify(c["expected"]["unknown"])]
+				ok = diff == ""
+			"live_part_restore":
+				var live_kept: Array = Model.restore_open_keys(tree, c["stored"], int(c["limit"]), c["live"])
+				ok = same(live_kept, c["expected"])
+				diff = "got %s want %s" % [JSON.stringify(live_kept), JSON.stringify(c["expected"])]
 			"reveal":
 				var keys: Array = Model.reveal_keys(tree, c["path"], bool(c["grouping"]))
 				ok = same(keys, c["expected"])
@@ -116,7 +130,7 @@ func run_vectors() -> void:
 			failed += 1
 			print("VECTOR FAILED ", c["name"], ": ", diff)
 		check("vector %s" % c["name"], ok)
-	check("every one of the %d vector cases run passes (rows, reveal, filter and restore run; the %d live_part cases skipped by name)" % [doc["cases"].size() - skipped, skipped], failed == 0 and ran.get("rows", 0) >= 30 and ran.get("reveal", 0) >= 6 and ran.get("filter", 0) >= 32 and ran.get("restore", 0) >= 7)
+	check("every one of the %d vector cases run passes (rows, reveal, filter, restore and, C8, the three live_part kinds; %d skipped by name)" % [doc["cases"].size() - skipped, skipped], failed == 0 and skipped == 0 and ran.get("rows", 0) >= 30 and ran.get("reveal", 0) >= 6 and ran.get("filter", 0) >= 32 and ran.get("restore", 0) >= 7 and ran.get("live_part", 0) >= 12 and ran.get("live_part_filter", 0) >= 14 and ran.get("live_part_restore", 0) >= 1)
 
 
 func _initialize() -> void:

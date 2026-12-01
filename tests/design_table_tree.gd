@@ -73,6 +73,7 @@ func _initialize() -> void:
 	# --- Table
 	bar("Table", ["occ_box"]).pressed.emit()
 	await process_frame
+	table.tree.show_tab("parts") # (C8: seating a part opens the window on BUILD, which has its own bar; the rows below are the PARTS tab's)
 	print("SMOKE Table puts that part on the table without carrying it: ", table.seated == box and box.has_meta("on_table") and not box.visible)
 	print("SMOKE ...and the row's actions now read as taken: ", bar("Table", ["occ_box"]).disabled)
 	bar("Table", ["occ_cyl"]).pressed.emit()

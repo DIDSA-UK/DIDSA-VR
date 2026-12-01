@@ -83,7 +83,7 @@ func _initialize() -> void:
 	check("1. row 100 (Box, in the arena) is drawn, selected, and the bar's Table is enabled (%d enabled)" % tables.size(), tables.size() == 1 and win._row_controls.has("occ_box") and win._bar_buttons.is_ancestor_of(tables[0]))
 	(tables[0] as Button).pressed.emit()
 	await frames(2)
-	check("1. Table seats the part and the window shows Build", table.seated != null and win.current_tab() == "build" and win.scroll_target == win._build_scroll)
+	check("1. Table seats the part and the window shows Build", table.seated != null and win.current_tab() == "build" and win.scroll_target == win._rows_scroll)
 	win._rebuild_rows() # (something redraws the parts list while Build shows)
 	await frames(1)
 	win.show_tab("parts")
@@ -92,19 +92,17 @@ func _initialize() -> void:
 	var need: int = mini(win.row_count(), int(ceil(win._view_height() / step)) + 1 + 2 * win.POOL_MARGIN) # (C6: the bar of the selected row takes room, so the list is shorter than at the start and part of the pool is spare)
 	check("1. back on Parts the rows are drawn, at the same place (%d rows for %d needed, first %s, scroll %d)" % [names.size(), need, str(names[0]) if names.size() > 0 else "-", win._rows_scroll.scroll_vertical], names.size() == need and win._rows_scroll.scroll_vertical == int(98 * step) and "Box" in names)
 
-	# --- 2. reveal while Build shows
+	# --- 2. reveal while Build shows (C8: one list serves both tabs; each tab keeps its own scroll, and the parts list scrolls to the revealed row when it comes back)
 	table.return_part()
 	await frames(2)
 	win.show_tab("build")
 	await frames(2)
-	var build_before: int = win._build_scroll.scroll_vertical
 	win._rows_scroll.scroll_vertical = 0
-	win._rebuild_rows()
 	await win._reveal(["occ_149"])
 	await frames(2)
-	check("2. a reveal while Build shows does not scroll the Build list (%d -> %d) and scrolls the parts list (%d)" % [build_before, win._build_scroll.scroll_vertical, win._rows_scroll.scroll_vertical], win._build_scroll.scroll_vertical == build_before and win._rows_scroll.scroll_vertical > 5000)
+	check("2. a reveal while Build shows does not scroll the Build list (scroll %d)" % win._rows_scroll.scroll_vertical, win._rows_scroll.scroll_vertical == 0)
 	win.show_tab("parts")
-	await frames(2)
+	await frames(3)
 	check("2. ...and the revealed row is drawn when Parts shows again", "Part 149" in drawn_names() and win._row_controls.has("occ_149"))
 
 	# --- 3. a press across a re-bind, with real mouse events through the panel's viewport

@@ -110,18 +110,18 @@ func _initialize() -> void:
 	table.build.select("ch_box")
 	table.tree._rebuild_rows()
 	await frames(2)
-	print("SMOKE the flagged chamfer's row carries the note and its action strip offers Fix (an unflagged row's does not): ", BuildTree.reference_note(table.build.row("ch_box")) == "lost reference" and find_button(table.tree._build_rows, "Fix") != null)
+	print("SMOKE the flagged chamfer's row carries the note and its action strip offers Fix (an unflagged row's does not): ", BuildTree.reference_note(table.build.row("ch_box")) == "lost reference" and find_button(table.tree._bar_buttons, "Fix") != null)
 	table.build.select("fil_box")
 	table.tree._rebuild_rows()
 	await frames(2)
-	print("SMOKE ...an unflagged fillet's strip has no Fix: ", find_button(table.tree._build_rows, "Fix") == null)
+	print("SMOKE ...an unflagged fillet's strip has no Fix: ", find_button(table.tree._bar_buttons, "Fix") == null)
 	table.build.select("ch_box")
 	table.tree._rebuild_rows()
 	await frames(2)
 
 	# --- Fix, then Cancel
 	fake.calls.clear()
-	find_button(table.tree._build_rows, "Fix").pressed.emit()
+	find_button(table.tree._bar_buttons, "Fix").pressed.emit()
 	await settle(func() -> bool: return not ed.fixing.is_empty())
 	await settle(func() -> bool: return not calls_to("assembly-mesh.glb").is_empty())
 	var fetches := calls_to("assembly-mesh.glb")
@@ -133,7 +133,7 @@ func _initialize() -> void:
 	print("SMOKE Cancel rolls forward, leaves the mode and sends no PATCH: ", ed.fixing.is_empty() and table.build.rollback_to == "" and ed.state == "pick_plane" and calls_to("PATCH").is_empty() and (table.build.row("ch_box")["lost_references"] as Array).size() == 1)
 
 	# --- Fix, pick, Apply
-	find_button(table.tree._build_rows, "Fix").pressed.emit()
+	find_button(table.tree._bar_buttons, "Fix").pressed.emit()
 	await settle(func() -> bool: return not ed.fixing.is_empty() and ed.state == "pick_edges")
 	ed._hover_face = edge_hover("body_box", 9)
 	ed._toggle_edge()

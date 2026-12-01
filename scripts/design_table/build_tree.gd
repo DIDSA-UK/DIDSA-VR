@@ -356,3 +356,69 @@ static func faces_of(feature_id: String, tri_body_ids: Array, tri_face_ids: Arra
 static func entity(kind: String, body_id: String, index: int) -> Dictionary:
 	## What FaceHighlight.set_set takes for one face or edge.
 	return {"kind": kind, "body_id": body_id, "index": index, "key": TopologyPick.entity_key(kind, body_id, index)}
+
+
+static func live_part(features: Array, names: Array, body_ids: Array, hidden_ids: Array, rolled_ids: Array, planes_hidden: bool) -> Dictionary:
+	## C8: the part on the table as spec section 13's `live` input (the live row is the part opened alone, key ""): its features in build order with their state flags (a
+	## reference the backend says is lost carries the words for the bar; `moved_reference` is the amber one), and its bodies, surfaces and curves (a body id's feature
+	## says which: "Body 1", "Surface 1", "Curve 1"). A hidden feature's body is not in the table's copy, so a hidden feature that makes one is listed as a hidden row of its
+	## own. The three reference planes show and hide together (the visibility drawer's one switch), so they carry the one flag.
+	var feats: Array = []
+	var by_id := {}
+	for i in features.size():
+		var f: Dictionary = features[i]
+		var id := str(f.get("id", ""))
+		var counts := reference_counts(f)
+		feats.append({
+			"id": id, "label": str(names[i]) if i < names.size() else label(str(f.get("type", ""))), "type": str(f.get("type", "")),
+			"lost_reference": reference_note(f) if int(counts["lost"]) > 0 else null,
+			"moved_reference": int(counts["moved"]) > 0,
+			"pending_detail": bool(f.get("pending_detail", false)),
+			"rolled_back": rolled_ids.has(id),
+			"hidden": hidden_ids.has(id),
+		})
+		by_id[id] = f
+	var made := {"bodies": [], "surfaces": [], "curves": []}
+	var seen := {}
+	var order := {} # feature id -> its place in build order (the stable order the rows are numbered in)
+	for i in feats.size():
+		order[str(feats[i]["id"])] = i
+	for body in body_ids:
+		var base := base_id(str(body))
+		seen[base] = true
+		(made[_bucket_of(by_id.get(base, {}))] as Array).append({"id": str(body), "hidden": false, "at": int(order.get(base, feats.size()))})
+	for entry in feats:
+		var id: String = entry["id"]
+		if bool(entry["hidden"]) and not bool(entry["rolled_back"]) and not seen.has(id) and _makes_body(by_id[id]):
+			(made[_bucket_of(by_id[id])] as Array).append({"id": id, "hidden": true, "at": int(order[id])})
+	var nouns := {"bodies": "Body", "surfaces": "Surface", "curves": "Curve"}
+	for bucket in made:
+		var items: Array = made[bucket]
+		items.sort_custom(func(x, y): return int(x["at"]) < int(y["at"]) or (int(x["at"]) == int(y["at"]) and str(x["id"]) < str(y["id"])))
+		var n := 0
+		for item in items:
+			n += 1
+			item["label"] = "%s %d" % [nouns[bucket], n] # (numbered in build order, so hiding a feature never renames the others)
+			item.erase("at")
+	return {"key": "", "features": feats, "bodies": made["bodies"], "surfaces": made["surfaces"], "curves": made["curves"],
+		"default_planes_hidden": {"xy": planes_hidden, "xz": planes_hidden, "yz": planes_hidden}}
+
+
+static func _bucket_of(f: Dictionary) -> String:
+	match str(f.get("type", "")):
+		"surface":
+			return "surfaces"
+		"curve", "curve_3d", "spline_3d":
+			return "curves"
+	return "bodies"
+
+
+const BODY_MAKERS := ["extrude", "revolve", "loft", "sweep", "import", "gear", "rack", "bevel_gear", "spring", "surface", "curve", "curve_3d", "spline_3d"]
+
+
+static func _makes_body(f: Dictionary) -> bool:
+	## Does the feature make a body, surface or curve of its own (so hiding it leaves a hidden row)? A fillet, chamfer, shell, pattern, cut and the like change one.
+	var type := str(f.get("type", ""))
+	if (type == "extrude" and str(f.get("extrude_type", "boss")) == "cut") or (["revolve", "loft", "sweep"].has(type) and str(f.get("mode", "boss")) == "cut"):
+		return false # (a cut makes no body: an extrude's flag is `extrude_type`, the others' `mode`)
+	return BODY_MAKERS.has(type)
