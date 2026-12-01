@@ -76,7 +76,7 @@ func _initialize() -> void:
 	await wait_for(func() -> bool: return table.build.features.size() == 3)
 	var b = table.build
 	print("SMOKE the Build tree lists what built the part, in order: ", filleted["ok"] and b.features.map(func(f): return f["type"]) == ["sketch", "extrude", "fillet"] and b.names == ["Sketch 1", "Extrude 1", "Fillet 1"], " ", b.names)
-	var rows: Array = table.tree._build_rows.get_children().filter(func(c): return c is Button and not c.text.begins_with("Body ")).map(func(c): return c.text)
+	var rows: Array = table.tree.visible_lines().filter(func(l): return str(l.get_meta("desc", {}).get("srow", {}).get("key", "")).begins_with("#feature:")).map(func(l): return (l.get_child(2) as Button).text) # (C8: the feature rows of the shared list, in build order)
 	print("SMOKE ...and the window shows them with their numbers: ", rows.size() == 3 and rows[1].contains("Boss 12 mm") and rows[2].contains("R 2 mm"), " ", rows)
 	var extrude_id: String = b.features[1]["id"]
 	var sketch_id: String = b.features[0]["id"]
