@@ -380,6 +380,10 @@ func _initialize() -> void:
 	check("7b. C7-1: Save As carries the open room tree's rows to the new file's key (%s)" % str(main._settings.tree_open_keys("user://tree_c7_b.didsa#room:S")), main._settings.tree_open_keys("user://tree_c7_b.didsa#room:S") == ["sub"] and t2._doc_key == "user://tree_c7_b.didsa#room:S")
 	main._opened_native_path = "user://tree_c7.didsa"
 	t2._doc_key = ROOM_KEY
+	# (C9's review) a feature added on the table reaches an open room tree too, not only the table's own
+	var gen_features: int = t2._features_gen
+	main.design_table.part_edited.emit("K")
+	check("7b. a part edited on the design table makes the room tree read the features under its rows again (generation %d -> %d)" % [gen_features, t2._features_gen], t2._features_gen == gen_features + 1)
 	# C7-2: docked on the first open only
 	check("7b. C7-2: the first open docked the tree at the console's left", t2.position.x < 0.0)
 	t2.transform = Transform3D(Basis(), Vector3(1.0, 2.0, 3.0))

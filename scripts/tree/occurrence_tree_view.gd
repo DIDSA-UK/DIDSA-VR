@@ -1857,6 +1857,16 @@ func _rebuild_feature_bar() -> void:
 		_bar_row = {}
 		_bar_hint.text = scope.bar_prompt()
 		return
+	var current := {}
+	for f in (_features.get(str(_feature_sel["owner_key"]), {}) as Dictionary).get("rows", []):
+		if str(f["id"]) == str(_feature_sel["id"]):
+			current = f
+	if current.is_empty():
+		_feature_sel = {} # (the list was read again and the feature is not in it: taken back on the table, or the part went)
+		_bar_row = {}
+		_bar_hint.text = scope.bar_prompt()
+		return
+	_feature_sel["label"] = str(current["label"]) # (a feature before it was taken back renumbers the ones after it)
 	var sel := _feature_sel.duplicate()
 	var greyed: PackedStringArray = []
 	for action in scope.feature_actions(_main, owner):

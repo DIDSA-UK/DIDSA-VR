@@ -589,6 +589,15 @@ func _add_design_table() -> void:
 	add_child(table)
 	table.setup($XROrigin3D/LeftController, $XROrigin3D/RightController, $XROrigin3D/XRCamera3D, self, _mates_tool)
 	design_table = table
+	table.part_edited.connect(_on_part_edited)
+
+
+func _on_part_edited(part_id: String) -> void:
+	## A feature was added or taken back on the table: the features the trees read under that part's rows are out of date (the table's own PARTS tab hears it itself).
+	if _assembly_tree_window != null:
+		_assembly_tree_window.note_part_edited(part_id)
+	if room_manager != null:
+		room_manager.note_part_edited(part_id)
 
 
 func _add_wrist_tablet() -> void:

@@ -211,9 +211,29 @@ func _initialize() -> void:
 	# --- 2. stale answers
 	var before_edit: int = feature_count_in("/parts/PART_BOX/features")
 	box_features = [{"id": "f1", "type": "sketch"}, {"id": "f2", "type": "extrude"}, {"id": "f3", "type": "fillet"}, {"id": "f4", "type": "chamfer"}]
-	world.note_part_edited("PART_BOX")
+	table.part_edited.emit("PART_BOX") # (main hears the table's edit and tells the World tree: a tree that is not the table's own)
 	var refreshed: bool = await until(func() -> bool: return feature_labels(world).size() == 6)
 	check("2. a part edited on the table is read again (one more read: %d -> %d) and the new list stands (%s)" % [before_edit, feature_count_in("/parts/PART_BOX/features"), str(feature_labels(world))], refreshed and feature_count_in("/parts/PART_BOX/features") == before_edit + 1 and feature_labels(world).slice(0, 4) == ["Sketch 1", "Extrude 1", "Fillet 1", "Chamfer 1"])
+	# the selected feature is checked against the list read again
+	var chk := [{"id": "f1", "type": "sketch"}, {"id": "f2", "type": "extrude"}, {"id": "f3", "type": "extrude"}]
+	box_features = chk
+	table.part_edited.emit("PART_BOX")
+	await until(func() -> bool: return feature_labels(world).size() == 5)
+	select_feature(world, "s1/occ_box#feature:f3")
+	check("2. (setup) the third feature is 'Extrude 2' and the bar says so: %s" % world._bar_hint.text, str(world._feature_sel.get("label", "")) == "Extrude 2" and world._bar_hint.text.contains("Extrude 2"))
+	box_features = [chk[0], chk[2]]
+	table.part_edited.emit("PART_BOX")
+	await until(func() -> bool: return feature_labels(world).size() == 4)
+	await frames(2)
+	check("2. the second extrude was taken back: the selected feature is now 'Extrude 1' on its row and in the bar (%s)" % world._bar_hint.text, str(world._feature_sel.get("label", "")) == "Extrude 1" and world._bar_hint.text.contains("Extrude 1") and not world._bar_hint.text.contains("Extrude 2"))
+	box_features = [chk[0]]
+	table.part_edited.emit("PART_BOX")
+	await until(func() -> bool: return feature_labels(world).size() == 3)
+	await frames(2)
+	check("2. the selected feature taken back: the selection and its bar action go (%s)" % world._bar_hint.text, world._feature_sel.is_empty() and world._bar_buttons.get_child_count() == 0 and world._bar_hint.text == world.scope.bar_prompt())
+	box_features = [{"id": "f1", "type": "sketch"}, {"id": "f2", "type": "extrude"}, {"id": "f3", "type": "fillet"}, {"id": "f4", "type": "chamfer"}]
+	table.part_edited.emit("PART_BOX")
+	await until(func() -> bool: return feature_labels(world).size() == 6)
 	hold = true
 	var old_list := box_features.duplicate(true)
 	box_features = [{"id": "g1", "type": "gear"}]
