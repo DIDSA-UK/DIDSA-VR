@@ -167,21 +167,21 @@ static func actions_for(row: Dictionary, ctx: Dictionary = {}) -> Array:
 	return out
 
 
-static func delete_warning(row: Dictionary, used: int) -> String:
+static func delete_warning(row: Dictionary, used: int, shared_owner: bool = false) -> String:
 	## What the second press of Delete says besides the mates: deleting an occurrence INSIDE a sub-assembly edits that sub-assembly's Part, so every placement
 	## of it changes (B3). "" for a top-level row.
-	if kind_of(row) != KIND_NESTED or used < 2:
+	if (kind_of(row) != KIND_NESTED and not shared_owner) or used < 2: # (`shared_owner`: the tree's root Part is itself placed elsewhere, as a room's is: a top-level row edits it too)
 		return ""
 	return "edits all %d placements of its assembly" % used
 
 
-static func delete_hint(row: Dictionary, used: int) -> String:
+static func delete_hint(row: Dictionary, used: int, shared_owner: bool = false) -> String:
 	## What the bar says after the first press of Delete, besides the mates: the placements warning, or (nested row, `used` -1: the read of its assembly's placements
 	## failed) that the count is unknown, so a second press is not taken to be safe for want of a warning. "" when there is nothing to say.
-	var warning := delete_warning(row, used)
+	var warning := delete_warning(row, used, shared_owner)
 	if warning != "":
 		return "Delete %s" % warning
-	if kind_of(row) == KIND_NESTED and used < 0:
+	if (kind_of(row) == KIND_NESTED or shared_owner) and used < 0:
 		return "Delete: could not check how many times its assembly is placed (it may change every placement)"
 	return ""
 

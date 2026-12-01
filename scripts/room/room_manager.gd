@@ -572,6 +572,7 @@ func _replay(owner_part_id: String, occurrence_id: String, snapshot: Dictionary,
 
 
 func _mark_dirty() -> void:
+	refresh_room_trees()
 	if _main != null and _main.has_method("mark_dirty"):
 		_main.mark_dirty()
 	if _main != null and _main.has_method("refresh_assembly_tree"):
@@ -611,6 +612,24 @@ func _update_drop_cues() -> void:
 func configure_backend(url: String, key: String) -> void:
 	_backend_url = url
 	_api_key = key
+	for r in rooms:
+		if is_instance_valid(r) and is_instance_valid(r.tree_window):
+			r.tree_window.configure_backend(url, key)
+
+
+func backend_url() -> String:
+	return _backend_url
+
+
+func api_key() -> String:
+	return _api_key
+
+
+func refresh_room_trees() -> void:
+	## Something under a room's Part changed (a part added or deleted, the room re-read): the open rooms' trees are read again in place.
+	for r in rooms:
+		if is_instance_valid(r) and is_instance_valid(r.tree_window):
+			r.tree_window.request_refresh()
 
 
 func room_for_part(part_id: String) -> Node:

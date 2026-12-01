@@ -359,8 +359,8 @@ func _on_row_selected(row: Dictionary) -> void:
 
 func _on_world_selection(node: Node3D, level: Dictionary) -> void:
 	## World -> tree: the laser (or a tree press) selected something. Expands the rows above it, marks its row and scrolls it into view.
-	if node == null:
-		if _has_selected:
+	if node == null or not scope.owns_node(node):
+		if _has_selected: # (C7: a pick in another room, or in the world, is not a row of this tree: the pick moved off what was marked here)
 			_has_selected = false
 			_selected = []
 			call_deferred("_rebuild_rows")
@@ -1142,10 +1142,9 @@ func expand_to_selection() -> void:
 
 
 func _document_key() -> String:
-	## The one place the remembered rows' key is decided: the document's file path, or "" when it has none (then nothing is stored or restored).
-	if _main == null or not _main.has_method("tree_document_key"):
-		return ""
-	return str(_main.tree_document_key())
+	## The one place the remembered rows' key is decided (the scope's: the document's file path, or a room's Part), or "" when there is none (then nothing is stored or
+	## restored).
+	return scope.document_key(_main)
 
 
 func _restore_open_rows(resp: Dictionary, rows: Array) -> void:
@@ -1913,10 +1912,11 @@ func _on_delete_pressed(row: Dictionary) -> void:
 	var e = _main.room_manager.edit_api()
 	if e != null:
 		_delete_mates = await e.mates_naming(owner, occ)
-		if Model.kind_of(row) == Model.KIND_NESTED:
-			_delete_used = await e.instance_count(_root_part_id, owner) # B3: a nested delete edits the sub-assembly's Part, so every placement of it
+		var shared: bool = scope.shares_root_part()
+		if Model.kind_of(row) == Model.KIND_NESTED or shared:
+			_delete_used = await e.instance_count(scope.count_root(_main, _root_part_id), owner) # (C7: a room's tree counts from the WORLD's root: its own Part is placed too) B3: a nested delete edits the sub-assembly's Part, so every placement of it
 		_rebuild_rows()
-		var hint := Model.delete_hint(row, _delete_used)
+		var hint := Model.delete_hint(row, _delete_used, shared)
 		if hint != "" and _bar_hint != null:
 			_bar_hint.text = "%s  ·  %s" % [str(row.get("name", "")), hint]
 

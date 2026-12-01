@@ -48,6 +48,7 @@ var _grid_scale := -1.0 ## the content scale the grid step was last worked out f
 var handles: Node3D ## room_handles.gd: the face handles and the move bar
 var start_buttons: Node3D ## start_buttons.gd: "New assembly" / "Open assembly..." while the room is empty (null until the manager makes it)
 var console: Node3D ## room_console.gd: this room's own controls (null until the manager makes it, and in tests with no headset nodes)
+var tree_window: Node3D ## room_tree_window.gd: this room's docked tree (C7), a child of the console; made the first time its Tree button is pressed
 var _bounds := AABB() ## the content's bounds in content_root's own (mm) frame
 
 

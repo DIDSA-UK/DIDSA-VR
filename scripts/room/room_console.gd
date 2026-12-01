@@ -21,6 +21,7 @@ var _world_button: Button
 var _push_button: Button
 var _fly_button: Button
 var _delete_button: Button
+var tree_window: Node3D ## C7: the room's docked tree (room_tree_window.gd), made on the first press of Tree; a child of this console, so it moves with it
 var _refresh_left := 0.0
 var _pedestal: MeshInstance3D
 var _pedestal_ring: MeshInstance3D
@@ -82,11 +83,28 @@ func _build_content() -> Control:
 	_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(_note_label)
-	var close_button := Button.new()
-	close_button.text = "Close room"
-	close_button.pressed.connect(func() -> void: manager.close_room(room))
-	box.add_child(close_button)
+	var close_row := HBoxContainer.new()
+	close_row.add_theme_constant_override("separation", 6)
+	var tree_button := _make_button("Tree", _on_tree_pressed) # (C7: the room's own tree, docked beside this console)
+	tree_button.tooltip_text = "The room's assembly tree"
+	close_row.add_child(tree_button)
+	var close_button := _make_button("Close room", func() -> void: manager.close_room(room))
+	close_row.add_child(close_button)
+	box.add_child(close_row)
 	return box
+
+
+func _on_tree_pressed() -> void:
+	## Opens the room's tree beside the console, or puts it away (it keeps its place and what it had open).
+	if tree_window == null or not is_instance_valid(tree_window):
+		tree_window = load("res://scripts/room/room_tree_window.gd").new() # (loaded here: the tree's script preloads this one for uses_text)
+		tree_window.name = "Tree"
+		add_child(tree_window)
+		tree_window.setup_for_room(room, manager, _main, _left, _right, _camera)
+		room.tree_window = tree_window
+		tree_window.open()
+		return
+	tree_window.toggle()
 
 
 func _make_button(text: String, callback: Callable) -> Button:
