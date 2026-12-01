@@ -79,6 +79,8 @@ func show_tab(which: String) -> void:
 	_tab_build.set_pressed_no_signal(which == "build")
 	_query = ""
 	_unknown_tokens = []
+	if which == "build":
+		_build_dirty = false # (the rebuild below draws it fresh)
 	_toolbar.visible = which == "parts" # (Refresh, Collapse and To selection are the assembly tree's)
 	_sync_fold_button() # (the grouping switch is the assembly tree's: hidden on BUILD)
 	if which == "parts":

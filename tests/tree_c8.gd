@@ -54,6 +54,8 @@ func _initialize() -> void:
 	check("review: hiding a feature never renames the bodies (numbered in build order: a stays Body 1 while hidden)", shown["bodies"].map(func(b): return b["label"]) == ["Body 1", "Body 2"] and a_hidden["bodies"].map(func(b): return [b["id"], b["label"], b["hidden"]]) == [["a", "Body 1", true], ["b", "Body 2", false]])
 	var f_hidden := BuildTree.live_part(two, BuildTree.names(two), ["a", "b"], ["f"], [], false)
 	check("review: a hidden fillet (it changes a body, it makes none) leaves no hidden Body row; a hidden cut neither", f_hidden["bodies"].size() == 2 and BuildTree.live_part([{"type": "extrude", "id": "c", "extrude_type": "cut"}], ["Extrude 1"], [], ["c"], [], false)["bodies"].is_empty())
+	var cuts := [{"type": "revolve", "id": "r", "mode": "cut"}, {"type": "loft", "id": "l", "mode": "cut"}, {"type": "sweep", "id": "w", "mode": "cut"}, {"type": "revolve", "id": "r2", "mode": "boss"}]
+	check("review: a hidden revolve, loft or sweep in cut mode leaves no Body row either (their flag is `mode`); a boss one does", BuildTree.live_part(cuts, BuildTree.names(cuts), [], ["r", "l", "w", "r2"], [], false)["bodies"].map(func(b): return b["id"]) == ["r2"])
 	var rows: Array = Model.visible_rows({"part_id": "P", "part_name": "Part", "kind": "part", "children": []}, ["#bodies", "#planes"], false, [], {}, {"live": live})
 	check("the model lists them: root, Bodies (3), Planes (3 + 1), then the six features", rows.map(func(r): return r["kind"]) == ["root", "bodies_folder", "body", "body", "body", "planes_folder", "default_plane", "default_plane", "default_plane", "feature", "feature", "feature", "feature", "feature", "feature", "feature"] and rows[5]["count"] == 4)
 

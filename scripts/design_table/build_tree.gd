@@ -419,6 +419,6 @@ const BODY_MAKERS := ["extrude", "revolve", "loft", "sweep", "import", "gear", "
 static func _makes_body(f: Dictionary) -> bool:
 	## Does the feature make a body, surface or curve of its own (so hiding it leaves a hidden row)? A fillet, chamfer, shell, pattern, cut and the like change one.
 	var type := str(f.get("type", ""))
-	if type == "extrude" and str(f.get("extrude_type", "boss")) == "cut":
-		return false
+	if (type == "extrude" and str(f.get("extrude_type", "boss")) == "cut") or (["revolve", "loft", "sweep"].has(type) and str(f.get("mode", "boss")) == "cut"):
+		return false # (a cut makes no body: an extrude's flag is `extrude_type`, the others' `mode`)
 	return BODY_MAKERS.has(type)
