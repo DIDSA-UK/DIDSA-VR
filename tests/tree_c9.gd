@@ -27,6 +27,7 @@ var box_features: Array = [
 	{"id": "f1", "type": "sketch"}, {"id": "f2", "type": "extrude"}, {"id": "f3", "type": "fillet"},
 ]
 var cyl_features_fail := false
+var box_features_fail := false
 
 
 func check(what: String, ok: bool) -> void:
@@ -75,6 +76,8 @@ func answer(method: int, path: String, _body) -> Dictionary:
 	if method == HTTPClient.METHOD_GET and path.begins_with("/parts/R/assembly-tree"):
 		return {"ok": true, "json": tree_answer(path.contains("status=true")), "error": ""}
 	if method == HTTPClient.METHOD_GET and path == "/parts/PART_BOX/features":
+		if box_features_fail:
+			return {"ok": false, "json": null, "code": 500, "detail": "", "error": "blip"}
 		var snapshot := box_features.duplicate(true) # (the list as it was when the request went out: a held answer is a stale one)
 		while hold:
 			await process_frame
@@ -234,6 +237,18 @@ func _initialize() -> void:
 	box_features = [{"id": "f1", "type": "sketch"}, {"id": "f2", "type": "extrude"}, {"id": "f3", "type": "fillet"}, {"id": "f4", "type": "chamfer"}]
 	table.part_edited.emit("PART_BOX")
 	await until(func() -> bool: return feature_labels(world).size() == 6)
+	# a re-read that fails says nothing about the selected feature
+	select_feature(world, "s1/occ_box#feature:f2")
+	box_features_fail = true
+	table.part_edited.emit("PART_BOX")
+	await until(func() -> bool: return bool(world._features.get("s1/occ_box", {}).get("failed", false)))
+	await frames(2)
+	check("2. a re-read that fails keeps the selected feature and its bar (%s)" % world._bar_hint.text, str(world._feature_sel.get("id", "")) == "f2" and world._bar_hint.text.contains("Extrude 1"))
+	box_features_fail = false
+	table.part_edited.emit("PART_BOX")
+	await until(func() -> bool: return feature_labels(world).size() == 6)
+	await frames(2)
+	check("2. ...and the list that is read next lists it again, still selected", str(world._feature_sel.get("id", "")) == "f2" and feature_labels(world).has("Extrude 1"))
 	hold = true
 	var old_list := box_features.duplicate(true)
 	box_features = [{"id": "g1", "type": "gear"}]
