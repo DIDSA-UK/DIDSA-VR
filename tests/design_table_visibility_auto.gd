@@ -38,7 +38,7 @@ func _initialize() -> void:
 	await ed.apply_feature()
 	var ex: String = ed.feature_stack.back()
 	print("SMOKE a confirmed extrude hides the sketch it consumed: ", b.is_hidden(sk) and main.hidden_feature_ids() == [sk] and b.auto_hidden.get(sk, []) == [ex])
-	print("SMOKE ...the tree row says 'seed of Extrude 1', not just 'hidden': ", b.auto_note(sk) == "seed of Extrude 1" and table.tree._build_rows.find_children("*", "Button", true, false).any(func(x): return x.text.begins_with("Sketch 1") and x.text.contains("seed of Extrude 1")))
+	print("SMOKE ...the tree row says 'seed of Extrude 1', not just 'hidden': ", b.auto_note(sk) == "seed of Extrude 1" and table.tree._rows_box.find_children("*", "Button", true, false).any(func(x): return x.text.begins_with("Sketch 1") and x.text.contains("seed of Extrude 1")))
 	print("SMOKE ...and the extrude itself is not hidden: ", not b.is_hidden(ex))
 
 	# Undo / Redo

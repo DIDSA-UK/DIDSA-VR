@@ -76,7 +76,7 @@ func _initialize() -> void:
 	await wait_for(func() -> bool: return table.build.features.size() == 2)
 	var b = table.build
 	var kinds: Array = b.features.map(func(f): return f["type"])
-	print("SMOKE the Build tree lists the sketch and the revolve, with its angle: ", kinds == ["sketch", "revolve"] and b.names == ["Sketch 1", "Revolve 1"] and str(b.features[1].get("angle")) == "360.0" and table.tree._build_rows.find_children("*", "Button", true, false).any(func(x): return x.text.contains("Boss 360 deg")))
+	print("SMOKE the Build tree lists the sketch and the revolve, with its angle: ", kinds == ["sketch", "revolve"] and b.names == ["Sketch 1", "Revolve 1"] and str(b.features[1].get("angle")) == "360.0" and table.tree._rows_box.find_children("*", "Button", true, false).any(func(x): return x.text.contains("Boss 360 deg")))
 	var revolve_id: String = b.features[1]["id"]
 	await b.edit_typed(revolve_id, "180")
 	var half_ok: bool = await wait_for(func() -> bool: return absf(node.get_aabb().size.z - 30.0) < 1.5 and absf(node.get_aabb().size.x - 60.0) < 1.0)

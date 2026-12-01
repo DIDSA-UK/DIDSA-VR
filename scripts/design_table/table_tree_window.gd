@@ -1,8 +1,9 @@
 extends "res://scripts/tree/occurrence_tree_view.gd"
 ## The tree at the design table's left, from John's sketch. Two tabs:
-##   BUILD  the part on the table's own build tree, the flat app's part-design-lens tree: every feature that made it (planes, sketches,
-##          extrudes, fillets...) in order, with Edit / Hide / Roll back / Delete on the selected row (the logic is table_build.gd, this
-##          is only its view). It opens as soon as a part goes on the table.
+##   BUILD  the part on the table as the LIVE PART of spec section 13 (C8), drawn by the same component as PARTS (one list, one bottom bar): the Bodies, Planes,
+##          Surfaces and Curves folders, then every feature that made it in build order. What the selected row can do (Edit, Fix, Lines, Hide / Show, Roll
+##          back / forward, Delete; a folder's Hide / Show; the part's Rename) is in the bottom bar (Model.build_actions); the logic is table_build.gd, this is only
+##          its view. It opens as soon as a part goes on the table.
 ##   PARTS  the one occurrence tree component (C6, scripts/tree/occurrence_tree_view.gd) with the Table scope (occurrence_tree_scope.gd): the world's
 ##          assembly, its rows, Find, the bottom bar. Select a row; the bar adds two actions to the World tree's (Fix, Hide, Isolate, Rename, Room, Delete):
 ##   Table  puts that part on the table to edit it, without carrying it there;
@@ -18,15 +19,14 @@ var table ## design_table.gd
 var _new_part_button: Button
 var _tab_build: Button
 var _tab_parts: Button
-var _parts_pane: Control
-var _build_pane: Control
-var _parts_scroll: ScrollContainer
-var _build_scroll: ScrollContainer
-var _rename_button: Button
-var _build_title: Label
-var _build_rows: VBoxContainer
+var _parts_pane: Control ## the one pane: the shared component's list and bar (both tabs draw into it)
 var _tab := "parts"
 var _build_dirty := false
+var _build_open := {} ## the live part's open folder keys (spec 13: they start closed)
+var _build_key := NO_KEY ## the selected row that is not a feature or a body: "" the part's own row, a folder's or a default plane's key
+var _build_srows: Array = [] ## the rows listed at the last rebuild
+var _build_part_seen := "" ## the Part the open folders and the selection belong to
+const NO_KEY := "-" ## (no such row key: nothing of the other kinds is selected)
 @export var dock_position := Vector3(-0.50, 0.20, 0.06) ## in the console's frame
 @export var dock_yaw_degrees: float = 24.0 ## turns the panel in towards the slab
 
@@ -59,23 +59,26 @@ func attach_build(build) -> void:
 	## window opens on it as soon as a part goes on the table.
 	build.changed.connect(_on_build_changed)
 	table.editor.state_changed.connect(func(_state: String) -> void: _on_build_changed()) # the sketch rows offer "Lines" while curves are being picked
+	build.visibility.changed.connect(_on_build_changed) # (a reference-plane switch moved: the Planes folder's rows follow it)
 	table.part_seated.connect(func(_part: Node3D) -> void: show_tab("build"))
 
 
 func show_tab(which: String) -> void:
+	## One list serves both tabs (C8): switching draws the other tab's rows into it, with its own bar. A Find query belongs to the tab it was typed on.
 	_tab = which
 	if _parts_pane == null:
 		return
-	_parts_pane.visible = which == "parts"
-	_build_pane.visible = which == "build"
 	_tab_parts.set_pressed_no_signal(which == "parts")
 	_tab_build.set_pressed_no_signal(which == "build")
-	scroll_target = _parts_scroll if which == "parts" else _build_scroll
-	_sync_fold_button() # (Find and the grouping switch are the PARTS tab's: hidden on BUILD)
-	if which == "build":
-		_redraw_build()
-	else:
-		_rebuild_rows() # (B6: the parts list draws only the rows on screen; what it drew while hidden was laid out for a box with no size)
+	_query = ""
+	_unknown_tokens = []
+	if _rows_scroll != null:
+		_rows_scroll.scroll_vertical = 0
+	_toolbar.visible = which == "parts" # (Refresh, Collapse and To selection are the assembly tree's)
+	_sync_fold_button() # (the grouping switch is the assembly tree's: hidden on BUILD)
+	if which == "parts":
+		_set_status("")
+	_rebuild_rows() # (B6: the list draws only the rows on screen; what it drew while hidden was laid out for a box with no size)
 
 
 func current_tab() -> String:
@@ -101,8 +104,8 @@ func _on_opened() -> void:
 
 
 func _build_content() -> Control:
-	## Two tabs over two panes: Build (the feature list of the part on the table) and Parts (the assembly's parts, to put one on the
-	## table or bring it to you: the assembly tree this window used to be).
+	## Two tabs over one list: Build (the part on the table as the live part) and Parts (the assembly's parts, to put one on the table or bring it to you). Both are
+	## the shared component's list and bottom bar (C8).
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	var tabs := HBoxContainer.new()
@@ -113,14 +116,9 @@ func _build_content() -> Control:
 	tabs.add_child(_tab_build)
 	tabs.add_child(_tab_parts)
 	column.add_child(tabs)
-	_parts_pane = super._build_content() # the assembly list: sets _status_label, _rows_box and scroll_target
-	_parts_scroll = scroll_target
+	_parts_pane = super._build_content() # the shared list and bar: sets _status_label, _rows_box, _rows_scroll and scroll_target
 	_parts_pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_parts_pane)
-	_build_pane = _make_build_pane()
-	_build_pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(_build_pane)
-	_build_pane.visible = false
 	_tab_parts.set_pressed_no_signal(true)
 	return column
 
@@ -140,222 +138,407 @@ func _tab_button(text: String, icon_name: String, group: ButtonGroup, which: Str
 	return b
 
 
-func _make_build_pane() -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 8)
-	box.add_child(title_row)
-	_build_title = Label.new()
-	_build_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_build_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_row.add_child(_build_title)
-	_rename_button = Button.new()
-	_rename_button.text = "Rename"
-	_rename_button.custom_minimum_size = Vector2(150, 52)
-	_rename_button.pressed.connect(func() -> void: table.rename_part())
-	title_row.add_child(_rename_button)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
-	_build_scroll = scroll
-	_build_rows = VBoxContainer.new()
-	_build_rows.add_theme_constant_override("separation", 4)
-	_build_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(_build_rows)
-	return box
+# --- The Build tab: the part on the table as the live part (spec 13) ----------------------------------------------------------------------
 
+func _build_mode() -> bool:
+	return _tab == "build"
 
-# --- The Build tab ---------------------------------------------------------------------------
 
 func _redraw_build() -> void:
-	if _build_rows == null or table == null or table.build == null:
+	if _rows_box == null or table == null or table.build == null:
 		return
+	_rebuild_rows()
+
+
+func _live() -> Dictionary:
+	## Spec 13's `live` input for the part on the table (BuildTree.live_part); {} with nothing on it.
 	var build = table.build
-	for child in _build_rows.get_children():
-		_build_rows.remove_child(child)
-		child.queue_free()
-	_rename_button.visible = table.seated != null and table.editor.part_id != ""
 	if table.seated == null:
-		_build_title.text = "Nothing is on the table."
-		_add_note("Carry a part over the slab, pick one in Parts, or press + for a new one.")
+		return {}
+	var planes_hidden: bool = not build.visibility.is_on(Visibility.REFERENCE_PLANES)
+	return BuildTree.live_part(build.features, build.names, build.body_ids(), build.hidden_ids(), build.rollback_excluded(), planes_hidden)
+
+
+func _build_response() -> Dictionary:
+	## The part opened on its own, as the assembly-tree call would answer for it: its row is the root (key ""), the live row.
+	return {"part_id": str(table.editor.part_id), "part_name": str(table.build.part_name()), "kind": "part", "children": []}
+
+
+func _add_build_rows() -> void:
+	var build = table.build if table != null else null
+	_build_srows = []
+	if build == null:
 		return
-	_build_title.text = "%s: %d feature(s)%s" % [build.part_name(), build.features.size(), "  (rolled back)" if build.is_rolled_back_any() else ""]
+	if table.seated == null:
+		_status_label.text = "Nothing is on the table.\nCarry a part over the slab, pick one in Parts, or press + for a new one."
+		return
+	if _build_part_seen != str(table.editor.part_id):
+		_build_part_seen = str(table.editor.part_id) # (another part: its folders start closed again, and nothing of the last one stays selected)
+		_build_open = {}
+		_build_key = NO_KEY
+	var notes: PackedStringArray = []
+	notes.append("%d feature(s)%s" % [build.features.size(), "  (rolled back)" if build.is_rolled_back_any() else ""])
 	if build.features.is_empty():
-		_add_note("Nothing built yet. Pick a plane on the part and sketch.")
-	var hidden: Array = build.hidden_ids()
-	var groups := _group_strip(build)
-	if groups != null:
-		_build_rows.add_child(groups)
-	for i in build.features.size():
-		var f: Dictionary = build.features[i]
-		var id := str(f.get("id", ""))
-		_build_rows.add_child(_feature_row(build, i, f, hidden.has(id)))
-		if id == build.selected_id:
-			_build_rows.add_child(_action_strip(build, id, hidden.has(id)))
+		notes.append("Nothing built yet. Pick a plane on the part and sketch.")
 	if not build.view_filters_ok:
-		_add_note("Hide / Show and Roll back are off: this backend is older than DIDSA-CAD 2026-10-03 and would ignore them. Update the backend to use them.")
-	var bodies: Array = build.body_ids()
-	if not bodies.is_empty():
-		var heading := Label.new()
-		heading.text = "Bodies"
-		heading.theme_type_variation = &"LabelDim"
-		_build_rows.add_child(heading)
-		var named := BuildTree.body_names(bodies)
-		for body_id in bodies:
-			var b := Button.new()
-			b.text = str(named[body_id])
-			b.icon = UiIcons.texture("assembly", 24)
-			b.toggle_mode = true
-			b.set_pressed_no_signal(build.selected_body == str(body_id))
-			b.theme_type_variation = &"ButtonRail"
-			b.custom_minimum_size = Vector2(0, 52)
-			b.add_theme_stylebox_override("pressed", tokens.selected_box(tokens.accent))
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.pressed.connect(func() -> void:
-				build.select_body(str(body_id))
-				table.editor.select_body_row(str(body_id)))
-			_build_rows.add_child(b)
+		notes.append("Hide / Show and Roll back are off: this backend is older than DIDSA-CAD 2026-10-03 and would ignore them. Update the backend to use them.")
+	_status_label.text = "%s: %s" % [build.part_name(), "\n".join(notes)]
+	var live := _live()
+	var response := _build_response()
+	var filtering := _filtering()
+	var rows: Array
+	if filtering:
+		var found := Model.filtered_rows(response, _query, _build_open.keys(), false, [], {}, live)
+		rows = found["rows"]
+		_unknown_tokens = found["unknown"]
+		_match_count = rows.filter(func(r): return bool(r["match"])).size()
+	else:
+		rows = Model.visible_rows(response, _build_open.keys(), false, [], {}, {"live": live})
+	_build_srows = rows
+	for srow in rows:
+		_descs.append({"kind": "build", "srow": srow, "inert": filtering, "dim": filtering and not bool(srow.get("match", false)) and str(srow["kind"]) != "root"})
 
 
-const GROUPS := [[Visibility.SKETCHES, "Sketches"], [Visibility.BODIES, "Bodies"], [Visibility.SURFACES, "Surfaces"], [Visibility.CURVES, "3D curves"], [Visibility.PLANES, "Planes"]]
-const EYE_LEFT := 60.0 ## px kept clear at the left of a row for its eye
+func _build_query_hint() -> String:
+	var hints: PackedStringArray = []
+	hints.append("%d match%s." % [_match_count, "" if _match_count == 1 else "es"] if _match_count > 0 else "No matches.")
+	for token in _unknown_tokens:
+		hints.append("Unknown filter %s." % str(token))
+	return " ".join(hints)
 
 
-func _eye_icon(state: String) -> String:
-	return {"all": "eye", "some": "eye_half"}.get(state, "eye_off")
+static func id_of(srow: Dictionary) -> String:
+	## The feature, body, surface or curve id a row of the live part (key `#feature:<id>`, `#plane:feature:<id>`, `#body:<id>`...) stands for; "" for the rest. The live row's
+	## key is "" here (the part alone), so a prefix is all there is to strip.
+	var key := str(srow.get("key", ""))
+	for prefix in ["#plane:feature:", "#feature:", "#body:", "#surface:", "#curve:"]:
+		if key.begins_with(prefix):
+			return key.trim_prefix(prefix)
+	return ""
 
 
-func _group_strip(build) -> Control:
-	## The group headings: one eye per kind of feature the part has, acting on the whole kind exactly like the drawer's tile for it (all visible
-	## -> hide all, otherwise show all). The list below stays in build order: rollback and the history depend on it.
-	var strip := HFlowContainer.new()
-	strip.add_theme_constant_override("h_separation", 6)
-	strip.add_theme_constant_override("v_separation", 6)
-	var any := false
-	for g in GROUPS:
-		var st: Dictionary = build.category_state(g[0])
-		if st["total"] == 0:
-			continue
-		any = true
-		var b := Button.new()
-		b.text = " %s" % g[1]
-		b.icon = UiIcons.texture(_eye_icon(st["state"]), 24)
-		b.custom_minimum_size = Vector2(0, 48)
-		b.add_theme_font_size_override("font_size", tokens.font_small)
-		b.disabled = not build.view_filters_ok
-		if st["state"] == "none":
-			b.modulate = Color(1, 1, 1, 0.55)
-		var category: String = g[0]
-		b.pressed.connect(func() -> void: build.toggle_category(category))
-		strip.add_child(b)
-	return strip if any else null
+func _build_row_selected(srow: Dictionary) -> bool:
+	var build = table.build
+	var id := id_of(srow)
+	match str(srow["kind"]):
+		"feature":
+			return build.selected_id == id
+		"body", "surface", "curve":
+			return build.selected_body == id # (a hidden feature's body row selects the feature, so it is the feature's own row that lights)
+	return _build_key == str(srow["key"])
 
 
-func _padded(box: StyleBox, left: float) -> StyleBox:
-	var padded: StyleBox = box.duplicate()
-	padded.content_margin_left = maxf(padded.content_margin_left, 0.0) + left
-	return padded
+func _on_build_arrow(srow: Dictionary) -> void:
+	if _filtering() or not str(srow["kind"]).ends_with("_folder"):
+		return
+	var key := str(srow["key"])
+	if _build_open.has(key):
+		_build_open.erase(key)
+	else:
+		_build_open[key] = true
+	_rebuild_rows()
 
 
-func _add_note(text: String) -> void:
-	var l := Label.new()
-	l.text = text
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.theme_type_variation = &"LabelDim"
-	_build_rows.add_child(l)
+func _on_build_name(srow: Dictionary) -> void:
+	var build = table.build
+	var id := id_of(srow)
+	match str(srow["kind"]):
+		"feature":
+			_build_key = NO_KEY
+			build.select(id)
+			table.editor.select_build_row(id) # T6: the selection drawer offers what the row can do
+		"body", "surface", "curve":
+			_build_key = NO_KEY
+			if build.index_of(id) >= 0: # (a hidden feature's own row: its body is not in the table's copy, so it selects the feature)
+				build.select(id)
+				table.editor.select_build_row(id)
+			else:
+				build.select_body(id)
+				table.editor.select_body_row(id)
+		_:
+			_build_key = str(srow["key"])
+			if build.selected_id != "" or build.selected_body != "":
+				build.select("") # (clears the lit faces; the redraw follows its `changed`)
+			else:
+				_rebuild_rows()
 
 
-func _feature_row(build, index: int, f: Dictionary, is_hidden: bool) -> Button:
-	var id := str(f.get("id", ""))
-	var type := str(f.get("type", ""))
-	var rolled: bool = build.is_rolled_back(id)
-	var b := Button.new()
-	b.toggle_mode = true
-	b.set_pressed_no_signal(id == build.selected_id)
-	b.theme_type_variation = &"ButtonRail"
-	b.icon = UiIcons.texture(BuildTree.glyph(type), 28)
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.clip_text = true
-	b.custom_minimum_size = Vector2(0, 60)
-	var line2: String = BuildTree.summary(build.features, index)
-	var state := ""
-	if is_hidden:
+func _on_build_eye(srow: Dictionary) -> void:
+	_do_hide(srow)
+
+
+func _bind_build_line(line: HBoxContainer, d: Dictionary) -> void:
+	var build = table.build
+	var srow: Dictionary = d["srow"]
+	var kind := str(srow["kind"])
+	var arrow: Button = line.get_child(1)
+	var nb: Button = line.get_child(2)
+	var folder: Label = line.get_meta("folder")
+	var eye: Button = line.get_child(5)
+	var is_folder := kind.ends_with("_folder")
+	var id := id_of(srow)
+	(line.get_child(0) as Control).custom_minimum_size.x = maxi(int(srow["depth"]) - 1, 0) * INDENT_PX
+	_show_arrow(arrow, is_folder, bool(srow["open"]), bool(d.get("inert", false)))
+	folder.visible = false
+	nb.visible = true
+	nb.toggle_mode = true
+	nb.set_pressed_no_signal(_build_row_selected(srow))
+	nb.icon = UiIcons.texture(_build_glyph(srow, build), 28)
+	nb.text = _build_text(srow, build)
+	var state := str(srow["state"])
+	match state:
+		"lost_reference":
+			nb.add_theme_color_override("font_color", tokens.danger)
+		"moved_reference":
+			nb.add_theme_color_override("font_color", tokens.warn)
+	if bool(srow["hidden"]) or state == "rolled_back" or bool(d.get("dim", false)):
+		nb.modulate = Color(1, 1, 1, 0.5)
+	_bind_bubble(line, null)
+	var key := str(srow["key"])
+	line.set_meta("key", "build:" + key)
+	# The eye: one tap hides or shows a row without selecting it first; a folder's shows how much of its kind is visible and acts on the whole kind.
+	var eye_state := ""
+	if is_folder:
+		eye_state = _folder_eye(kind, build)
+	elif ["feature", "body", "surface", "curve", "default_plane"].has(kind):
+		eye_state = "none" if bool(srow["hidden"]) else "all"
+	eye.visible = eye_state != ""
+	if eye.visible:
+		eye.icon = UiIcons.texture({"all": "eye", "some": "eye_half"}.get(eye_state, "eye_off"), 28)
+		eye.disabled = not build.view_filters_ok and kind != "default_plane"
+		eye.tooltip_text = "Hide or show"
+
+
+func _build_glyph(srow: Dictionary, build) -> String:
+	match str(srow["kind"]):
+		"root":
+			return "assembly"
+		"feature":
+			var f: Dictionary = build.row(id_of(srow))
+			return BuildTree.glyph(str(f.get("type", srow.get("type", ""))))
+		"default_plane":
+			return "feat_plane"
+		"body", "surface", "curve":
+			return "assembly"
+		"planes_folder":
+			return "feat_plane"
+	return "cat_feature"
+
+
+func _build_text(srow: Dictionary, build) -> String:
+	## "Extrude 1   Boss 5 mm" and what is wrong or off about it: hidden (or the sketch a feature used up), rolled back, the lost reference's words (all as the old list).
+	var kind := str(srow["kind"])
+	if kind.ends_with("_folder"):
+		return "%s (%d)" % [str(srow["label"]), int(srow["count"])]
+	if kind != "feature":
+		return str(srow["label"]) + ("  · hidden" if bool(srow["hidden"]) else "")
+	var id := id_of(srow)
+	var i: int = build.index_of(id)
+	if i < 0:
+		return str(srow["label"])
+	var text := "%s   %s" % [srow["label"], BuildTree.summary(build.features, i)]
+	if bool(srow["hidden"]):
 		var seed_note: String = build.auto_note(id)
-		state = "  · %s" % (seed_note if seed_note != "" else "hidden")
-	if rolled:
-		state += "  · rolled back"
-	var reference_note := BuildTree.reference_note(f)
-	if reference_note != "":
-		state += "  · %s" % reference_note
-		b.add_theme_color_override("font_color", tokens.warn)
-	b.text = "%s   %s%s" % [build.names[index], line2, state]
-	# Room at the left for the eye, then the eye itself laid over the row: one tap hides or shows the feature without selecting it first.
-	for state_name in ["normal", "hover", "focus", "disabled"]:
-		b.add_theme_stylebox_override(state_name, _padded(b.get_theme_stylebox(state_name), EYE_LEFT))
-	b.add_theme_stylebox_override("pressed", _padded(tokens.selected_box(tokens.accent), EYE_LEFT))
-	b.add_theme_stylebox_override("hover_pressed", _padded(tokens.selected_box(tokens.accent), EYE_LEFT))
-	if is_hidden or rolled:
-		b.modulate = Color(1, 1, 1, 0.5)
-	b.pressed.connect(func() -> void:
-		build.select(id)
-		table.editor.select_build_row(id)) # T6: the selection drawer offers what the row can do
-	var eye := Button.new()
-	eye.name = "Eye"
-	eye.flat = true
-	eye.icon = UiIcons.texture("eye_off" if is_hidden else "eye", 28)
-	eye.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	eye.expand_icon = false
-	eye.disabled = not build.view_filters_ok
-	eye.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	eye.offset_left = 4.0
-	eye.offset_right = EYE_LEFT - 4.0
-	eye.offset_top = 4.0
-	eye.offset_bottom = -4.0
-	eye.pressed.connect(func() -> void: build.toggle_hidden(id))
-	b.add_child(eye)
-	return b
+		text += "  · %s" % (seed_note if seed_note != "" else "hidden")
+	if build.is_rolled_back(id):
+		text += "  · rolled back"
+	var note := BuildTree.reference_note(build.features[i])
+	if note != "":
+		text += "  · %s" % note
+	return text
 
 
-func _action_strip(build, id: String, is_hidden: bool) -> Control:
-	var strip := HBoxContainer.new()
-	strip.add_theme_constant_override("separation", 4)
-	var edit := _strip_button("Edit", "settings", func() -> void: build.edit_selected())
-	edit.disabled = not build.can_edit(id)
-	strip.add_child(edit)
-	if not BuildTree.fix_target(build.row(id)).is_empty():
-		var fix := _strip_button("Fix", "settings", func() -> void: build.fix_selected())
-		fix.theme_type_variation = &"ButtonAccent" # a flagged reference: re-pick it
-		strip.add_child(fix)
-	var picks = table.editor.sketch_picks if table.editor.state == "pick_curves" else null
-	if picks != null and is_instance_valid(picks) and picks.sketches.has(id):
-		var on: bool = bool(picks.sketches[id]["included"])
-		var lines_button := _strip_button("Lines: on" if on else "Lines: off", "visibility", func() -> void:
-			picks.set_included(id, not on)
-			_redraw_build())
-		strip.add_child(lines_button) # a finished sketch's lines are picked for a Loft / Sweep / Pattern; off leaves them out
-	var hide_button := _strip_button("Show" if is_hidden else "Hide", "visibility", func() -> void: build.toggle_hidden_selected())
-	hide_button.disabled = not build.view_filters_ok
-	strip.add_child(hide_button)
-	var is_last: bool = build.index_of(id) >= build.features.size() - 1
-	var back := _strip_button("Roll forward" if build.rollback_to == id else "Roll back", "history", func() -> void: build.toggle_rollback_selected())
-	back.disabled = (is_last and build.rollback_to != id) or not build.view_filters_ok
-	strip.add_child(back)
-	var delete := _strip_button("Sure?" if build.armed(id) else "Delete", "close", func() -> void: build.delete_selected())
-	delete.theme_type_variation = &"ButtonDanger"
-	strip.add_child(delete)
-	return strip
+func _folder_eye(kind: String, build) -> String:
+	## "all" / "some" / "none": how much of the folder's kind is visible ("" = nothing in it to hide).
+	var category := _folder_category(kind)
+	if category == Visibility.PLANES:
+		var st: Dictionary = build.category_state(category)
+		var reference_on: bool = build.visibility.is_on(Visibility.REFERENCE_PLANES)
+		if int(st["total"]) == 0:
+			return "all" if reference_on else "none"
+		if str(st["state"]) == "all" and reference_on:
+			return "all"
+		return "none" if str(st["state"]) == "none" and not reference_on else "some"
+	var state: Dictionary = build.category_state(category)
+	return str(state["state"]) if int(state["total"]) > 0 else ""
 
 
-func _strip_button(text: String, icon_name: String, callback: Callable) -> Button:
-	var b := Button.new()
-	b.text = text # words only: four buttons share one narrow row, and an icon beside "Roll back" cut it short
-	b.custom_minimum_size = Vector2(0, 52)
-	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b.add_theme_font_size_override("font_size", tokens.font_small)
-	b.pressed.connect(callback)
-	return b
+static func _folder_category(kind: String) -> String:
+	return {"bodies_folder": Visibility.BODIES, "planes_folder": Visibility.PLANES, "surfaces_folder": Visibility.SURFACES, "curves_folder": Visibility.CURVES}.get(kind, "")
+
+
+# --- The Build tab's bottom bar ------------------------------------------------------------------------------------------------------------------
+
+func _selected_build_row() -> Dictionary:
+	## The selected row of the live part, whether or not its folder is open (looked up in the rows with everything open).
+	var build = table.build
+	if table == null or build == null or table.seated == null:
+		return {}
+	var everything: Array = Model.visible_rows(_build_response(), [], false, [], {}, {"all": true, "live": _live()})
+	for srow in everything:
+		if str(srow["kind"]) == "root" and _build_key == "":
+			return srow
+	for srow in everything:
+		if str(srow["kind"]) != "root" and _build_row_selected(srow):
+			return srow
+	return {}
+
+
+func _build_ctx(srow: Dictionary) -> Dictionary:
+	var build = table.build
+	var id := id_of(srow)
+	var ctx := {"filters_ok": build.view_filters_ok}
+	match str(srow["kind"]):
+		"feature":
+			ctx["can_edit"] = build.can_edit(id)
+			ctx["fixable"] = not BuildTree.fix_target(build.row(id)).is_empty()
+			ctx["last"] = build.index_of(id) >= build.features.size() - 1
+			ctx["rolled_here"] = build.rollback_to == id
+			ctx["armed"] = build.armed(id)
+			var picks = table.editor.sketch_picks if table.editor.state == "pick_curves" else null
+			if picks != null and is_instance_valid(picks) and picks.sketches.has(id):
+				ctx["lines"] = "on" if bool(picks.sketches[id]["included"]) else "off"
+		"root":
+			ctx["can_rename"] = table.seated != null and table.editor.part_id != ""
+			var sketches: Dictionary = build.category_state(Visibility.SKETCHES)
+			ctx["has_sketches"] = int(sketches["total"]) > 0
+			ctx["sketches"] = str(sketches["state"])
+			var any_visible: bool = build.visibility.is_on(Visibility.REFERENCE_PLANES)
+			for category in Visibility.FEATURE_CATEGORIES:
+				var st: Dictionary = build.category_state(category)
+				any_visible = any_visible or (int(st["total"]) > 0 and str(st["state"]) != "none")
+			ctx["any_visible"] = any_visible
+		_:
+			if str(srow["kind"]).ends_with("_folder"):
+				ctx["category"] = _folder_eye(str(srow["kind"]), build)
+	return ctx
+
+
+func _rebuild_bar() -> void:
+	if _tab != "build":
+		super._rebuild_bar()
+		return
+	_rebuild_build_bar()
+
+
+func _rebuild_build_bar() -> void:
+	if _bar_buttons == null:
+		return
+	for child in _bar_buttons.get_children():
+		_bar_buttons.remove_child(child)
+		child.queue_free()
+	_bar_hint.remove_theme_color_override("font_color")
+	_bar_row = {}
+	_bar_uses = ""
+	_bar_greyed = ""
+	var srow := _selected_build_row()
+	if srow.is_empty():
+		_bar_hint.text = "Select a feature, a body or a folder to edit, hide or roll back to it." if table != null and table.seated != null else ""
+		return
+	var greyed: PackedStringArray = []
+	for action in Model.build_actions(srow, _build_ctx(srow)):
+		var b := Button.new()
+		b.text = str(action["label"])
+		b.custom_minimum_size = Vector2(0, ROW_HEIGHT * 0.9)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", tokens.font_small)
+		b.disabled = not bool(action["enabled"])
+		if str(action["id"]) == "delete":
+			b.theme_type_variation = &"ButtonDanger"
+		elif str(action["id"]) == "fix":
+			b.theme_type_variation = &"ButtonAccent" # a flagged reference: re-pick it
+		if b.disabled:
+			greyed.append("%s: %s" % [action["label"], action["why"]])
+		b.pressed.connect(_on_build_action.bind(str(action["id"]), srow))
+		_bar_buttons.add_child(b)
+	var detail := _build_detail(srow)
+	var hint := "%s%s%s" % [str(srow["label"]), ("  ·  " + detail) if detail != "" else "", ("  ·  " + "; ".join(greyed)) if not greyed.is_empty() else ""]
+	_bar_hint.text = hint
+	match str(srow["state"]):
+		"lost_reference":
+			_bar_hint.add_theme_color_override("font_color", tokens.danger)
+		"moved_reference":
+			_bar_hint.add_theme_color_override("font_color", tokens.warn)
+	_bar_greyed = "; ".join(greyed)
+	_bar_row = srow
+
+
+func _build_detail(srow: Dictionary) -> String:
+	## What the selected row says about itself in the bar: a feature's summary and why its state is what it is (the lost reference's words), a folder's size.
+	var build = table.build
+	var parts: PackedStringArray = []
+	match str(srow["kind"]):
+		"feature":
+			var i: int = build.index_of(id_of(srow))
+			if i >= 0:
+				var summary := BuildTree.summary(build.features, i)
+				if summary != "":
+					parts.append(summary)
+				var note := BuildTree.reference_note(build.features[i])
+				if note != "":
+					parts.append(("%s: edit it and use Fix to re-pick" % note) if str(srow["state"]) == "lost_reference" else note)
+			if bool(srow["hidden"]):
+				var seed_note: String = build.auto_note(id_of(srow))
+				parts.append(seed_note if seed_note != "" else "hidden")
+			if str(srow["state"]) == "rolled_back":
+				parts.append("rolled back")
+		"default_plane":
+			parts.append("hidden" if bool(srow["hidden"]) else "shown")
+			parts.append("the three reference planes show and hide together")
+		"root":
+			parts.append("%d feature(s)" % build.features.size())
+	return ", ".join(parts)
+
+
+func _on_build_action(action_id: String, srow: Dictionary) -> void:
+	var build = table.build
+	match action_id:
+		"edit":
+			build.edit_selected()
+		"fix":
+			build.fix_selected()
+		"lines":
+			var picks = table.editor.sketch_picks
+			var id := id_of(srow)
+			if picks != null and is_instance_valid(picks) and picks.sketches.has(id):
+				picks.set_included(id, not bool(picks.sketches[id]["included"])) # a finished sketch's lines are picked for a Loft / Sweep / Pattern; off leaves them out
+				_rebuild_rows()
+		"hide":
+			_do_hide(srow)
+		"rollback":
+			build.toggle_rollback_selected()
+		"delete":
+			build.delete_selected()
+		"rename":
+			table.rename_part()
+		"sketches":
+			build.toggle_category(Visibility.SKETCHES)
+		"hide_all":
+			var any_visible: bool = _build_ctx(srow).get("any_visible", true)
+			build.set_all_visible(not any_visible)
+
+
+func _do_hide(srow: Dictionary) -> void:
+	## Hide or show what a row stands for, without selecting it: a feature, the feature a body came from, the three reference planes, or a folder's whole kind.
+	var build = table.build
+	var id := id_of(srow)
+	match str(srow["kind"]):
+		"feature", "body", "surface", "curve":
+			build.toggle_hidden(BuildTree.base_id(id) if str(srow["kind"]) != "feature" else id)
+		"default_plane":
+			build.visibility.toggle(Visibility.REFERENCE_PLANES)
+		_:
+			var kind := str(srow["kind"])
+			if not kind.ends_with("_folder"):
+				return
+			var category := _folder_category(kind)
+			if category == Visibility.PLANES:
+				var hide: bool = _folder_eye(kind, build) == "all"
+				build.visibility.set_on(Visibility.REFERENCE_PLANES, not hide)
+				if int(build.category_state(category)["total"]) > 0 and (str(build.category_state(category)["state"]) == "all") == hide:
+					build.toggle_category(category)
+			else:
+				build.toggle_category(category)
 
 
 func _place_in_front_of_camera() -> void:
@@ -364,11 +547,9 @@ func _place_in_front_of_camera() -> void:
 
 
 func _sync_fold_button() -> void:
-	## Find is the PARTS tab's (hidden on BUILD). The grouping switch is the World tree's: it is one saved setting both trees follow, and the docked header has no
+	## Find works on both tabs (C8: spec 13's filter on the live part). The grouping switch is the World tree's: it is one saved setting both trees follow, and the docked header has no
 	## room for it beside Find, + and the title.
 	super._sync_fold_button()
-	if _find_button != null:
-		_find_button.visible = _find_button.visible and _tab == "parts"
 	if _fold_button != null:
 		_fold_button.visible = false
 

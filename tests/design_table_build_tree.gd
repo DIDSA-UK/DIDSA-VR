@@ -49,14 +49,22 @@ func find_button(root_node: Node, text: String) -> Button:
 
 
 func row_button(prefix: String) -> Button:
-	for n in table.tree._build_rows.find_children("*", "Button", true, false):
-		if (n as Button).text.begins_with(prefix):
-			return n
+	## C8: the Build tab's rows are the shared list's pooled lines: the name button of the first line whose text starts with `prefix`.
+	for line in table.tree.visible_lines():
+		var nb: Button = line.get_child(2)
+		if nb.visible and nb.text.begins_with(prefix):
+			return nb
 	return null
 
 
 func rows() -> Array:
-	return table.tree._build_rows.get_children().filter(func(c): return c is Button and not c.text.begins_with("Body ")).map(func(b): return b.text)
+	## The text of the feature rows in build order (the folders and the part's own row are not features).
+	var out: Array = []
+	for line in table.tree.visible_lines():
+		var d: Dictionary = line.get_meta("desc", {})
+		if not d.is_empty() and str(d["kind"]) == "build" and str(d["srow"]["key"]).begins_with("#feature:"):
+			out.append((line.get_child(2) as Button).text)
+	return out
 
 
 func empty_glb() -> PackedByteArray:
@@ -131,19 +139,24 @@ func _initialize() -> void:
 	print("SMOKE with nothing on the table the tree window is on Parts: ", table.tree.current_tab() == "parts" and table.tree._tab_parts.button_pressed)
 	table.seat(box)
 	var ready: bool = await settle(func() -> bool: return table.build.features.size() == 3)
-	print("SMOKE putting a part on the table opens the tree on its Build tab and reads its features: ", ready and table.tree.current_tab() == "build" and table.tree._build_pane.visible and not table.tree._parts_pane.visible and calls_to("GET /document/parts/PART_BOX/features").size() >= 1)
+	print("SMOKE putting a part on the table opens the tree on its Build tab and reads its features: ", ready and table.tree.current_tab() == "build" and table.tree._build_mode() and calls_to("GET /document/parts/PART_BOX/features").size() >= 1)
 	print("SMOKE the Build tab lists them in order with names and summaries: ", rows().size() == 3 and rows()[0].begins_with("Sketch 1") and rows()[1].begins_with("Extrude 1") and rows()[1].contains("Boss 12 mm") and rows()[2].begins_with("Fillet 1"))
-	print("SMOKE ...under a title naming the part and the count: ", table.tree._build_title.text.contains("3 feature(s)") and table.tree._build_title.text.begins_with(box.name))
-	var bodies_listed: bool = table.tree._build_rows.find_children("*", "Button", true, false).any(func(b): return b.text == "Body 1")
-	print("SMOKE ...and the part's bodies below: ", bodies_listed)
+	print("SMOKE ...under a title naming the part and the count: ", table.tree._status_label.text.contains("3 feature(s)") and table.tree._status_label.text.begins_with(box.name))
+	var folders_first: bool = table.tree._build_srows.size() >= 3 and table.tree._build_srows[1]["kind"] == "bodies_folder" and table.tree._build_srows[2]["kind"] == "planes_folder"
+	table.tree._build_open["#bodies"] = true
+	table.tree._rebuild_rows()
+	var bodies_listed: bool = table.tree.visible_lines().any(func(l): return (l.get_child(2) as Button).visible and (l.get_child(2) as Button).text == "Body 1")
+	print("SMOKE ...under the Bodies and Planes folders (closed to start with), and the part's bodies inside the open Bodies folder: ", folders_first, " ", bodies_listed)
 	table.tree.show_tab("parts")
-	print("SMOKE the Parts tab is the assembly list as before (and Build comes back): ", table.tree._parts_pane.visible and not table.tree._build_pane.visible and table.tree.scroll_target == table.tree._parts_scroll)
+	print("SMOKE the Parts tab is the assembly list as before (and Build comes back): ", not table.tree._build_mode() and table.tree._toolbar.visible and table.tree.scroll_target == table.tree._rows_scroll)
 	table.tree.show_tab("build")
-	print("SMOKE ...the stick scrolls whichever pane shows: ", table.tree.scroll_target == table.tree._build_scroll)
+	print("SMOKE ...one list serves both tabs, so the stick scrolls it on either: ", table.tree.scroll_target == table.tree._rows_scroll and not table.tree._toolbar.visible)
 
 	# --- rename the part (G16): the Build tab's Rename opens the full keyboard; confirming renames the part and every instance
-	var rename_btn: Button = table.tree._rename_button
-	print("SMOKE the Build tab has a Rename button while a part is on the table: ", rename_btn != null and rename_btn.visible)
+	row_button(str(box.name)).pressed.emit() # (the part's own row: C8 moved Rename into the bar)
+	await frames(2)
+	var rename_btn: Button = find_button(table.tree._bar_buttons, "Rename")
+	print("SMOKE the part's own row has a Rename button in the bar while a part is on the table: ", rename_btn != null and not rename_btn.disabled)
 	rename_btn.pressed.emit()
 	await frames(2)
 	print("SMOKE ...it opens the FULL keyboard on the current name: ", main._keyboard.is_open() and main._keyboard.current_mode() == "full")
@@ -152,7 +165,7 @@ func _initialize() -> void:
 	var renamed: bool = await table.rename_part_to("  Bracket  ")
 	var patched_name: Array = calls_to("PATCH /document/parts/PART_BOX")
 	print("SMOKE a confirmed name is trimmed and sent as a PATCH of the PART (so every placed instance follows): ", renamed and patched_name.size() == 1 and patched_name[0][1] == {"name": "Bracket"})
-	print("SMOKE ...the arena node takes the name, the title and the status say so, and the document counts as unsaved: ", str(box.name).begins_with("Bracket") and table.tree._build_title.text.begins_with("Bracket") and table.status() == "Renamed to Bracket." and main.document_dirty)
+	print("SMOKE ...the arena node takes the name, the title and the status say so, and the document counts as unsaved: ", str(box.name).begins_with("Bracket") and table.tree._status_label.text.begins_with("Bracket") and table.status() == "Renamed to Bracket." and main.document_dirty)
 	fake.calls.clear()
 	print("SMOKE an empty name or the same name sends nothing: ", not (await table.rename_part_to("   ")) and (await table.rename_part_to("Bracket")) and calls_to("PATCH").is_empty())
 
@@ -160,13 +173,13 @@ func _initialize() -> void:
 	row_button("Extrude 1").pressed.emit()
 	await frames(2)
 	print("SMOKE selecting the extrude lights up the faces of the body it made, and says what it is: ", table.build.selected_id == "body_box" and table.editor.highlight.set_nodes().size() > 0 and table.status().contains("Extrude 1") and table.status().contains("Boss 12 mm"))
-	print("SMOKE ...and its row gets the action strip (Edit, Hide, Roll back, Delete): ", ["Edit", "Hide", "Roll back", "Delete"].all(func(t): return find_button(table.tree._build_rows, t) != null))
+	print("SMOKE ...and its row gets the action strip (Edit, Hide, Roll back, Delete): ", ["Edit", "Hide", "Roll back", "Delete"].all(func(t): return find_button(table.tree._bar_buttons, t) != null))
 	row_button("Fillet 1").pressed.emit()
 	await frames(2)
-	print("SMOKE selecting the fillet lights its edge instead: ", table.build.selected_id == "fil_box" and table.editor.highlight.set_nodes().size() == 1 and find_button(table.tree._build_rows, "Edit") != null)
+	print("SMOKE selecting the fillet lights its edge instead: ", table.build.selected_id == "fil_box" and table.editor.highlight.set_nodes().size() == 1 and find_button(table.tree._bar_buttons, "Edit") != null)
 	row_button("Sketch 1").pressed.emit()
 	await frames(2)
-	print("SMOKE a sketch on a reference plane says so, and its Edit now opens the sketch: ", table.status().contains("reference plane") and not find_button(table.tree._build_rows, "Edit").disabled)
+	print("SMOKE a sketch on a reference plane says so, and its Edit now opens the sketch: ", table.status().contains("reference plane") and not find_button(table.tree._bar_buttons, "Edit").disabled)
 
 	# --- reopening the part's existing sketch (G7): its entities are read, the part turns to it, Select is on, Done closes it
 	fake.sketch_plane = "XY"
@@ -174,7 +187,7 @@ func _initialize() -> void:
 	fake.points = {"pA": Vector2(0, 0), "pB": Vector2(40, 0), "pC": Vector2(40, 30)}
 	fake.entities = [{"type": "line", "id": "lnA", "start_point_id": "pA", "end_point_id": "pB", "construction": false}, {"type": "line", "id": "lnB", "start_point_id": "pB", "end_point_id": "pC", "construction": false}]
 	fake.calls.clear()
-	find_button(table.tree._build_rows, "Edit").pressed.emit()
+	find_button(table.tree._bar_buttons, "Edit").pressed.emit()
 	var reopened: bool = await settle(func() -> bool: return table.editor.state == "sketch" and table.editor.session != null and table.editor.session.lines.size() == 2)
 	print("SMOKE Edit on a sketch row opens THAT sketch: its own id is read (nothing is made), its two lines and points arrive: ", reopened and table.editor.session.sketch_id == "s1" and table.editor.session.feature_id == "sk_box" and calls_to("POST /document/parts/PART_BOX/features/sketch").is_empty() and table.editor.session.lines.size() == 2)
 	print("SMOKE ...the part stands the sketch's plane up at the tilt, the sketch's origin is read, and Select is on: ", table.pivot.basis.orthonormalized().is_equal_approx(table.sketch_rotation(table.editor.session.plane)) and table.editor.session.origin_id != "" and table.active_tool == "select" and table.ui.done_button() != null and not table.ui.done_button().disabled)
@@ -182,7 +195,7 @@ func _initialize() -> void:
 	table.ui.done_button().pressed.emit()
 	await frames(3)
 	print("SMOKE Done on an untouched sketch just closes it (no rebuild, nothing flagged): ", table.editor.session == null and table.editor.state == "pick_plane" and calls_to("assembly-mesh.glb").size() == glb_fetches and table.ui.done_button().disabled)
-	find_button(table.tree._build_rows, "Edit").pressed.emit()
+	find_button(table.tree._bar_buttons, "Edit").pressed.emit()
 	await settle(func() -> bool: return table.editor.session != null and table.editor.session.lines.size() == 2)
 	var sess = table.editor.session
 	await pick_line_toggle_construction(sess)
@@ -208,9 +221,9 @@ func _initialize() -> void:
 	await table.build.probe_backend()
 	row_button("Extrude 1").pressed.emit()
 	await frames(2)
-	var hide_btn: Button = find_button(table.tree._build_rows, "Hide")
-	var back_btn: Button = find_button(table.tree._build_rows, "Roll back")
-	print("SMOKE an older backend switches Hide and Roll back off, with a note saying why: ", not table.build.view_filters_ok and hide_btn != null and hide_btn.disabled and back_btn.disabled and table.tree._build_rows.find_children("*", "Label", true, false).any(func(l): return l.text.contains("older than DIDSA-CAD 2026-10-03")))
+	var hide_btn: Button = find_button(table.tree._bar_buttons, "Hide")
+	var back_btn: Button = find_button(table.tree._bar_buttons, "Roll back")
+	print("SMOKE an older backend switches Hide and Roll back off, with a note saying why: ", not table.build.view_filters_ok and hide_btn != null and hide_btn.disabled and back_btn.disabled and table.tree._status_label.text.contains("older than DIDSA-CAD 2026-10-03") and table.tree._bar_hint.text.contains("older than DIDSA-CAD 2026-10-03"))
 	var calls_before: int = fake.calls.size()
 	await table.build.toggle_hidden_selected()
 	await table.build.toggle_rollback_selected()
@@ -223,7 +236,7 @@ func _initialize() -> void:
 	# --- Edit values
 	row_button("Extrude 1").pressed.emit()
 	await frames(2)
-	find_button(table.tree._build_rows, "Edit").pressed.emit()
+	find_button(table.tree._bar_buttons, "Edit").pressed.emit()
 	await frames(2)
 	print("SMOKE Edit on an extrude opens the Extrude tool with the feature's settings (Phase 7.1; the number pad is for the other types): ", table.active_tool == "extrude" and not table.editor.editing.is_empty() and float(table.editor.options["depth"]) == 12.0 and bool(table.editor.options["boss"]) and not main._keyboard.is_open())
 	table.manager.deactivate()
@@ -245,7 +258,7 @@ func _initialize() -> void:
 	# --- Edit in the Extrude tool (7.1): a settings change is one PATCH, taken back by Undo
 	row_button("Extrude 1").pressed.emit()
 	await frames(2)
-	find_button(table.tree._build_rows, "Edit").pressed.emit()
+	find_button(table.tree._bar_buttons, "Edit").pressed.emit()
 	await frames(2)
 	table.editor.option_typed("depth", "18")
 	table.editor.options["ext_thin"] = true
@@ -265,15 +278,15 @@ func _initialize() -> void:
 	var arena_mesh_before = box.mesh
 	var copy_mesh_full = table.table_copy.mesh
 	fake.calls.clear()
-	find_button(table.tree._build_rows, "Hide").pressed.emit()
+	find_button(table.tree._bar_buttons, "Hide").pressed.emit()
 	await settle(func() -> bool: return table.table_copy.layers == 0)
 	var fetch: Array = calls_to("hidden_feature_ids=body_box")
 	print("SMOKE Hide asks for a second picture with the hidden id: ", fetch.size() == 1 and main.hidden_feature_ids() == ["sk_box", "body_box"])
 	print("SMOKE ...the table's copy shows nothing (the filtered picture was empty) and cannot be picked, while the arena's real part keeps its mesh: ", table.table_copy.layers == 0 and not table.table_copy.get_children().any(func(c): return c is StaticBody3D) and box.mesh == arena_mesh_before and box.has_meta("face_ids"))
-	print("SMOKE ...the row says hidden and the strip offers Show: ", rows()[1].contains("hidden") and find_button(table.tree._build_rows, "Show") != null)
+	print("SMOKE ...the row says hidden and the strip offers Show: ", rows()[1].contains("hidden") and find_button(table.tree._bar_buttons, "Show") != null)
 	print("SMOKE ...and the id is saved in the file's hidden_feature_ids extra, as the flat app keeps it: ", main.native_extras_to_add({}).get("hidden_feature_ids") == ["sk_box", "body_box"])
 	fake.calls.clear()
-	find_button(table.tree._build_rows, "Show").pressed.emit()
+	find_button(table.tree._bar_buttons, "Show").pressed.emit()
 	await settle(func() -> bool: return table.table_copy.layers == 1)
 	print("SMOKE Show puts the whole part back on the table with no second fetch: ", table.table_copy.layers == 1 and table.table_copy.mesh == arena_mesh_before and calls_to("hidden_feature_ids").is_empty() and main.hidden_feature_ids() == ["sk_box"])
 
@@ -281,35 +294,35 @@ func _initialize() -> void:
 	row_button("Sketch 1").pressed.emit()
 	await frames(2)
 	fake.calls.clear()
-	find_button(table.tree._build_rows, "Roll back").pressed.emit()
+	find_button(table.tree._bar_buttons, "Roll back").pressed.emit()
 	await settle(func() -> bool: return table.build.is_rolled_back_any())
 	await frames(2)
 	var rb: Array = calls_to("rollback_excluded_feature_ids=")
 	print("SMOKE Roll back to the sketch skips the two later features and asks for the picture without them: ", table.build.rollback_excluded() == ["body_box", "fil_box"] and rb.size() == 1 and rb[0][0].contains("rollback_excluded_feature_ids=body_box") and rb[0][0].contains("rollback_excluded_feature_ids=fil_box"))
-	print("SMOKE ...the later rows say rolled back and the title says so: ", rows()[1].contains("rolled back") and rows()[2].contains("rolled back") and not rows()[0].contains("rolled back") and table.tree._build_title.text.contains("rolled back"))
+	print("SMOKE ...the later rows say rolled back and the title says so: ", rows()[1].contains("rolled back") and rows()[2].contains("rolled back") and not rows()[0].contains("rolled back") and table.tree._status_label.text.contains("rolled back"))
 	fake.calls.clear()
 	table.manager.activate("extrude")
 	table.editor.options["boss"] = true
 	await table.editor.apply_feature()
 	print("SMOKE adding to a rolled-back part is refused until it is rolled forward: ", calls_to("POST").is_empty() and table.status().contains("rolled back"))
 	table.manager.deactivate()
-	find_button(table.tree._build_rows, "Roll forward").pressed.emit()
+	find_button(table.tree._bar_buttons, "Roll forward").pressed.emit()
 	await settle(func() -> bool: return not table.build.is_rolled_back_any())
 	print("SMOKE Roll forward builds the whole part again: ", table.build.rollback_excluded().is_empty() and table.table_copy.layers == 1 and not rows()[1].contains("rolled back"))
 	var last_row_button := row_button("Fillet 1")
 	last_row_button.pressed.emit()
 	await frames(2)
-	print("SMOKE the last row has nothing after it to roll back: ", find_button(table.tree._build_rows, "Roll back").disabled)
+	print("SMOKE the last row has nothing after it to roll back: ", find_button(table.tree._bar_buttons, "Roll back").disabled)
 
 	# --- Delete: two presses, cascade
 	row_button("Sketch 1").pressed.emit()
 	await frames(2)
 	fake.calls.clear()
-	find_button(table.tree._build_rows, "Delete").pressed.emit()
+	find_button(table.tree._bar_buttons, "Delete").pressed.emit()
 	await frames(2)
-	print("SMOKE the first Delete press only arms it and names what will go: ", calls_to("DELETE").is_empty() and table.status().contains("Sure?") and table.status().contains("Extrude 1") and table.status().contains("Fillet 1") and find_button(table.tree._build_rows, "Sure?") != null)
+	print("SMOKE the first Delete press only arms it and names what will go: ", calls_to("DELETE").is_empty() and table.status().contains("Sure?") and table.status().contains("Extrude 1") and table.status().contains("Fillet 1") and find_button(table.tree._bar_buttons, "Sure?") != null)
 	table.build._armed_until_ms = Time.get_ticks_msec() - 1
-	find_button(table.tree._build_rows, "Sure?") if false else null
+	find_button(table.tree._bar_buttons, "Sure?") if false else null
 	table.build.delete_selected()
 	await frames(2)
 	print("SMOKE a press after the few seconds are up arms it again instead of deleting: ", calls_to("DELETE").is_empty() and table.status().contains("Sure?"))

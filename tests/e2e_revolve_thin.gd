@@ -89,5 +89,5 @@ func _initialize() -> void:
 	await wait_for(func() -> bool: return table.build.features.size() == 2)
 	var b = table.build
 	var thin_ok: bool = b.features.size() == 2 and str(b.features[1].get("type")) == "revolve" and b.features[1].get("thickness") != null and absf(float(b.features[1]["thickness"]) - 2.0) < 1e-6
-	print("SMOKE the Build tree lists the thin revolve with its wall: ", thin_ok and table.tree._build_rows.find_children("*", "Button", true, false).any(func(x): return x.text.contains("thin 2 mm")))
+	print("SMOKE the Build tree lists the thin revolve with its wall: ", thin_ok and table.tree._rows_box.find_children("*", "Button", true, false).any(func(x): return x.text.contains("thin 2 mm")))
 	quit()

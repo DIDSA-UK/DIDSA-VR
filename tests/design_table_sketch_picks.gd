@@ -55,12 +55,12 @@ func _initialize() -> void:
 	table.build.select(sketch_feature)
 	table.tree.show_tab("build")
 	await rig.frames(3)
-	var lines_button: Button = _find_button(table.tree._build_rows, "Lines: on")
+	var lines_button: Button = _find_button(table.tree._bar_buttons, "Lines: on")
 	print("SMOKE the selected sketch's Build row offers Lines: on while curves are being picked: ", lines_button != null)
 	if lines_button != null:
 		lines_button.pressed.emit()
 		await rig.frames(2)
-	print("SMOKE ...pressing it leaves that sketch's lines out, and the button says so: ", picks.candidates().is_empty() and _find_button(table.tree._build_rows, "Lines: off") != null)
+	print("SMOKE ...pressing it leaves that sketch's lines out, and the button says so: ", picks.candidates().is_empty() and _find_button(table.tree._bar_buttons, "Lines: off") != null)
 	picks.set_included(sketch_feature, true)
 	ed.curve_limit = 1
 	ed.curve_picks = [first.duplicate()]

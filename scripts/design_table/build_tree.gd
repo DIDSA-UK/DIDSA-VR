@@ -356,3 +356,54 @@ static func faces_of(feature_id: String, tri_body_ids: Array, tri_face_ids: Arra
 static func entity(kind: String, body_id: String, index: int) -> Dictionary:
 	## What FaceHighlight.set_set takes for one face or edge.
 	return {"kind": kind, "body_id": body_id, "index": index, "key": TopologyPick.entity_key(kind, body_id, index)}
+
+
+static func live_part(features: Array, names: Array, body_ids: Array, hidden_ids: Array, rolled_ids: Array, planes_hidden: bool) -> Dictionary:
+	## C8: the part on the table as spec section 13's `live` input (the live row is the part opened alone, key ""): its features in build order with their state flags (a
+	## reference the backend says is lost carries the words for the bar; `moved_reference` is the amber one), and its bodies, surfaces and curves (a body id's feature
+	## says which: "Body 1", "Surface 1", "Curve 1"). A hidden feature's body is not in the table's copy, so a hidden feature that makes one is listed as a hidden row of its
+	## own. The three reference planes show and hide together (the visibility drawer's one switch), so they carry the one flag.
+	var feats: Array = []
+	var by_id := {}
+	for i in features.size():
+		var f: Dictionary = features[i]
+		var id := str(f.get("id", ""))
+		var counts := reference_counts(f)
+		feats.append({
+			"id": id, "label": str(names[i]) if i < names.size() else label(str(f.get("type", ""))), "type": str(f.get("type", "")),
+			"lost_reference": reference_note(f) if int(counts["lost"]) > 0 else null,
+			"moved_reference": int(counts["moved"]) > 0,
+			"pending_detail": bool(f.get("pending_detail", false)),
+			"rolled_back": rolled_ids.has(id),
+			"hidden": hidden_ids.has(id),
+		})
+		by_id[id] = f
+	var made := {"bodies": [], "surfaces": [], "curves": []}
+	var seen := {}
+	for body in body_ids:
+		var base := base_id(str(body))
+		seen[base] = true
+		var bucket := _bucket_of(by_id.get(base, {}))
+		(made[bucket] as Array).append({"id": str(body), "hidden": false})
+	for entry in feats:
+		var id: String = entry["id"]
+		var bucket := _bucket_of(by_id[id])
+		if bool(entry["hidden"]) and not bool(entry["rolled_back"]) and made.has(bucket) and not seen.has(id) and str(entry["type"]) not in ["sketch", "create_plane"]:
+			(made[bucket] as Array).append({"id": id, "hidden": true})
+	var nouns := {"bodies": "Body", "surfaces": "Surface", "curves": "Curve"}
+	for bucket in made:
+		var n := 0
+		for item in made[bucket]:
+			n += 1
+			item["label"] = "%s %d" % [nouns[bucket], n]
+	return {"key": "", "features": feats, "bodies": made["bodies"], "surfaces": made["surfaces"], "curves": made["curves"],
+		"default_planes_hidden": {"xy": planes_hidden, "xz": planes_hidden, "yz": planes_hidden}}
+
+
+static func _bucket_of(f: Dictionary) -> String:
+	match str(f.get("type", "")):
+		"surface":
+			return "surfaces"
+		"curve", "curve_3d", "spline_3d":
+			return "curves"
+	return "bodies"

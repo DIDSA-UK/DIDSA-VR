@@ -581,12 +581,14 @@ func _rebuild_rows() -> void:
 	if _rows_box == null:
 		return
 	_descs.clear()
-	if _endpoint_active():
+	if _build_mode():
+		_add_build_rows()
+	elif _endpoint_active():
 		_add_spec_rows()
 	else:
 		_add_rows(_tree, 0, "")
 		_mark_fallback_room_rows()
-	_none_label.visible = _tree.is_empty()
+	_none_label.visible = _tree.is_empty() and not _build_mode()
 	_sync_query_row()
 	_layout_pool(true)
 	_rebuild_bar()
@@ -723,7 +725,7 @@ const ROW_SEPARATION := 4
 const RAIL_WIDTH := 5.0
 const POOL_MARGIN := 3 ## rows kept above and below the visible ones
 const DEFAULT_VIEW_H := 900.0 ## the list's height before it has been laid out
-const LINE_BASE := 5 ## spacer, arrow, name, bubble, folder label: a line has nothing else (C6: the PARTS tab's inline Table / Bring moved into the bar)
+const LINE_BASE := 6 ## spacer, arrow, name, bubble, folder label, eye: a line has nothing else (C6: the PARTS tab's inline Table / Bring moved into the bar; C8: the eye is the BUILD tab's)
 
 var _descs: Array = [] ## what the open rows are, in order: {kind: "row" | "group" | "folder", ...}
 var _pool: Array = [] ## the row controls in use, in display order; _pool[i] shows _descs[_first + i]
@@ -775,6 +777,16 @@ func _make_line() -> HBoxContainer:
 	folder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	folder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	line.add_child(folder) # 4
+	var eye := Button.new() # 5: the BUILD tab's one-tap Hide / Show (C8); hidden on every other row
+	eye.name = "Eye"
+	eye.flat = true
+	eye.custom_minimum_size = Vector2(52, ROW_HEIGHT)
+	eye.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	eye.expand_icon = false
+	eye.visible = false
+	eye.button_down.connect(_note_press.bind(line))
+	eye.pressed.connect(_on_line_eye.bind(line))
+	line.add_child(eye)
 	line.set_meta("bubble", bubble)
 	line.set_meta("folder", folder)
 	return line
@@ -871,6 +883,7 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 	var folder: Label = line.get_meta("folder")
 	var bubble_label: Label = line.get_meta("bubble")
 	var is_folder := str(d["kind"]) == "folder"
+	(line.get_child(5) as Button).visible = false # (the BUILD tab's binder shows it)
 	line.move_child(folder if is_folder else bubble_label, 3) # (a folder's count and health come after its label, as other rows wear their bubble after the name)
 	line.move_child(bubble_label if is_folder else folder, 4)
 	nb.remove_theme_color_override("font_color")
@@ -883,6 +896,8 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 	nb.icon = null
 	nb.tooltip_text = ""
 	match str(d["kind"]):
+		"build":
+			_bind_build_line(line, d)
 		"folder":
 			var srow: Dictionary = d["srow"]
 			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX + 48
@@ -972,6 +987,8 @@ static func _desc_id(d: Dictionary) -> String:
 			return "r:" + Model.path_key((d["row"] as Dictionary).get("path", []))
 		"group":
 			return "g:" + str(d["srow"]["key"])
+		"build":
+			return "b:" + str(d["srow"]["key"])
 	return "f:" + str(d["srow"]["key"])
 
 
@@ -991,7 +1008,7 @@ func _press_is_stale(line: HBoxContainer) -> bool:
 		return false
 	var nb: Button = line.get_child(2)
 	if nb.toggle_mode:
-		nb.set_pressed_no_signal(not d.is_empty() and str(d["kind"]) == "row" and _has_selected and _selected == (d["row"] as Dictionary).get("path", []))
+		nb.set_pressed_no_signal(not d.is_empty() and ((str(d["kind"]) == "row" and _has_selected and _selected == (d["row"] as Dictionary).get("path", [])) or (str(d["kind"]) == "build" and _build_row_selected(d["srow"]))))
 	return true
 
 
@@ -999,6 +1016,9 @@ func _on_line_arrow(line: HBoxContainer) -> void:
 	var d: Dictionary = line.get_meta("desc", {})
 	if d.is_empty() or _press_is_stale(line) or _filtering():
 		return # (the chevrons are inert while a filter is on, spec section 11)
+	if str(d["kind"]) == "build":
+		_on_build_arrow(d["srow"])
+		return
 	_open_touched = true
 	if str(d["kind"]) == "row":
 		await _expand_row(d["row"])
@@ -1011,12 +1031,57 @@ func _on_line_name(line: HBoxContainer) -> void:
 	var d: Dictionary = line.get_meta("desc", {})
 	if d.is_empty() or _press_is_stale(line):
 		return
+	if str(d["kind"]) == "build":
+		_on_build_name(d["srow"])
+		return
 	if str(d["kind"]) == "row":
 		_on_row_selected(d["row"])
 	elif str(d["kind"]) == "group" and not _filtering():
 		_open_touched = true
 		_toggle_group(str(d["srow"]["key"])) # (a group's name opens it too: it is not a selection)
 		_store_open_keys()
+
+
+func _on_line_eye(line: HBoxContainer) -> void:
+	var d: Dictionary = line.get_meta("desc", {})
+	if d.is_empty() or _press_is_stale(line) or str(d["kind"]) != "build":
+		return
+	_on_build_eye(d["srow"])
+
+
+# --- the BUILD tab's hooks (C8): the design table's window draws the part on the table as the live part (spec 13) through this list, pool and bar ------------------------------
+
+func _build_mode() -> bool:
+	## True while the rows are the live part's, not the assembly's (the design table's BUILD tab).
+	return false
+
+
+func _add_build_rows() -> void:
+	pass # (a window that has a BUILD mode lists its rows into _descs as {"kind": "build", "srow": a spec row})
+
+
+func _bind_build_line(_line: HBoxContainer, _desc: Dictionary) -> void:
+	pass
+
+
+func _build_row_selected(_srow: Dictionary) -> bool:
+	return false
+
+
+func _build_query_hint() -> String:
+	return ""
+
+
+func _on_build_arrow(_srow: Dictionary) -> void:
+	pass
+
+
+func _on_build_name(_srow: Dictionary) -> void:
+	pass
+
+
+func _on_build_eye(_srow: Dictionary) -> void:
+	pass
 
 
 func _on_line_resized(line: HBoxContainer) -> void:
@@ -1052,7 +1117,7 @@ var _restored_any := false ## the document's remembered rows were applied to thi
 
 
 func _filtering() -> bool:
-	return _query != "" and _endpoint_active()
+	return _query != "" and (_endpoint_active() or _build_mode())
 
 
 func current_query() -> String:
@@ -1087,7 +1152,7 @@ func clear_query() -> void:
 	_query = ""
 	_unknown_tokens = []
 	_rebuild_rows()
-	if _has_selected and not _selected.is_empty() and not _tree.is_empty():
+	if _has_selected and not _selected.is_empty() and not _tree.is_empty() and not _build_mode():
 		await _reveal(_selected)
 
 
@@ -1098,6 +1163,9 @@ func _sync_query_row() -> void:
 	if _query == "":
 		return
 	_query_label.text = "Find: %s" % _query
+	if _build_mode():
+		_query_hint.text = _build_query_hint()
+		return
 	var hints: PackedStringArray = []
 	if not _filtering():
 		hints.append("The filter applies once the tree has loaded.")

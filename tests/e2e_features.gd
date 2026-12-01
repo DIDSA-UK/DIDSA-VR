@@ -92,7 +92,7 @@ func _initialize() -> void:
 	await wait_for(func() -> bool: return table.build.features.size() == 3)
 	var b = table.build
 	var row: Dictionary = b.features[2] if b.features.size() == 3 else {}
-	print("SMOKE the Build tree lists the shell with its wall and the opened face: ", b.names == ["Sketch 1", "Extrude 1", "Shell 1"] and str(row.get("type")) == "shell" and absf(float(row.get("thickness", 0.0)) - 2.0) < 0.001 and (row.get("faces_to_remove", []) as Array).size() == 1 and table.tree._build_rows.find_children("*", "Button", true, false).any(func(x): return x.text.contains("2 mm, 1 face(s) open")))
+	print("SMOKE the Build tree lists the shell with its wall and the opened face: ", b.names == ["Sketch 1", "Extrude 1", "Shell 1"] and str(row.get("type")) == "shell" and absf(float(row.get("thickness", 0.0)) - 2.0) < 0.001 and (row.get("faces_to_remove", []) as Array).size() == 1 and table.tree._rows_box.find_children("*", "Button", true, false).any(func(x): return x.text.contains("2 mm, 1 face(s) open")))
 	var faces_before := face_total(node.mesh)
 	await b.edit_typed(str(row["id"]), "4")
 	await wait_for(func() -> bool: return absf(float(b.features[2].get("thickness", 0.0)) - 4.0) < 0.001)
@@ -107,7 +107,7 @@ func _initialize() -> void:
 	var wider: bool = await wait_for(func() -> bool: return node.get_aabb().size.x > width_before * 1.8)
 	print("SMOKE Mirror across the YZ plane doubles the width of the part on the real backend (two bodies, kept separate): ", wider, " ", width_before, " -> ", node.get_aabb().size.x)
 	await wait_for(func() -> bool: return b.features.size() == feature_count + 1)
-	print("SMOKE the Build tree lists it: ", b.features.back()["type"] == "mirror" and b.names.back() == "Mirror 1" and table.tree._build_rows.find_children("*", "Button", true, false).any(func(x): return x.text.contains("across YZ plane")))
+	print("SMOKE the Build tree lists it: ", b.features.back()["type"] == "mirror" and b.names.back() == "Mirror 1" and table.tree._rows_box.find_children("*", "Button", true, false).any(func(x): return x.text.contains("across YZ plane")))
 	await ed.undo()
 	var back: bool = await wait_for(func() -> bool: return absf(node.get_aabb().size.x - width_before) < 0.5)
 	print("SMOKE Undo takes the mirror back: ", back)

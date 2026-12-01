@@ -546,12 +546,14 @@ static func node_key(path: Array) -> String:
 static func visible_rows(response: Dictionary, open, grouping: bool, unsaved_part_ids: Array, features: Dictionary = {}, opts: Dictionary = {}) -> Array:
 	## The flat list a client draws for a set of open row keys. Every row: key, kind, depth, label, state, bubble, expandable, open, count, path, hidden, suppressed.
 	## `opts` is for the filter and the restore (spec 11 and 12): "listed" (a Dictionary of keys: only those rows are emitted), "all" (every row that can open is open) and
-	## "trace" (a Dictionary the walk fills: key -> {"parent", "fixed"}).
+	## "trace" (a Dictionary the walk fills: key -> {"parent", "fixed"}); and, C8, "live" (spec 13: the live part's key, features, bodies, surfaces, curves and default planes).
 	var open_set: Dictionary = open if open is Dictionary else {} # (a set: _is_open asks once per row)
 	if open is Array:
 		for k in open:
 			open_set[k] = true
-	var ctx := {"open": open_set, "all": bool(opts.get("all", false)), "listed": opts.get("listed"), "trace": opts.get("trace"), "grouping": grouping, "unsaved": unsaved_part_ids, "features": features}
+	var live = opts.get("live")
+	var ctx := {"open": open_set, "all": bool(opts.get("all", false)), "listed": opts.get("listed"), "trace": opts.get("trace"), "grouping": grouping, "unsaved": unsaved_part_ids, "features": features,
+		"live": live if live is Dictionary and not (live as Dictionary).is_empty() else null}
 	var rows: Array = []
 	var root_unsaved := unsaved_part_ids.has(str(response.get("part_id", "")))
 	_emit(ctx, rows, _row("", "root", 0, str(response.get("part_name", "")), "unsaved" if root_unsaved else "none", null, false, true, null, [], false, false), null, false)
@@ -563,7 +565,7 @@ static func visible_rows(response: Dictionary, open, grouping: bool, unsaved_par
 		var patterns = response.get("patterns")
 		if patterns is Dictionary and int(patterns.get("count", 0)) > 0:
 			_emit(ctx, rows, _row("#patterns", "patterns_folder", 1, "Patterns", "none", null, true, _is_open(ctx, "#patterns"), int(patterns["count"]), null, false, false), "", false)
-	_add_features("", 1, ctx, rows)
+	_add_tail("", 1, ctx, rows)
 	return rows
 
 
@@ -571,11 +573,14 @@ static func _is_open(ctx: Dictionary, key: String) -> bool:
 	return bool(ctx["all"]) or (ctx["open"] as Dictionary).has(key)
 
 
-static func _emit(ctx: Dictionary, rows: Array, row: Dictionary, parent, fixed: bool) -> bool:
-	## Appends a row unless a filter's `listed` set leaves it out; records its parent for the filter's walk back up.
+static func _emit(ctx: Dictionary, rows: Array, row: Dictionary, parent, fixed: bool, type_ = null) -> bool:
+	## Appends a row unless a filter's `listed` set leaves it out; records its parent for the filter's walk back up. With a live part (spec 13) every row has a `type`: a
+	## feature's own, else null.
 	var listed = ctx["listed"]
 	if listed != null and not (listed as Dictionary).has(row["key"]):
 		return false
+	if ctx["live"] != null:
+		row["type"] = type_
 	rows.append(row)
 	if ctx["trace"] != null:
 		(ctx["trace"] as Dictionary)[row["key"]] = {"parent": parent, "fixed": fixed}
@@ -604,6 +609,9 @@ static func node_expandable(node: Dictionary) -> bool:
 static func _occurrence_row(node: Dictionary, label: String, depth: int, ctx: Dictionary) -> Dictionary:
 	var key := node_key(node["path"])
 	var expandable := node_expandable(node)
+	var live = ctx["live"]
+	if not expandable and live != null and key == str(live["key"]) and str(node.get("kind", "")) != "missing":
+		expandable = true # (spec 13: the live row always opens: its Planes folder is always there)
 	var is_open := expandable and _is_open(ctx, key)
 	var bubble = occurrence_bubble(node, is_open, ctx["unsaved"]) if expandable else null
 	return _row(key, str(node.get("kind", "part")), depth, label, state_of(node, ctx["unsaved"]), bubble, expandable, is_open, null, node["path"], bool(node.get("hidden", false)), bool(node.get("suppressed", false)))
@@ -640,7 +648,118 @@ static func _list_node(node: Dictionary, label: String, depth: int, parent_key: 
 	var shown := _emit(ctx, rows, row, parent_key, bool(node.get("fixed", false)))
 	if shown and bool(row["open"]):
 		_list_level(children_of(node), str(row["key"]), depth + 1, ctx, rows)
-		_add_features(str(row["key"]), depth + 1, ctx, rows)
+		_add_tail(str(row["key"]), depth + 1, ctx, rows)
+
+
+# --- the live part (spec section 13, C8) --------------------------------------------------------------------------------------------------------------------
+
+const FEATURE_STATES := ["lost_reference", "moved_reference", "pending_detail", "rolled_back", "hidden", "none"] ## section 13's state slot, most severe first
+const DEFAULT_PLANES := [["xy", "XY plane"], ["xz", "XZ plane"], ["yz", "YZ plane"]]
+const LIVE_FOLDERS := [["bodies", "Bodies", "body"], ["planes", "Planes", ""], ["surfaces", "Surfaces", "surface"], ["curves", "Curves", "curve"]] ## [name, label, the item kind]
+
+
+static func feature_state(f: Dictionary) -> String:
+	## The one state a live feature row shows (spec 13): the reason a reference is lost (a string; null = not lost) first, then the amber moved reference, the pending marker,
+	## rolled back, hidden, else none.
+	if f.get("lost_reference") != null:
+		return "lost_reference"
+	if bool(f.get("moved_reference", false)):
+		return "moved_reference"
+	if bool(f.get("pending_detail", false)):
+		return "pending_detail"
+	if bool(f.get("rolled_back", false)):
+		return "rolled_back"
+	if bool(f.get("hidden", false)):
+		return "hidden"
+	return "none"
+
+
+static func plane_feature_key(owner_key: String, feature_id: String) -> String:
+	## A plane feature in the Planes folder is always `K#plane:feature:<id>`, so it never shares a key with a default plane (`K#plane:xy`).
+	return "%s#plane:feature:%s" % [owner_key, feature_id]
+
+
+static func _add_tail(owner_key: String, depth: int, ctx: Dictionary, rows: Array) -> void:
+	## What an open row lists last: the live part's folders and features (spec 13) when this is the live row, else the features the client fetched (spec 7).
+	var live = ctx["live"]
+	if live != null and owner_key == str(live["key"]):
+		_add_live(owner_key, depth, ctx, live, rows)
+	else:
+		_add_features(owner_key, depth, ctx, rows)
+
+
+static func _add_live(owner_key: String, depth: int, ctx: Dictionary, live: Dictionary, rows: Array) -> void:
+	var feats: Array = live.get("features", [])
+	var contents := {"bodies": live.get("bodies", []), "surfaces": live.get("surfaces", []), "curves": live.get("curves", [])}
+	for def in LIVE_FOLDERS:
+		var name: String = def[0]
+		var plane_features: Array = feats.filter(func(f): return str(f.get("type", "")) == "create_plane")
+		var count: int = DEFAULT_PLANES.size() + plane_features.size() if name == "planes" else (contents[name] as Array).size()
+		if count == 0 and name != "planes":
+			continue
+		var fkey := "%s#%s" % [owner_key, name]
+		var opened := _is_open(ctx, fkey)
+		if not _emit(ctx, rows, _row(fkey, "%s_folder" % name, depth, str(def[1]), "none", null, true, opened, count, null, false, false), owner_key, false) or not opened:
+			continue
+		if name == "planes":
+			var hidden: Dictionary = live.get("default_planes_hidden", {})
+			for p in DEFAULT_PLANES:
+				var h := bool(hidden.get(p[0], false))
+				_emit(ctx, rows, _row("%s#plane:%s" % [owner_key, p[0]], "default_plane", depth + 1, str(p[1]), "hidden" if h else "none", null, false, false, null, null, h, false), fkey, false)
+			for f in plane_features:
+				_emit(ctx, rows, _row(plane_feature_key(owner_key, str(f["id"])), "feature", depth + 1, str(f["label"]), feature_state(f), null, false, false, null, null, bool(f.get("hidden", false)), false), fkey, false, f.get("type"))
+		else:
+			for item in contents[name]:
+				var h := bool(item.get("hidden", false))
+				_emit(ctx, rows, _row("%s#%s:%s" % [owner_key, def[2], str(item["id"])], str(def[2]), depth + 1, str(item["label"]), "hidden" if h else "none", null, false, false, null, null, h, false), fkey, false)
+	for f in feats:
+		_emit(ctx, rows, _row("%s#feature:%s" % [owner_key, str(f["id"])], "feature", depth, str(f["label"]), feature_state(f), null, false, false, null, null, bool(f.get("hidden", false)), false), owner_key, false, f.get("type"))
+
+
+
+# --- the BUILD tab's bottom bar (C8) -----------------------------------------------------------------------------------------------------------------------
+
+const OLD_BACKEND_WHY := "this backend is older than DIDSA-CAD 2026-10-03 and ignores it"
+
+
+static func _act(id: String, label: String, enabled: bool = true, why: String = "") -> Dictionary:
+	return {"id": id, "label": label, "enabled": enabled, "why": "" if enabled else why}
+
+
+static func build_actions(row: Dictionary, ctx: Dictionary) -> Array:
+	## The bar's actions for one row of the live part (spec 13), [{id, label, enabled, why}] in the order they show; `why` says why a greyed one is (the bar's hint).
+	## `row` is the spec's row (kind, hidden, ...). `ctx`: filters_ok (the backend can hide and roll back), can_edit, fixable (a flagged reference can be re-picked), lines ("" |
+	## "on" | "off": a finished sketch's lines while curves are being picked), last (the feature is the part's last one), rolled_here (the part is rolled back to this
+	## feature), armed (a Delete is waiting for its second press), category ("all" | "some" | "none": how much of a folder's kind is visible; "" = nothing of the kind to
+	## hide), can_rename, has_sketches, any_visible.
+	var filters_ok := bool(ctx.get("filters_ok", true))
+	var hidden := bool(row.get("hidden", false))
+	var out: Array = []
+	match str(row.get("kind", "")):
+		"feature":
+			out.append(_act("edit", "Edit", bool(ctx.get("can_edit", false)), "nothing about it can be changed here"))
+			if bool(ctx.get("fixable", false)):
+				out.append(_act("fix", "Fix"))
+			if str(ctx.get("lines", "")) != "":
+				out.append(_act("lines", "Lines: on" if str(ctx["lines"]) == "on" else "Lines: off"))
+			out.append(_act("hide", "Show" if hidden else "Hide", filters_ok, OLD_BACKEND_WHY))
+			var rolled_here := bool(ctx.get("rolled_here", false))
+			var can_roll := rolled_here or not bool(ctx.get("last", false))
+			out.append(_act("rollback", "Roll forward" if rolled_here else "Roll back", filters_ok and can_roll, OLD_BACKEND_WHY if not filters_ok else "nothing is built after it"))
+			out.append(_act("delete", "Sure?" if bool(ctx.get("armed", false)) else "Delete"))
+		"body", "surface", "curve":
+			out.append(_act("hide", "Show" if hidden else "Hide", filters_ok, OLD_BACKEND_WHY)) # (it hides the feature that made it)
+		"default_plane":
+			out.append(_act("hide", "Show" if hidden else "Hide")) # (the three reference planes show and hide together)
+		"bodies_folder", "planes_folder", "surfaces_folder", "curves_folder":
+			var category := str(ctx.get("category", ""))
+			out.append(_act("hide", "Hide" if category == "all" else "Show", filters_ok and category != "", OLD_BACKEND_WHY if not filters_ok else "nothing of the kind to show or hide"))
+		"root":
+			out.append(_act("rename", "Rename", bool(ctx.get("can_rename", false)), "the part is not saved to the document yet"))
+			if bool(ctx.get("has_sketches", false)):
+				out.append(_act("sketches", "Show sketches" if str(ctx.get("sketches", "all")) != "all" else "Hide sketches", filters_ok, OLD_BACKEND_WHY))
+			out.append(_act("hide_all", "Hide all" if bool(ctx.get("any_visible", true)) else "Show all"))
+	return out
 
 
 # --- room context (B8) ---------------------------------------------------------------------------------------------------------------------------------------
@@ -818,11 +937,11 @@ static func _token_met(token: String, row: Dictionary, fixed: bool) -> bool:
 	return false
 
 
-static func filtered_rows(response: Dictionary, query: String, open: Array, grouping: bool, unsaved_part_ids: Array, features: Dictionary = {}) -> Dictionary:
+static func filtered_rows(response: Dictionary, query: String, open: Array, grouping: bool, unsaved_part_ids: Array, features: Dictionary = {}, live: Dictionary = {}) -> Dictionary:
 	## {"rows", "unknown"} (spec 11): section 7's rows narrowed to the root, the matches and their ancestors, every row with `match`. An empty query is no filter (the rows
 	## for `open`, every match false). The open keys are not changed: the caller keeps its own.
 	if _words(query).is_empty():
-		var plain: Array = visible_rows(response, open, grouping, unsaved_part_ids, features)
+		var plain: Array = visible_rows(response, open, grouping, unsaved_part_ids, features, {"live": live})
 		for r in plain:
 			r["match"] = false
 		return {"rows": plain, "unknown": []}
@@ -830,7 +949,7 @@ static func filtered_rows(response: Dictionary, query: String, open: Array, grou
 	var terms: Array = parsed["terms"]
 	var tokens: Array = parsed["tokens"]
 	var trace := {}
-	var everything: Array = visible_rows(response, [], grouping, unsaved_part_ids, features, {"all": true, "trace": trace})
+	var everything: Array = visible_rows(response, [], grouping, unsaved_part_ids, features, {"all": true, "trace": trace, "live": live})
 	var matches := {}
 	if not terms.is_empty() or not tokens.is_empty():
 		for r in everything:
@@ -849,7 +968,7 @@ static func filtered_rows(response: Dictionary, query: String, open: Array, grou
 	for k in listed:
 		if k != "":
 			opened[trace[k]["parent"]] = true # a listed row is open when something below it is listed
-	var rows: Array = visible_rows(response, opened, grouping, unsaved_part_ids, features, {"listed": listed})
+	var rows: Array = visible_rows(response, opened, grouping, unsaved_part_ids, features, {"listed": listed, "live": live})
 	for r in rows:
 		r["match"] = matches.has(r["key"])
 	return {"rows": rows, "unknown": parsed["unknown"]}
@@ -858,17 +977,17 @@ static func filtered_rows(response: Dictionary, query: String, open: Array, grou
 # --- remembered open rows (section 12) -------------------------------------------------------------------------------------------------------------------------
 
 const MAX_STORED_KEYS := 2000
-const OPEN_KINDS := ["assembly", "part", "group", "mates_folder", "patterns_folder"]
+const OPEN_KINDS := ["assembly", "part", "group", "mates_folder", "patterns_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
 
 
-static func restore_open_keys(response: Dictionary, stored: Array, limit: int = MAX_STORED_KEYS) -> Array:
+static func restore_open_keys(response: Dictionary, stored: Array, limit: int = MAX_STORED_KEYS, live: Dictionary = {}) -> Array:
 	## The stored keys that still name a row that can open, in the visible-row order of the tree with everything open and grouping on (whatever the current grouping, so a
 	## switch off and on loses nothing), at most `limit`. Feature keys and the root's "" are never kept.
 	var wanted := {}
 	for k in stored:
 		wanted[str(k)] = true
 	var kept: Array = []
-	for r in visible_rows(response, [], true, [], {}, {"all": true}):
+	for r in visible_rows(response, [], true, [], {}, {"all": true, "live": live}):
 		if wanted.has(r["key"]) and OPEN_KINDS.has(r["kind"]) and bool(r["expandable"]):
 			kept.append(r["key"])
 	return kept.slice(0, limit)
