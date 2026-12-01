@@ -266,6 +266,21 @@ func _initialize() -> void:
 	main.command_stack.undo()
 	await frames(1)
 	check("4. ...and undoes in one step", room_k1.visible and room_p1.visible)
+	# (the high review's finding: a room's Part placed twice, Delete on one of its rows edits both, and the bar must say so)
+	doc(2)
+	select(tree, ["k1"])
+	(tree._bar_buttons.get_children().back() as Button).pressed.emit()
+	await until(func() -> bool: return tree._bar_hint.text.contains("placements"))
+	check("4. Delete on a row of a room whose Part is placed twice says it edits both placements (%s)" % tree._bar_hint.text, tree._bar_hint.text.contains("edits all 2 placements") and tree._delete_used == 2)
+	tree._delete_armed = ""
+	doc(1)
+	select(tree, ["k1"])
+	(tree._bar_buttons.get_children().back() as Button).pressed.emit()
+	await frames(6)
+	check("4. ...and says nothing when the Part is placed once (%s)" % tree._bar_hint.text, not tree._bar_hint.text.contains("placements") and tree._delete_used == 1)
+	tree._delete_armed = ""
+	var top_row := {"id": "k1", "path": ["k1"], "parent_part_id": "S"}
+	check("4. (pure) a top-level row warns only when its owner is shared, and an unreadable count says so then", Model.delete_warning(top_row, 2) == "" and Model.delete_warning(top_row, 2, true).contains("2 placements") and Model.delete_hint(top_row, -1, true) != "" and Model.delete_hint(top_row, -1) == "")
 	select(tree, ["k1"])
 	var del: Button = tree._bar_buttons.get_children().back() # (Delete is the bar's last button; its text changes when armed)
 	del.pressed.emit()

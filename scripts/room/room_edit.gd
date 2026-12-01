@@ -145,7 +145,7 @@ func instance_count(root_part_id: String, target_part_id: String, fresh: bool = 
 func first_placement(root_part_id: String, target_part_id: String) -> Array:
 	## C7 (the room tree's context strip): where `target_part_id` is first placed under `root_part_id`, as the names of the assemblies it sits in from the root down
 	## ("Rover", "Mast" for a Part placed in Mast, which is in Rover), the occurrence's own name where it has one and the Part's otherwise. [] when it is not placed, or
-	## is the root itself, or a read failed (the caller has instance_count for the number, and its -1 for a read that failed). Depth first, in the backend's order.
+	## is the root itself, or a read failed (the caller has instance_count for the number, and its -1 for a read that failed). Nearest first: a placement directly in a container wins over one below its siblings, else the backend's order.
 	if root_part_id == "" or target_part_id == "" or root_part_id == target_part_id:
 		return []
 	var found = await _first_placement(root_part_id, [await part_name(root_part_id)], target_part_id, 0)

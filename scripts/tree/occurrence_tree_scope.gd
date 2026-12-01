@@ -69,6 +69,18 @@ func root_part_id(main) -> String:
 	return str(main.current_root_part_id()) if main != null and main.has_method("current_root_part_id") else ""
 
 
+func shares_root_part() -> bool:
+	## Is the tree's root Part placed elsewhere too (a room's Part is, in the world)? Then a delete from a top-level row edits every placement of it, as a nested one does.
+	return kind == ROOM
+
+
+func count_root(main, own_root: String) -> String:
+	## The Part to count placements from: the world's root for a room's tree (how often its Part, and the sub-assemblies in it, are placed), the tree's own otherwise.
+	if kind == ROOM and main != null and main.has_method("current_root_part_id") and str(main.current_root_part_id()) != "":
+		return str(main.current_root_part_id())
+	return own_root
+
+
 func document_key(main) -> String:
 	## What the open rows are remembered under (the view's _document_key): the document's file path for the World tree, "" when it has none (nothing is stored);
 	## a room's tree uses the room's Part (C7: "per room's Part, as B7's are per document"), and likewise stores nothing in a session with no file.

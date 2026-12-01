@@ -1912,10 +1912,11 @@ func _on_delete_pressed(row: Dictionary) -> void:
 	var e = _main.room_manager.edit_api()
 	if e != null:
 		_delete_mates = await e.mates_naming(owner, occ)
-		if Model.kind_of(row) == Model.KIND_NESTED:
-			_delete_used = await e.instance_count(_root_part_id, owner) # B3: a nested delete edits the sub-assembly's Part, so every placement of it
+		var shared: bool = scope.shares_root_part()
+		if Model.kind_of(row) == Model.KIND_NESTED or shared:
+			_delete_used = await e.instance_count(scope.count_root(_main, _root_part_id), owner) # (C7: a room's tree counts from the WORLD's root: its own Part is placed too) B3: a nested delete edits the sub-assembly's Part, so every placement of it
 		_rebuild_rows()
-		var hint := Model.delete_hint(row, _delete_used)
+		var hint := Model.delete_hint(row, _delete_used, shared)
 		if hint != "" and _bar_hint != null:
 			_bar_hint.text = "%s  ·  %s" % [str(row.get("name", "")), hint]
 
