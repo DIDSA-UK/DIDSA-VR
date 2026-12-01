@@ -359,8 +359,8 @@ func _on_row_selected(row: Dictionary) -> void:
 
 func _on_world_selection(node: Node3D, level: Dictionary) -> void:
 	## World -> tree: the laser (or a tree press) selected something. Expands the rows above it, marks its row and scrolls it into view.
-	if node == null:
-		if _has_selected:
+	if node == null or not scope.owns_node(node):
+		if _has_selected: # (C7: a pick in another room, or in the world, is not a row of this tree: the pick moved off what was marked here)
 			_has_selected = false
 			_selected = []
 			call_deferred("_rebuild_rows")
@@ -1142,10 +1142,9 @@ func expand_to_selection() -> void:
 
 
 func _document_key() -> String:
-	## The one place the remembered rows' key is decided: the document's file path, or "" when it has none (then nothing is stored or restored).
-	if _main == null or not _main.has_method("tree_document_key"):
-		return ""
-	return str(_main.tree_document_key())
+	## The one place the remembered rows' key is decided (the scope's: the document's file path, or a room's Part), or "" when there is none (then nothing is stored or
+	## restored).
+	return scope.document_key(_main)
 
 
 func _restore_open_rows(resp: Dictionary, rows: Array) -> void:

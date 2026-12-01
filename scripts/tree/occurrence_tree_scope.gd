@@ -7,21 +7,26 @@ extends RefCounted
 ##   Table PARTS  the design table's PARTS tab: the world's root and nodes, adds Table and Bring (and keeps Room and Delete: the review's B5). It neither
 ##                remembers rows (the world tree owns the document's entry: two windows writing one entry would undo each other) nor shows room context
 ##                (as before C6).
-##   Room         C7 (the room's own Part and RoomRegistry.parts_in_room).
+##   Room         C7: the room's own Part (room.part_id) as the root and the room's parts (RoomRegistry.parts_in_room: never the world's hidden copy), docked beside the
+##                room's console. Fix / Float, Rename and Delete write to the room's Part (the tree's rows say which Part owns them: `parent_part_id`); Hide and Isolate
+##                are view-only. It remembers its open rows per room's Part (key `room:<Part id>`), shows no room context (it is inside one) and offers no Room button.
 ##
 ## The parts of a scope that need no scene are static and pure (table_actions), tested in tests/tree_c6.gd.
 
 const GroupIndex := preload("res://scripts/group_index.gd")
 const Model := preload("res://scripts/tree/occurrence_tree_model.gd")
+const RoomRegistry := preload("res://scripts/room/room_registry.gd")
 
 const WORLD := "world"
 const TABLE := "table"
+const ROOM := "room"
 
 var kind := WORLD
 var offers_room := true ## the bar's Room / Close room (Model.actions_for's room_text)
 var room_context := true ## rows outside an open room are dimmed, the inside ones wear the rail (B8)
 var remembers_rows := true ## the open rows are stored and restored per document (B7)
 var table ## design_table.gd, for the Table scope
+var room ## room.gd, for the Room scope
 var index_builds := 0 ## how many times room_below_index walked the world (a test reads it: once per rebuild, not once per row)
 
 
@@ -38,8 +43,19 @@ static func for_table(p_table) -> RefCounted:
 	return s
 
 
+static func for_room(p_room) -> RefCounted:
+	var s = load("res://scripts/tree/occurrence_tree_scope.gd").new()
+	s.kind = ROOM
+	s.room = p_room
+	s.offers_room = false # (a room inside a room: not built, docs/assembly-tree-overhaul-scope.md C7 "Left for later")
+	s.room_context = false # (this tree IS the room: nothing is outside it to dim)
+	return s
+
+
 func bar_prompt() -> String:
 	## The bar's line while no row is selected.
+	if kind == ROOM:
+		return "Select a row to Fix, Hide, Isolate, Rename or Delete it. Fix, Rename and Delete change the room's assembly."
 	if kind == TABLE:
 		return "Select a part to put it on the table or bring it to you; or to Fix, Hide, Isolate, Rename or Delete it."
 	return "Select a row to Fix, Hide, Isolate, Rename or Delete it."
@@ -48,29 +64,89 @@ func bar_prompt() -> String:
 # --- the world this scope's rows stand for --------------------------------------------------------------------------------------------------------------------
 
 func root_part_id(main) -> String:
+	if kind == ROOM:
+		return str(room.part_id) if is_instance_valid(room) else ""
 	return str(main.current_root_part_id()) if main != null and main.has_method("current_root_part_id") else ""
 
 
+func document_key(main) -> String:
+	## What the open rows are remembered under (the view's _document_key): the document's file path for the World tree, "" when it has none (nothing is stored);
+	## a room's tree uses the room's Part (C7: "per room's Part, as B7's are per document"), and likewise stores nothing in a session with no file.
+	var doc := str(main.tree_document_key()) if main != null and main.has_method("tree_document_key") else ""
+	if kind == ROOM:
+		return "" if doc == "" or not is_instance_valid(room) else "room:%s" % str(room.part_id)
+	return doc
+
+
+func owns_node(node: Node) -> bool:
+	## Does a selected world node belong to the tree this scope draws? The World tree's rows are the world's parts, a room's tree's its own room's: a pick in another
+	## room (its paths are that room's) must not mark or open rows here.
+	if node == null:
+		return true
+	if kind == ROOM:
+		return is_instance_valid(room) and int(node.get_meta("room_id", 0)) == room.get_instance_id()
+	return not node.has_meta("room_id")
+
+
+func _room_scene_tree(main) -> SceneTree:
+	if is_instance_valid(room) and room.is_inside_tree():
+		return room.get_tree()
+	return main.get_tree() if main != null and main.is_inside_tree() else null
+
+
 func row_nodes(main, path: Array) -> Array:
-	## The world's parts a row stands for (its own node, every part under a sub-assembly, the whole world for the root).
+	## The parts a row stands for (its own node, every part under a sub-assembly, the whole scope for the root): the world's, or for a room's tree the room's own
+	## (never the world's hidden copy of the same Part).
+	if kind == ROOM:
+		var tree := _room_scene_tree(main)
+		if tree == null or not is_instance_valid(room):
+			return []
+		return room_members(RoomRegistry.parts_in_room(tree, room.get_instance_id()), str(room.part_id), room.get_instance_id(), path)
 	return main.tree_row_nodes(path) if main != null and main.has_method("tree_row_nodes") else []
 
 
+static func room_members(nodes: Array, root: String, room_id: int, path: Array) -> Array:
+	## Pure: main.tree_row_nodes's rule for a room's nodes. A row's own node, every part under a sub-assembly, every part of the room for the root; a room that was
+	## not indexed into paths yet answers a top-level row by its occurrence id (unique among the room Part's own parts).
+	var live: Array = nodes.filter(func(n) -> bool: return is_instance_valid(n))
+	if path.is_empty():
+		return live
+	var members := GroupIndex.members_of(live, root, path, room_id)
+	if not members.is_empty():
+		return members
+	if path.size() == 1:
+		return live.filter(func(n) -> bool: return not n.has_meta("group_path") and str(n.get_meta("occurrence_id", "")) == str(path[0]) and str(n.get_meta("owner_part_id", "")) == root)
+	return []
+
+
 func select_row(main, path: Array, label: String) -> Dictionary:
+	if kind == ROOM:
+		return main.select_tree_members(path, row_nodes(main, path), label) if main != null and main.has_method("select_tree_members") else {"ok": false, "kind": "none", "count": 0}
 	return main.select_tree_row(path, label) if main != null and main.has_method("select_tree_row") else {"ok": false, "kind": "none", "count": 0}
 
 
 func row_hidden(main, path: Array) -> bool:
+	if kind == ROOM:
+		var nodes := row_nodes(main, path)
+		return not nodes.is_empty() and nodes.all(func(n: Node3D) -> bool: return not n.visible)
 	return main != null and main.has_method("tree_row_hidden") and main.tree_row_hidden(path)
 
 
 func set_row_visible(main, path: Array, vis: bool, label: String) -> void:
-	if main != null and main.has_method("set_tree_row_visible"):
+	## View-only (owner, 11 Nov): never the backend's `hidden` flag, never saved.
+	if kind == ROOM:
+		if main != null and main.has_method("set_tree_members_visible"):
+			main.set_tree_members_visible(row_nodes(main, path), vis, label)
+	elif main != null and main.has_method("set_tree_row_visible"):
 		main.set_tree_row_visible(path, vis, label)
 
 
 func isolate_row(main, path: Array, label: String) -> void:
-	if main != null and main.has_method("isolate_tree_row"):
+	if kind == ROOM:
+		var tree := _room_scene_tree(main)
+		if tree != null and is_instance_valid(room) and main != null and main.has_method("isolate_tree_members"):
+			main.isolate_tree_members(row_nodes(main, path), RoomRegistry.parts_in_room(tree, room.get_instance_id()), label)
+	elif main != null and main.has_method("isolate_tree_row"):
 		main.isolate_tree_row(path, label)
 
 
@@ -119,7 +195,9 @@ func extra_actions(main, row: Dictionary) -> Array:
 	var path: Array = row.get("path", [])
 	var members := row_nodes(main, path) if not path.is_empty() else [] # (read once: the world is walked for it, and this runs on every bar rebuild)
 	var hidden := not members.is_empty() and members.all(func(n) -> bool: return is_instance_valid(n) and not n.visible)
+	var deeper := members.any(func(n) -> bool: return is_instance_valid(n) and GroupIndex.path_of(n).size() > path.size())
 	return table_actions(row, {
+		"assembly": deeper, # (C6-1: a body of the world sits below the row; the row's own kind is read in table_actions)
 		"node": table_node(main, path, members) != null,
 		"on_table": on_table(path),
 		"members": members.size(),
@@ -130,7 +208,8 @@ func extra_actions(main, row: Dictionary) -> Array:
 
 static func table_actions(row: Dictionary, ctx: Dictionary) -> Array:
 	## Pure. `ctx`: {node: bool (one body of its own in the arena that can be taken), on_table: bool (it is the part on the table now), members: int (world parts
-	## under the row), hidden: bool (every one of them is hidden), open: bool (the table is open)}. Table and Bring work on one part with geometry; a greyed one says why.
+	## under the row), assembly: bool (the row is a sub-assembly: its kind says so, or a body sits below it), hidden: bool (every one of them is hidden), open: bool
+	## (the table is open)}. Table and Bring work on one part with geometry; a greyed one says why.
 	var path: Array = row.get("path", [])
 	var why := ""
 	if path.is_empty() or str(row.get("id", "")) == "":
@@ -143,7 +222,7 @@ static func table_actions(row: Dictionary, ctx: Dictionary) -> Array:
 		why = "it is hidden: show it first"
 	elif not bool(ctx.get("node", false)):
 		var children = row.get("children")
-		var sub: bool = int(ctx.get("members", 0)) > 1 or (children is Array and not (children as Array).is_empty())
+		var sub: bool = str(row.get("node_kind", "")) == "assembly" or bool(ctx.get("assembly", false)) or int(ctx.get("members", 0)) > 1 or (children is Array and not (children as Array).is_empty())
 		why = "a sub-assembly: take one of its parts" if sub else "nothing of it is in the arena"
 	var table_why := why if why != "" or bool(ctx.get("open", true)) else "open the table first"
 	return [
@@ -167,7 +246,15 @@ func table_node(main, path: Array, row_members = null) -> Node3D:
 	var any_indexed := nodes.any(func(n) -> bool: return is_instance_valid(n) and n.has_meta("group_path"))
 	if path.size() == 1 and not any_indexed:
 		return table.node_for_occurrence(str(path[0]))
+	if path.size() > 1 and not world_indexed(main):
+		return table.node_for_occurrence(str(path.back())) # (C6-1: a nested part before the world has been indexed into paths; before C6 the occurrence id alone found it)
 	return null
+
+
+func world_indexed(main) -> bool:
+	## Has the world been indexed into paths at all (group_index.gd)? A nested row's occurrence id stands for its part only while nothing has paths: after that a
+	## row the index does not find is a part that is not on screen, and another placement's part with the same id must not be taken for it.
+	return row_nodes(main, []).any(func(n) -> bool: return is_instance_valid(n) and n.has_meta("group_path"))
 
 
 func on_table(path: Array) -> bool:

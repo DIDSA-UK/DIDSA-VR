@@ -888,11 +888,15 @@ func tree_row_nodes(path: Array) -> Array:
 
 
 func select_tree_row(path: Array, label: String = "") -> Dictionary:
-	## Selects what a tree row stands for, the same way the laser does: one part -> that part; a sub-assembly (or the root, the whole assembly) -> all of it as a
-	## group (every part lights up, the stick and A / B move it as one). Pressing the row that is already selected clears the selection. Returns
-	## {ok, kind ("part" / "group" / "cleared" / "none"), count}.
+	## Selects what a world tree row stands for, the same way the laser does (select_tree_members).
+	return select_tree_members(path, tree_row_nodes(path), label)
+
+
+func select_tree_members(path: Array, members: Array, label: String = "") -> Dictionary:
+	## Selects `members`, what a tree row at `path` stands for (the world's parts for the World tree, a room's for a room's tree: C7): one part -> that part; a
+	## sub-assembly (or the root, the whole assembly) -> all of it as a group (every part lights up, the stick and A / B move it as one). Pressing the row that is
+	## already selected clears the selection. Returns {ok, kind ("part" / "group" / "cleared" / "none"), count}.
 	var hand := $XROrigin3D/RightController
-	var members := tree_row_nodes(path)
 	if members.is_empty():
 		return {"ok": false, "kind": "none", "count": 0}
 	var selected_prefix = hand.selected_group_prefix()
@@ -928,7 +932,11 @@ func tree_row_hidden(path: Array) -> bool:
 
 func set_tree_row_visible(path: Array, vis: bool, label: String) -> void:
 	## View-only (owner, 11 Nov): shows or hides what a row stands for, undoably. Never the backend's `hidden` flag, never saved.
-	var nodes := tree_row_nodes(path)
+	set_tree_members_visible(tree_row_nodes(path), vis, label)
+
+
+func set_tree_members_visible(nodes: Array, vis: bool, label: String) -> void:
+	## (C7: the same for a room's tree, whose rows stand for the room's parts.)
 	if nodes.is_empty():
 		return
 	var before := {}
@@ -946,10 +954,13 @@ func set_tree_row_visible(path: Array, vis: bool, label: String) -> void:
 
 func isolate_tree_row(path: Array, label: String) -> void:
 	## Only what the row stands for stays visible (the world's parts; undoable).
-	var keep := tree_row_nodes(path)
+	isolate_tree_members(tree_row_nodes(path), _arena_parts(), label)
+
+
+func isolate_tree_members(keep: Array, parts: Array, label: String) -> void:
+	## Of `parts` only `keep` stays visible (undoable). C7: a room's tree passes the room's parts.
 	if keep.is_empty():
 		return
-	var parts := _arena_parts()
 	var before := {}
 	for p in parts:
 		before[p] = p.visible

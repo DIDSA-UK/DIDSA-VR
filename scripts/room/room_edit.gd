@@ -142,6 +142,40 @@ func instance_count(root_part_id: String, target_part_id: String, fresh: bool = 
 	return await _count_placements(root_part_id, target_part_id, memo, 0)
 
 
+func first_placement(root_part_id: String, target_part_id: String) -> Array:
+	## C7 (the room tree's context strip): where `target_part_id` is first placed under `root_part_id`, as the names of the assemblies it sits in from the root down
+	## ("Rover", "Mast" for a Part placed in Mast, which is in Rover), the occurrence's own name where it has one and the Part's otherwise. [] when it is not placed, or
+	## is the root itself, or a read failed (the caller has instance_count for the number, and its -1 for a read that failed). Depth first, in the backend's order.
+	if root_part_id == "" or target_part_id == "" or root_part_id == target_part_id:
+		return []
+	var found = await _first_placement(root_part_id, [await part_name(root_part_id)], target_part_id, 0)
+	return found if found is Array else []
+
+
+func _first_placement(container_id: String, chain: Array, target_id: String, depth: int):
+	if depth > 24:
+		return null
+	var rows = await _occurrences_or_null(container_id)
+	if rows == null:
+		return null
+	for row in rows:
+		var child = row.get("resolved_part_id")
+		if child == null or str(child) == "":
+			continue
+		if str(child) == target_id:
+			return chain
+	for row in rows:
+		var child = row.get("resolved_part_id")
+		if child == null or str(child) == "":
+			continue
+		var override = row.get("name_override")
+		var label: String = str(override) if override != null and str(override) != "" else await part_name(str(child))
+		var found = await _first_placement(str(child), chain + [label], target_id, depth + 1)
+		if found != null:
+			return found
+	return null
+
+
 func _count_placements(container_id: String, target_id: String, memo: Dictionary, depth: int) -> int:
 	if depth > 24:
 		return 0 # (a cycle the server let through: stop rather than loop)
