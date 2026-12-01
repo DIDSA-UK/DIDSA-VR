@@ -148,15 +148,17 @@ func first_placement(root_part_id: String, target_part_id: String) -> Array:
 	## is the root itself, or a read failed (the caller has instance_count for the number, and its -1 for a read that failed). Nearest first: a placement directly in a container wins over one below its siblings, else the backend's order.
 	if root_part_id == "" or target_part_id == "" or root_part_id == target_part_id:
 		return []
-	var found = await _first_placement(root_part_id, [await part_name(root_part_id)], target_part_id, 0)
-	return found if found is Array else []
+	var state := {"failed": false}
+	var found = await _first_placement(root_part_id, [await part_name(root_part_id)], target_part_id, 0, state)
+	return found if found is Array and not bool(state["failed"]) else [] # (C7-4: a read that failed on the way means the nearest placement may be one that was skipped: unknown, not a guess)
 
 
-func _first_placement(container_id: String, chain: Array, target_id: String, depth: int):
+func _first_placement(container_id: String, chain: Array, target_id: String, depth: int, state: Dictionary = {}):
 	if depth > 24:
 		return null
 	var rows = await _occurrences_or_null(container_id)
 	if rows == null:
+		state["failed"] = true
 		return null
 	for row in rows:
 		var child = row.get("resolved_part_id")
@@ -170,7 +172,7 @@ func _first_placement(container_id: String, chain: Array, target_id: String, dep
 			continue
 		var override = row.get("name_override")
 		var label: String = str(override) if override != null and str(override) != "" else await part_name(str(child))
-		var found = await _first_placement(str(child), chain + [label], target_id, depth + 1)
+		var found = await _first_placement(str(child), chain + [label], target_id, depth + 1, state)
 		if found != null:
 			return found
 	return null

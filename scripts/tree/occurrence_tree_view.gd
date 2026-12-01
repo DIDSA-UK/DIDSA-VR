@@ -82,6 +82,11 @@ var _delete_armed := "" ## the occurrence whose Delete has been pressed once
 var _delete_armed_until_ms := 0
 var _delete_used := 0 ## how many times the owner Part of a nested row is placed (read when Delete was armed): more than one warns that every placement changes
 var _delete_mates := 0 ## how many Mates deleting it would take with it (read when it was armed)
+var _features: Dictionary = {} ## C9: owning row key -> {part_id, rows: [{id, label, type}], gen, failed}: the features read from GET /parts/{id}/features (spec section 7), once per row per generation
+var _features_gen := 0 ## bumped when what was read may be out of date (another document, a feature added or removed on the table): an open row reads its list again
+var _features_loading: Dictionary = {} ## owning row key -> "<key>|<Part>|<gen>": the read in flight (the same one is not asked for twice)
+var _feature_sel: Dictionary = {} ## the selected feature row: {key, owner_key, part_id, id, type, label}; {} = none (it and a selected occurrence row are never both set)
+var feature_fetches := 0 ## how many feature lists were asked for (tests read it)
 
 
 func setup_tree(left: XRController3D, right: XRController3D, camera: XRCamera3D, main: Node) -> void:
@@ -147,6 +152,7 @@ func mark_stale() -> void:
 	_tree = []
 	_has_selected = false
 	_selected = []
+	_forget_features()
 	_resp = {}
 	_endpoint_missing = false # (a new document: ask the tree call again)
 	_sync_fold_button()
@@ -335,6 +341,7 @@ func _on_row_selected(row: Dictionary) -> void:
 	## selected row again clears it. A row with nothing on screen says so.
 	if _main == null:
 		return
+	_feature_sel = {} # (an occurrence row and a feature row are never both selected)
 	var path: Array = row.get("path", [])
 	var result: Dictionary = scope.select_row(_main, path, str(row.get("name", "")))
 	match str(result.get("kind", "none")):
@@ -375,6 +382,7 @@ func _on_world_selection(node: Node3D, level: Dictionary) -> void:
 		return # (the tree's own press: already shown)
 	_selected = path
 	_has_selected = true
+	_feature_sel = {}
 	if _filtering():
 		call_deferred("_rebuild_rows") # (a filter does not change the open rows: clearing it reveals the selection)
 	elif is_open():
@@ -902,6 +910,19 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 	match str(d["kind"]):
 		"build":
 			_bind_build_line(line, d)
+		"feature":
+			var srow: Dictionary = d["srow"]
+			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
+			_show_arrow(arrow, false, false)
+			folder.visible = false
+			nb.visible = true
+			nb.toggle_mode = true
+			nb.set_pressed_no_signal(str(_feature_sel.get("key", "")) == str(srow["key"]))
+			nb.icon = UiIcons.texture(Model.BuildTree.glyph(str(d["info"]["type"])), 28)
+			nb.text = str(srow["label"])
+			if bool(d.get("dim", false)):
+				nb.modulate = Color(1, 1, 1, 0.5)
+			_bind_bubble(line, null)
 		"folder":
 			var srow: Dictionary = d["srow"]
 			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX + 48
@@ -993,6 +1014,8 @@ static func _desc_id(d: Dictionary) -> String:
 			return "g:" + str(d["srow"]["key"])
 		"build":
 			return "b:" + str(d["srow"]["key"])
+		"feature":
+			return "x:" + str(d["srow"]["key"])
 	return "f:" + str(d["srow"]["key"])
 
 
@@ -1012,7 +1035,7 @@ func _press_is_stale(line: HBoxContainer) -> bool:
 		return false
 	var nb: Button = line.get_child(2)
 	if nb.toggle_mode:
-		nb.set_pressed_no_signal(not d.is_empty() and ((str(d["kind"]) == "row" and _has_selected and _selected == (d["row"] as Dictionary).get("path", [])) or (str(d["kind"]) == "build" and _build_row_selected(d["srow"]))))
+		nb.set_pressed_no_signal(not d.is_empty() and ((str(d["kind"]) == "row" and _has_selected and _selected == (d["row"] as Dictionary).get("path", [])) or (str(d["kind"]) == "build" and _build_row_selected(d["srow"])) or (str(d["kind"]) == "feature" and str(_feature_sel.get("key", "")) == str(d["srow"]["key"]))))
 	return true
 
 
@@ -1025,6 +1048,9 @@ func _on_line_arrow(line: HBoxContainer) -> void:
 		return
 	_open_touched = true
 	if str(d["kind"]) == "row":
+		var failed: Dictionary = _features.get(Model.path_key((d["row"] as Dictionary).get("path", [])), {})
+		if bool(failed.get("failed", false)):
+			_features.erase(Model.path_key((d["row"] as Dictionary).get("path", []))) # (a list that could not be read is asked for again when the row is pressed)
 		await _expand_row(d["row"])
 	elif str(d["kind"]) == "group":
 		_toggle_group(str(d["srow"]["key"]))
@@ -1040,6 +1066,8 @@ func _on_line_name(line: HBoxContainer) -> void:
 		return
 	if str(d["kind"]) == "row":
 		_on_row_selected(d["row"])
+	elif str(d["kind"]) == "feature":
+		_on_feature_pressed(d)
 	elif str(d["kind"]) == "group" and not _filtering():
 		_open_touched = true
 		_toggle_group(str(d["srow"]["key"])) # (a group's name opens it too: it is not a selection)
@@ -1051,6 +1079,107 @@ func _on_line_eye(line: HBoxContainer) -> void:
 	if d.is_empty() or _press_is_stale(line) or str(d["kind"]) != "build":
 		return
 	_on_build_eye(d["srow"])
+
+
+# --- features under a part row (C9, spec section 7): read-only names, read when the row first opens ---------------------------------------------------------------
+
+func _forget_features() -> void:
+	## Another document (or none): nothing read for the old one is kept, and a read still out for it is dropped when it answers.
+	_features.clear()
+	_features_loading.clear()
+	_feature_sel = {}
+	_features_gen += 1
+
+
+func note_part_edited(_part_id: String = "") -> void:
+	## Features were added, changed or taken away (on the design table): what was read is out of date. The open rows read their lists again; the ones shown stay until then.
+	_features_gen += 1
+	if not _tree.is_empty():
+		_rebuild_rows()
+
+
+func _owner_row(key: String) -> Dictionary:
+	if _tree.is_empty():
+		return {}
+	if key == "":
+		return _tree[0]
+	return Model.index_rows(_tree[0]["children"] as Array).get(key, {})
+
+
+func _feature_inputs(index: Dictionary) -> Dictionary:
+	## Section 7's per-row feature lists, for the rows that still stand for the Part the list was read for.
+	var out := {}
+	for key in _features:
+		var row: Dictionary = _tree[0] if key == "" else index.get(key, {})
+		if row.is_empty() or str(row.get("resolved_part_id", "")) != str(_features[key]["part_id"]):
+			continue
+		out[key] = _features[key]["rows"]
+	return out
+
+
+func _request_features(spec_rows: Array, index: Dictionary) -> void:
+	## Asks for the feature list of every open row that has features and none read in this generation (and not already being read): the first open of a row reads once.
+	for srow in spec_rows:
+		var key := str(srow["key"])
+		var kind := str(srow["kind"])
+		var row: Dictionary
+		if kind == "root":
+			if int(_resp.get("feature_count", 0)) <= 0:
+				continue
+			row = _tree[0]
+		elif (kind == "part" or kind == "assembly") and bool(srow["open"]):
+			row = index.get(key, {})
+			if row.is_empty() or int(row.get("feature_count", 0)) <= 0:
+				continue
+		else:
+			continue
+		var part_id := str(row.get("resolved_part_id", ""))
+		if part_id == "":
+			continue
+		var entry: Dictionary = _features.get(key, {})
+		if not entry.is_empty() and str(entry["part_id"]) == part_id and int(entry["gen"]) == _features_gen:
+			continue
+		var tag := "%s|%s|%d" % [key, part_id, _features_gen]
+		if str(_features_loading.get(key, "")) == tag:
+			continue
+		_features_loading[key] = tag
+		_fetch_features.call_deferred(key, part_id, tag)
+
+
+func _fetch_features(key: String, part_id: String, tag: String) -> void:
+	var serial := _doc_serial
+	var gen := _features_gen
+	feature_fetches += 1
+	var result := await _get_json("/parts/%s/features" % part_id)
+	if not is_instance_valid(self):
+		return
+	if serial != _doc_serial or gen != _features_gen:
+		return # (another document replaced this one, or the list is out of date again: a stale answer is dropped; the open row asks again under the new generation)
+	if str(_features_loading.get(key, "")) == tag:
+		_features_loading.erase(key)
+	var row := _owner_row(key)
+	if row.is_empty() or str(row.get("resolved_part_id", "")) != part_id:
+		return # (the row went while its list was read)
+	if result["ok"] and result["json"] is Array:
+		_features[key] = {"part_id": part_id, "rows": Model.feature_rows(result["json"]), "gen": gen, "failed": false}
+	else:
+		_features[key] = {"part_id": part_id, "rows": [], "gen": gen, "failed": true}
+		_set_status("Couldn't load the features of %s: %s" % [str(row.get("name", "that part")), _reason(result)])
+	_rebuild_rows()
+
+
+func _on_feature_pressed(d: Dictionary) -> void:
+	## A press on a feature row marks it (read-only: nothing else happens); pressing it again clears it. The bar says what it can do.
+	var info: Dictionary = d["info"]
+	var key := str(d["srow"]["key"])
+	if str(_feature_sel.get("key", "")) == key:
+		_feature_sel = {}
+	else:
+		_feature_sel = {"key": key, "owner_key": info["owner_key"], "part_id": info["part_id"], "id": info["id"], "type": info["type"], "label": str(d["srow"]["label"])}
+		_has_selected = false
+		_selected = []
+	_set_status("")
+	_rebuild_rows()
 
 
 # --- the BUILD tab's hooks (C8): the design table's window draws the part on the table as the live part (spec 13) through this list, pool and bar ------------------------------
@@ -1180,7 +1309,7 @@ func _sync_query_row() -> void:
 		var words: Array = Model.query_words(_query)
 		if (words.has(":errors") or words.has(":warnings")) and not bool(_resp.get("status_included", false)):
 			hints.append("Constraint states are unavailable." if _status_unavailable or bool(_resp.get("status_failed", false)) else "Constraint states are still loading.")
-		hints.append("Part and assembly names only: features are not searched.")
+		hints.append("Part and assembly names, and the features of parts already opened.")
 	_query_hint.text = " ".join(hints)
 
 
@@ -1248,10 +1377,11 @@ func _store_open_keys() -> void:
 	_main.set_tree_open_keys(_doc_key, Model.restore_open_keys(_resp, _spec_open_keys()))
 
 
-func note_document_changed(old_key: String) -> void:
+func note_document_changed(old_doc: String) -> void:
 	## The document got a new file key without being replaced (Save As): its remembered rows follow it. With the tree loaded and changed by the person, what is open now is
 	## stored under the new file; otherwise (the tree stale, never opened, or untouched) the old file's entry is copied as it is.
 	var key := _document_key()
+	var old_key: String = scope.key_for_document(old_doc) # (C7-1: a room's tree remembers under `<file>#room:<Part>`, so the old name is the old file's)
 	if key == "" or key == old_key:
 		return
 	_mark_key = key # (the same document under a new name: nothing in flight for it ends)
@@ -1271,6 +1401,7 @@ func note_document_changed(old_key: String) -> void:
 func document_replaced() -> void:
 	## A different document is being loaded (not a re-read of the same one): the words typed for the old one are cleared, whatever the two files are called.
 	_doc_serial += 1
+	_forget_features()
 	_query = ""
 	_query_key = ""
 	_sync_query_row()
@@ -1291,16 +1422,22 @@ func _add_spec_rows() -> void:
 	var room_parts := _room_part_ids()
 	var inside: Dictionary = Model.room_keys(_resp, room_parts, _spec_open_set(), _grouping(), filtering) if not room_parts.is_empty() else {}
 	var ways: Dictionary = Model.room_way_keys(_resp, room_parts, _grouping()) if not room_parts.is_empty() else {}
+	var index := Model.index_rows(_tree[0]["children"] as Array)
+	var feats := _feature_inputs(index)
+	var feature_info := {} # row key -> what the row stands for (the list read for its owner)
+	for owner_key in feats:
+		for f in feats[owner_key]:
+			feature_info["%s#feature:%s" % [owner_key, f["id"]]] = {"owner_key": owner_key, "part_id": str(_features[owner_key]["part_id"]), "id": f["id"], "type": f["type"]}
 	var spec_rows: Array
 	if filtering:
-		var found := Model.filtered_rows(_resp, _query, _spec_open_keys(), _grouping(), _unsaved_part_ids())
+		var found := Model.filtered_rows(_resp, _query, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats)
 		spec_rows = found["rows"]
 		_unknown_tokens = found["unknown"]
 		_match_count = spec_rows.filter(func(r): return bool(r["match"])).size()
 	else:
-		spec_rows = Model.visible_rows(_resp, _spec_open_keys(), _grouping(), _unsaved_part_ids())
+		spec_rows = Model.visible_rows(_resp, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats)
 		_unknown_tokens = []
-	var index := Model.index_rows(_tree[0]["children"] as Array)
+		_request_features(spec_rows, index)
 	var first_desc := _descs.size()
 	for srow in spec_rows:
 		var depth := int(srow["depth"])
@@ -1314,13 +1451,15 @@ func _add_spec_rows() -> void:
 			"mates_folder", "patterns_folder":
 				_descs.append({"kind": "folder", "srow": srow}) # (their count and health; what is inside them is a later phase's, so the row is a label)
 			"feature":
-				pass # (features of a part are the design table's and a later phase's: not fetched here)
+				var info: Dictionary = feature_info.get(str(srow["key"]), {})
+				if not info.is_empty():
+					_descs.append({"kind": "feature", "srow": srow, "info": info, "inert": filtering, "dim": dim})
 			_:
 				var row: Dictionary = index.get(str(srow["key"]), {})
 				if row.is_empty():
 					continue
 				row["state"] = srow["state"] # (drawn from the latest unsaved set, not the one the row was built with)
-				var has_children := not (row["children"] as Array).is_empty()
+				var has_children := not (row["children"] as Array).is_empty() or int(row.get("feature_count", 0)) > 0 # (C9: a part with features opens to them)
 				_add_row_line(row, depth, bool(srow["expandable"]) and has_children, srow["bubble"])
 				if filtering:
 					var d: Dictionary = _descs.back()
@@ -1343,6 +1482,8 @@ func _mark_room_rows(first_desc: int, inside: Dictionary, ways: Dictionary) -> v
 				key = Model.path_key((d["row"] as Dictionary).get("path", []))
 			"group":
 				key = str(d["srow"]["key"])
+			"feature":
+				key = str(d["info"]["owner_key"]) # (a part's features are in the room when the part is)
 			_:
 				pass # (the Mates and Patterns folders belong to the assembly, not to a room)
 		var in_room: bool = everything or (str(d["kind"]) != "folder" and key != "" and inside.has(key))
@@ -1666,6 +1807,9 @@ func _rebuild_bar() -> void:
 		_bar_buttons.remove_child(child)
 		child.queue_free()
 	var row := _selected_row()
+	if row.is_empty() and not _feature_sel.is_empty():
+		_rebuild_feature_bar()
+		return
 	if row.is_empty():
 		_bar_row = {}
 		_bar_uses = ""
@@ -1703,6 +1847,40 @@ func _rebuild_bar() -> void:
 	_set_bar_hint()
 	if str(room.get("text", "")) == "Close room":
 		_refresh_bar_uses(row, str(room["part_id"]))
+
+
+func _rebuild_feature_bar() -> void:
+	## C9: the bar of a selected feature row: its name and the part it belongs to, read-only; the Table scope adds Table (the part on the table, the feature selected in BUILD).
+	var owner := _owner_row(str(_feature_sel["owner_key"]))
+	if owner.is_empty() or str(owner.get("resolved_part_id", "")) != str(_feature_sel["part_id"]):
+		_feature_sel = {} # (the row went: a refresh, another document)
+		_bar_row = {}
+		_bar_hint.text = scope.bar_prompt()
+		return
+	var sel := _feature_sel.duplicate()
+	var greyed: PackedStringArray = []
+	for action in scope.feature_actions(_main, owner):
+		var b := Button.new()
+		b.text = str(action["label"])
+		b.custom_minimum_size = Vector2(0, ROW_HEIGHT * 0.9)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", tokens.font_small)
+		b.disabled = not bool(action["enabled"])
+		b.theme_type_variation = &"ButtonAccent"
+		if b.disabled:
+			greyed.append("%s: %s" % [action["label"], action["why"]])
+		b.pressed.connect(_on_feature_action.bind(str(action["id"]), sel))
+		_bar_buttons.add_child(b)
+	_bar_row = {} # (not an occurrence row: _set_bar_hint and the placements count have nothing to say)
+	_bar_uses = ""
+	_bar_greyed = "; ".join(greyed)
+	var note := "read-only here: edit it on the design table" if scope.kind != Scope.TABLE else ""
+	_bar_hint.text = "%s  ·  of %s%s%s" % [str(sel["label"]), str(owner.get("name", "")), ("  ·  " + note) if note != "" else "", ("  ·  " + _bar_greyed) if _bar_greyed != "" else ""]
+
+
+func _on_feature_action(_action_id: String, _sel: Dictionary) -> void:
+	## A window acts on the actions its scope adds to a feature row (Scope.feature_actions): the table's Table.
+	pass
 
 
 func _set_bar_hint() -> void:
@@ -1978,19 +2156,33 @@ func _on_delete_pressed(row: Dictionary) -> void:
 		return
 	_delete_armed = occ
 	_delete_armed_until_ms = now + DELETE_CONFIRM_MS
+	var armed_until := _delete_armed_until_ms
 	_delete_mates = 0
 	_delete_used = 0
 	_rebuild_rows()
 	var e = _main.room_manager.edit_api()
 	if e != null:
-		_delete_mates = await e.mates_naming(owner, occ)
-		var shared: bool = scope.shares_root_part()
+		var mates: int = await e.mates_naming(owner, occ)
+		if not _delete_still_armed(occ, armed_until):
+			return # (C7-5: another row was armed, or this press ran out, while the read was out: its answer is not this row's)
+		_delete_mates = mates
+		var shared: bool = scope.shares_root_part(_main)
+		var used := 0
 		if Model.kind_of(row) == Model.KIND_NESTED or shared:
-			_delete_used = await e.instance_count(scope.count_root(_main, _root_part_id), owner) # (C7: a room's tree counts from the WORLD's root: its own Part is placed too) B3: a nested delete edits the sub-assembly's Part, so every placement of it
+			var count_from: String = scope.count_root(_main, _root_part_id) # (C7: a room's tree counts from the WORLD's root: its own Part is placed too)
+			used = -1 if count_from == "" else await e.instance_count(count_from, owner, true) # (C7-5: read fresh, the document may have changed; a root not known is a count not known) B3: a nested delete edits the sub-assembly's Part, so every placement of it
+			if not _delete_still_armed(occ, armed_until):
+				return
+		_delete_used = used
 		_rebuild_rows()
 		var hint := Model.delete_hint(row, _delete_used, shared)
 		if hint != "" and _bar_hint != null:
 			_bar_hint.text = "%s  ·  %s" % [str(row.get("name", "")), hint]
+
+
+func _delete_still_armed(occ: String, armed_until: int) -> bool:
+	## C7-5: the Delete this read was made for is still the armed one (not disarmed, re-armed, or another row's).
+	return is_instance_valid(self) and _delete_armed == occ and _delete_armed_until_ms == armed_until
 
 
 func _list_occurrences(part_id: String) -> Dictionary:

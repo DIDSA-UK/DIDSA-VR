@@ -27,6 +27,7 @@ var _build_key := NO_KEY ## the selected row that is not a feature or a body: ""
 var _build_srows: Array = [] ## the rows listed at the last rebuild
 var _tab_scroll := {} ## tab -> the list's scroll position when it was left
 var _build_part_seen := "" ## the Part the open folders and the selection belong to
+var _pending_feature := {} ## C9: {part_id, id, node}: Table was pressed on a feature row; the feature is selected in BUILD once the part's features have been read
 const NO_KEY := "-" ## (no such row key: nothing of the other kinds is selected)
 @export var dock_position := Vector3(-0.50, 0.20, 0.06) ## in the console's frame
 @export var dock_yaw_degrees: float = 24.0 ## turns the panel in towards the slab
@@ -62,6 +63,8 @@ func attach_build(build) -> void:
 	table.editor.state_changed.connect(func(_state: String) -> void: _on_build_changed()) # the sketch rows offer "Lines" while curves are being picked
 	build.visibility.changed.connect(_on_build_changed) # (a reference-plane switch moved: the Planes folder's rows follow it)
 	table.part_seated.connect(func(_part: Node3D) -> void: show_tab("build"))
+	table.part_lifted.connect(func(_part: Node3D) -> void: _pending_feature = {})
+	table.part_edited.connect(note_part_edited) # (C9: a feature added or taken back: the feature rows under the PARTS tab's parts are read again)
 
 
 func show_tab(which: String) -> void:
@@ -109,6 +112,7 @@ func current_tab() -> String:
 
 
 func _on_build_changed() -> void:
+	_apply_pending_feature()
 	if table.seated == null and _tab == "build":
 		show_tab("parts") # the part left the table: back to choosing one
 		return
@@ -599,6 +603,57 @@ func _on_scope_action(action_id: String, row: Dictionary) -> void:
 			_take_to_table(row.get("path", []))
 		"bring":
 			_bring(row.get("path", []))
+
+
+func _on_feature_action(action_id: String, sel: Dictionary) -> void:
+	## C9: Table on a feature row (VR's analogue of the flat app's Edit in context): the feature's part goes on the table and the feature is selected in the BUILD tab.
+	if action_id != "table" or table == null:
+		return
+	var part_id := str(sel.get("part_id", ""))
+	var feature_id := str(sel.get("id", ""))
+	if table.seated != null and is_instance_valid(table.seated) and str(table.editor.part_id) == part_id:
+		_pending_feature = {}
+		_select_build_feature(feature_id) # (the part is on the table already: only the selection)
+		return
+	var owner := _owner_row(str(sel.get("owner_key", "")))
+	var node: Node3D = scope.table_node(_main, owner.get("path", [])) if not owner.is_empty() else null
+	if node == null:
+		_set_status("That part isn't in the arena (hidden, or a sub-assembly with no body of its own).")
+		return
+	var reason: String = table.seat_node(node)
+	_set_status(reason)
+	if table.seated == node:
+		_pending_feature = {"part_id": part_id, "id": feature_id, "node": node}
+		_apply_pending_feature() # (a part whose features are already read, e.g. one put back on the table)
+	_rebuild_rows()
+
+
+func _apply_pending_feature() -> void:
+	## The seated part's features have been read (the editor resolved its Part, the build tree loaded it): select the feature Table was pressed on, once. A part lifted off
+	## meanwhile, another one on the table, or a feature that is gone ends it.
+	if _pending_feature.is_empty():
+		return
+	var pending := _pending_feature
+	if table.seated == null or table.seated != pending["node"]:
+		_pending_feature = {}
+		return
+	var build = table.build
+	if build == null or str(build.loaded_part) != str(pending["part_id"]):
+		return # (still reading)
+	_pending_feature = {}
+	if build.index_of(str(pending["id"])) < 0:
+		table.set_status("That feature is no longer in the part.") # (the table's line: the BUILD tab's own status line says what the part holds)
+		return
+	_select_build_feature(str(pending["id"]))
+
+
+func _select_build_feature(feature_id: String) -> void:
+	if table.build == null or table.build.index_of(feature_id) < 0:
+		table.set_status("That feature is not in the part on the table.")
+		return
+	_build_key = NO_KEY
+	table.build.select(feature_id)
+	show_tab("build")
 
 
 func _take_to_table(path: Array) -> void:

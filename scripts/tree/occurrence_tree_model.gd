@@ -15,6 +15,7 @@ extends RefCounted
 ## display names, grouping, the state slot, problem counts, visible_rows (section 7) and reveal_keys (section 8). tests/occurrence_tree_model.gd runs every case of
 ## tests/fixtures/assembly_tree_vectors.json (a byte-for-byte copy of the file DIDSA-CAD generates) against them.
 
+const BuildTree := preload("res://scripts/design_table/build_tree.gd") ## C9: the one naming of a part's features ("Extrude 1"), the design table's
 const KIND_ROOT := "root"
 const KIND_TOP := "top" ## a placed occurrence of the root
 const KIND_NESTED := "nested" ## a placed occurrence inside a sub-assembly (editing it edits every placement of that sub-assembly)
@@ -591,6 +592,18 @@ static func _row(key: String, kind: String, depth: int, label: String, state: St
 	return {"key": key, "kind": kind, "depth": depth, "label": label, "state": state, "bubble": bubble, "expandable": expandable, "open": is_open, "count": count, "path": path, "hidden": hidden, "suppressed": suppressed}
 
 
+static func feature_rows(raw: Array) -> Array:
+	## C9 (spec section 7): the backend's `GET /parts/{id}/features` rows (build order) as the `[{id, label, type}]` section 7 takes per owning row's key, labelled by the
+	## client's feature naming (BuildTree.names: "Sketch 1", "Extrude 1"). A row with no id is left out (it could not be told apart).
+	var names: Array = BuildTree.names(raw)
+	var out: Array = []
+	for i in raw.size():
+		if not (raw[i] is Dictionary) or str(raw[i].get("id", "")) == "":
+			continue
+		out.append({"id": str(raw[i]["id"]), "label": str(names[i]), "type": str(raw[i].get("type", ""))})
+	return out
+
+
 static func _add_features(owner_key: String, depth: int, ctx: Dictionary, rows: Array) -> void:
 	for f in (ctx["features"] as Dictionary).get(owner_key, []):
 		_emit(ctx, rows, _row("%s#feature:%s" % [owner_key, str(f["id"])], "feature", depth, str(f["label"]), "none", null, false, false, null, null, false, false), owner_key, false)
@@ -1026,6 +1039,7 @@ static func rows_from_tree(nodes: Array, parent_path: Array, parent_part_id: Str
 			"state": state_of(n, unsaved),
 			"node_kind": str(n.get("kind", "part")),
 			"placements": _n(n.get("placements")),
+			"feature_count": _n(n.get("feature_count")), # (C9: a part with features opens, whether or not it has children)
 			"status_unavailable": parent_status_failed,
 			"parent_part_id": parent_part_id,
 		}
