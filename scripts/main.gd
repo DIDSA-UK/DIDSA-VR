@@ -589,6 +589,15 @@ func _add_design_table() -> void:
 	add_child(table)
 	table.setup($XROrigin3D/LeftController, $XROrigin3D/RightController, $XROrigin3D/XRCamera3D, self, _mates_tool)
 	design_table = table
+	table.part_edited.connect(_on_part_edited)
+
+
+func _on_part_edited(part_id: String) -> void:
+	## A feature was added or taken back on the table: the features the trees read under that part's rows are out of date (the table's own PARTS tab hears it itself).
+	if _assembly_tree_window != null:
+		_assembly_tree_window.note_part_edited(part_id)
+	if room_manager != null:
+		room_manager.note_part_edited(part_id)
 
 
 func _add_wrist_tablet() -> void:
@@ -2822,6 +2831,8 @@ func save_project(policy: String = "ask") -> Dictionary:
 		_opened_native_path = root_file # (a demo or a fresh session now has a root file: later saves update it in place)
 		_assembly_tree_window.note_document_changed(previous_file) # (the tree's remembered open rows follow the file it is now saved as, loaded or not)
 		design_table.tree.note_document_changed(previous_file) # (C6: the PARTS tab's Find words and a load in flight follow it too; it stores no rows)
+		if room_manager != null:
+			room_manager.note_document_changed(previous_file) # (C7-1: an open room's tree remembers its rows under the file, too)
 		last_saved_path = root_file
 		_native_root_id_cache.erase(root_file)
 	if ok:

@@ -16,6 +16,8 @@ var _name_label: Label
 var _in_label: Label
 var _used_label: Label
 var _context_gen := 0 ## bumped by every read of the room's placements: an older answer is dropped
+var _context_read_gen := -1 ## the document generation (_uses_gen) the last read was made under: the placements are read fresh only when it has moved (C7-3)
+var _docked := false ## the first open puts the tree at the console's left; a later one leaves it where the person carried it (C7-2)
 @export var dock_position := Vector3(-0.34, 0.06, 0.02) ## in the console's frame: at its left, the top edges level
 @export var dock_yaw_degrees: float = 18.0 ## turns the panel in towards the console
 
@@ -74,7 +76,10 @@ func _build_content() -> Control:
 
 
 func _place_in_front_of_camera() -> void:
-	## Docked at the console's left instead of in front of the camera.
+	## Docked at the console's left instead of in front of the camera: on the first open only (C7-2: a tree carried elsewhere with its handle stays there).
+	if _docked:
+		return
+	_docked = true
 	transform = Transform3D(Basis(Vector3.UP, deg_to_rad(dock_yaw_degrees)), dock_position)
 
 
@@ -115,7 +120,9 @@ func refresh_context() -> void:
 	if str(room.part_id) == root_id:
 		_set_context("the whole assembly", -2)
 		return
-	var count: int = await e.instance_count(root_id, str(room.part_id), true)
+	var fresh := _uses_gen != _context_read_gen # (C7-3: the lists are read again only after the document changed (mark_stale, a tree answer), not on every open or status answer)
+	_context_read_gen = _uses_gen
+	var count: int = await e.instance_count(root_id, str(room.part_id), fresh)
 	if gen != _context_gen or not is_instance_valid(self) or not is_instance_valid(room):
 		return
 	var chain: Array = await e.first_placement(root_id, str(room.part_id)) if count > 0 else []

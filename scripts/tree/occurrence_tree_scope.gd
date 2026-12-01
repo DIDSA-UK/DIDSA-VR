@@ -69,24 +69,36 @@ func root_part_id(main) -> String:
 	return str(main.current_root_part_id()) if main != null and main.has_method("current_root_part_id") else ""
 
 
-func shares_root_part() -> bool:
+func shares_root_part(main = null) -> bool:
 	## Is the tree's root Part placed elsewhere too (a room's Part is, in the world)? Then a delete from a top-level row edits every placement of it, as a nested one does.
-	return kind == ROOM
+	## (C7-5: not a room opened on the world's own root Part, which is placed nowhere else; the world's root unknown counts as shared, so the check is made, not skipped.)
+	if kind != ROOM:
+		return false
+	var world_root := str(main.current_root_part_id()) if main != null and main.has_method("current_root_part_id") else ""
+	return world_root == "" or not is_instance_valid(room) or str(room.part_id) != world_root
 
 
 func count_root(main, own_root: String) -> String:
 	## The Part to count placements from: the world's root for a room's tree (how often its Part, and the sub-assemblies in it, are placed), the tree's own otherwise.
-	if kind == ROOM and main != null and main.has_method("current_root_part_id") and str(main.current_root_part_id()) != "":
-		return str(main.current_root_part_id())
+	## "" for a room's tree when the world's root is not known: the count is unknown then (C7-5: it used to fall back to the room's own Part and count 0).
+	if kind == ROOM:
+		return str(main.current_root_part_id()) if main != null and main.has_method("current_root_part_id") else ""
 	return own_root
 
 
 func document_key(main) -> String:
 	## What the open rows are remembered under (the view's _document_key): the document's file path for the World tree, "" when it has none (nothing is stored);
-	## a room's tree uses the room's Part (C7: "per room's Part, as B7's are per document"), and likewise stores nothing in a session with no file.
-	var doc := str(main.tree_document_key()) if main != null and main.has_method("tree_document_key") else ""
+	## a room's tree uses the room's Part under the document's path (C7-1: `<file>#room:<Part id>`, so two files with the same Part id do not share open rows and a Save As can
+	## move them), and likewise stores nothing in a session with no file.
+	return key_for_document(str(main.tree_document_key()) if main != null and main.has_method("tree_document_key") else "")
+
+
+func key_for_document(doc: String) -> String:
+	## The key this scope's rows are remembered under for the document `doc` (a file path; "" = none).
+	if doc == "":
+		return ""
 	if kind == ROOM:
-		return "" if doc == "" or not is_instance_valid(room) else "room:%s" % str(room.part_id)
+		return "" if not is_instance_valid(room) else "%s#room:%s" % [doc, str(room.part_id)]
 	return doc
 
 
@@ -241,6 +253,47 @@ static func table_actions(row: Dictionary, ctx: Dictionary) -> Array:
 		{"id": "table", "label": "Table", "enabled": table_why == "", "why": table_why},
 		{"id": "bring", "label": "Bring", "enabled": why == "", "why": why},
 	]
+
+
+func feature_actions(main, owner_row: Dictionary) -> Array:
+	## C9: what the bar of a selected FEATURE row offers, [{id, label, enabled, why}] as extra_actions. Features are read-only in the tree; only the Table scope has an
+	## action: Table, which puts the feature's part on the table and selects the feature in the BUILD tab (VR's analogue of the flat app's Edit in context).
+	if kind != TABLE:
+		return []
+	var path: Array = owner_row.get("path", [])
+	var members := row_nodes(main, path) if not path.is_empty() else []
+	var deeper := members.any(func(n) -> bool: return is_instance_valid(n) and GroupIndex.path_of(n).size() > path.size())
+	var seated = table.get("seated") if table != null else null
+	return [feature_table_action(owner_row, {
+		"assembly": deeper,
+		"node": table_node(main, path, members) != null,
+		"members": members.size(),
+		"hidden": not members.is_empty() and members.all(func(n) -> bool: return is_instance_valid(n) and not n.visible),
+		"open": table != null and bool(table.get("_open")),
+		"same_part_on_table": on_table_part(str(owner_row.get("resolved_part_id", ""))),
+		"table_busy": seated != null and is_instance_valid(seated),
+	})]
+
+
+static func feature_table_action(owner_row: Dictionary, ctx: Dictionary) -> Dictionary:
+	## Pure. The Table button of a feature row: enabled when the table already holds this very Part (it only selects the feature) or when the part can be seated (the rules
+	## of table_actions for the owning row, on_table aside); greyed with the reason otherwise. `ctx` is table_actions's plus same_part_on_table and table_busy (another part is on it).
+	if bool(ctx.get("same_part_on_table", false)):
+		return {"id": "table", "label": "Table", "enabled": true, "why": ""}
+	if bool(ctx.get("table_busy", false)):
+		return {"id": "table", "label": "Table", "enabled": false, "why": "the table holds another part: lift it off first"}
+	var plain := ctx.duplicate()
+	plain["on_table"] = false
+	return table_actions(owner_row, plain)[0]
+
+
+func on_table_part(part_id: String) -> bool:
+	## Is the Part (a definition, not a placement) the one on the table now? The editor knows which Part it resolved for the seated node.
+	if table == null or part_id == "":
+		return false
+	var seated = table.get("seated")
+	var editor = table.get("editor")
+	return seated != null and is_instance_valid(seated) and editor != null and str(editor.get("part_id")) == part_id
 
 
 func table_node(main, path: Array, row_members = null) -> Node3D:

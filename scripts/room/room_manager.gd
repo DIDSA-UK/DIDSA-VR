@@ -625,6 +625,20 @@ func api_key() -> String:
 	return _api_key
 
 
+func note_document_changed(old_doc: String) -> void:
+	## Save As: the open rooms' trees remember their rows under the file now, so they follow its new name (C7-1).
+	for r in rooms:
+		if is_instance_valid(r) and is_instance_valid(r.tree_window):
+			r.tree_window.note_document_changed(old_doc)
+
+
+func note_part_edited(part_id: String) -> void:
+	## A feature was added or taken back on the design table: the open rooms' trees read the features under their parts again.
+	for r in rooms:
+		if is_instance_valid(r) and is_instance_valid(r.tree_window):
+			r.tree_window.note_part_edited(part_id)
+
+
 func refresh_room_trees() -> void:
 	## Something under a room's Part changed (a part added or deleted, the room re-read): the open rooms' trees are read again in place.
 	for r in rooms:

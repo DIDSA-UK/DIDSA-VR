@@ -8,7 +8,8 @@ extends SceneTree
 ##   4. Fix / Float PATCHes the room's Part, Rename PATCHes the room's Part, Delete (two presses) deletes from the room's Part; Hide and Isolate are view-only and undoable
 ##   5. the context strip: the room's name, "in Rover > Mast" for a Part placed once, "in Rover > Mast  +1 more" and the console's "Placed 2 times..." line when placed twice,
 ##      "the whole assembly" for the world's own Part
-##   6. its open rows are remembered per room's Part (key room:<Part id>) and restored for a new window of the same room; a file-less session stores nothing
+##   6. its open rows are remembered per room's Part under the file (key <file>#room:<Part id>, C7-1) and restored for a new window of the same room; a file-less session
+##      stores nothing
 ##   7. closing the room closes its tree
 ##   8. C6-1: a sub-assembly row with a single part, read one level at a time (children not fetched), greys Table and Bring as "a sub-assembly"; a nested part before the
 ##      world has been indexed is found by its occurrence id, and after indexing one the index does not find is not taken for another placement's part
@@ -21,6 +22,7 @@ const RoomEdit := preload("res://scripts/room/room_edit.gd")
 const RoomRegistry := preload("res://scripts/room/room_registry.gd")
 const FakeApi := preload("res://tests/fake_room_api.gd")
 const RoomManagerTest := preload("res://tests/room_manager.gd")
+const ROOM_KEY := "user://tree_c7.didsa#room:S"
 
 var main
 var manager
@@ -37,6 +39,12 @@ class FakeMates extends "res://scripts/mates_tool.gd":
 			patches.append({"path": path, "body": body_dict})
 			return {"ok": true, "code": 200, "json": {}, "error": ""}
 		return {"ok": false, "code": 404, "json": {}, "error": "404"}
+
+
+class SlowEdit extends "res://scripts/room/room_edit.gd":
+	func mates_naming(owner_id: String, occurrence_id: String) -> int:
+		await Engine.get_main_loop().process_frame
+		return await super.mates_naming(owner_id, occurrence_id)
 
 
 class FakeRows extends Node:
@@ -317,20 +325,20 @@ func _initialize() -> void:
 	await tree.refresh_context()
 
 	# --- 6. remembered per room's Part
-	check("6. the scope's key is the room's Part, and nothing without a file", tree.scope.document_key(main) == "room:S" and (func() -> bool:
+	check("6. the scope's key is the room's Part under the file, and nothing without a file", tree.scope.document_key(main) == "user://tree_c7.didsa#room:S" and (func() -> bool:
 		main._opened_native_path = ""
 		var none: bool = tree.scope.document_key(main) == ""
 		main._opened_native_path = "user://tree_c7.didsa"
 		return none).call())
 	main._settings.tree_open_docs = []
 	tree.mark_stale()
-	await until(func() -> bool: return tree._endpoint_active() and tree._doc_key == "room:S")
+	await until(func() -> bool: return tree._endpoint_active() and tree._doc_key == ROOM_KEY)
 	await frames(2)
 	tree._open_touched = true
 	check("6. (setup) with nothing remembered the plate group is closed", not bool(Model.find_row(tree._tree, ["sub"])["expanded"]))
 	await tree._expand_row(Model.find_row(tree._tree, ["sub"]))
 	tree._store_open_keys()
-	check("6. opening a row stores it under room:S (%s), not under the file" % str(main._settings.tree_open_keys("room:S")), main._settings.tree_open_keys("room:S") == ["sub"] and main._settings.tree_open_keys("user://tree_c7.didsa") == null)
+	check("6. opening a row stores it under %s (%s), not under the file" % [ROOM_KEY, str(main._settings.tree_open_keys(ROOM_KEY))], main._settings.tree_open_keys(ROOM_KEY) == ["sub"] and main._settings.tree_open_keys("user://tree_c7.didsa") == null)
 	tree.queue_free()
 	await frames(2)
 	console.tree_window = null
@@ -339,7 +347,7 @@ func _initialize() -> void:
 	var again = room.tree_window
 	again.request_hook = Callable(self, "answer")
 	again.mark_stale()
-	await until(func() -> bool: return again._endpoint_active() and again._doc_key == "room:S")
+	await until(func() -> bool: return again._endpoint_active() and again._doc_key == ROOM_KEY)
 	await frames(2)
 	check("6. a new tree window for the same room restores what was open (the plate group)", bool(Model.find_row(again._tree, ["sub"])["expanded"]) and again.row_count() == 4)
 
@@ -347,6 +355,84 @@ func _initialize() -> void:
 	manager.close_room(room)
 	await frames(4)
 	check("7. closing the room takes its tree away with its console", not is_instance_valid(again))
+
+	# --- 7b. the C7 nits (C9 took them: 12.8 C7-1 to C7-5)
+	doc(1)
+	var room2 = manager.open_from_bytes(glb, "S", "Sub")
+	manager.activate(room2)
+	await manager.index_room(room2)
+	await frames(4)
+	room2.console.button_named("Tree").pressed.emit()
+	var t2 = room2.tree_window
+	t2.request_hook = Callable(self, "answer")
+	t2.mark_stale()
+	await until(func() -> bool: return t2._endpoint_active() and t2._doc_key == ROOM_KEY)
+	await frames(2)
+	# C7-1: the key carries the file; a Save As moves the room tree's rows with it
+	main._settings.tree_open_docs = []
+	t2._open_touched = true
+	if not bool(Model.find_row(t2._tree, ["sub"])["expanded"]): # (the first window's rows were restored: only open what is closed)
+		await t2._expand_row(Model.find_row(t2._tree, ["sub"]))
+	t2._store_open_keys()
+	check("7b. C7-1: a room's rows are stored under <file>#room:<Part> (%s); another file with the same Part id has its own" % str(main._settings.tree_open_keys(ROOM_KEY)), main._settings.tree_open_keys(ROOM_KEY) == ["sub"] and t2.scope.key_for_document("user://other.didsa") == "user://other.didsa#room:S" and t2.scope.key_for_document("") == "")
+	main._opened_native_path = "user://tree_c7_b.didsa"
+	manager.note_document_changed("user://tree_c7.didsa")
+	check("7b. C7-1: Save As carries the open room tree's rows to the new file's key (%s)" % str(main._settings.tree_open_keys("user://tree_c7_b.didsa#room:S")), main._settings.tree_open_keys("user://tree_c7_b.didsa#room:S") == ["sub"] and t2._doc_key == "user://tree_c7_b.didsa#room:S")
+	main._opened_native_path = "user://tree_c7.didsa"
+	t2._doc_key = ROOM_KEY
+	# (C9's review) a feature added on the table reaches an open room tree too, not only the table's own
+	var gen_features: int = t2._features_gen
+	main.design_table.part_edited.emit("K")
+	check("7b. a part edited on the design table makes the room tree read the features under its rows again (generation %d -> %d)" % [gen_features, t2._features_gen], t2._features_gen == gen_features + 1)
+	# C7-2: docked on the first open only
+	check("7b. C7-2: the first open docked the tree at the console's left", t2.position.x < 0.0)
+	t2.transform = Transform3D(Basis(), Vector3(1.0, 2.0, 3.0))
+	t2.toggle()
+	t2.toggle()
+	check("7b. C7-2: put away and brought back, a tree carried elsewhere stays where it was put (%s)" % str(t2.position), t2.is_open() and t2.position.is_equal_approx(Vector3(1.0, 2.0, 3.0)))
+	# C7-3: the placements are read fresh only after the document changed
+	await t2.refresh_context()
+	var reads_before: int = fake.count(HTTPClient.METHOD_GET, "/occurrences")
+	await t2.refresh_context()
+	await t2.refresh_context()
+	check("7b. C7-3: the strip read again with nothing changed asks the backend for nothing more (%d reads)" % (fake.count(HTTPClient.METHOD_GET, "/occurrences") - reads_before), fake.count(HTTPClient.METHOD_GET, "/occurrences") == reads_before)
+	t2._note_placements_may_change()
+	await t2.refresh_context()
+	check("7b. C7-3: ...and a tree answer (the document may have changed) reads them fresh (%d reads)" % (fake.count(HTTPClient.METHOD_GET, "/occurrences") - reads_before), fake.count(HTTPClient.METHOD_GET, "/occurrences") > reads_before)
+	# C7-4: a failed read on the way makes "the first placement" unknown
+	var order := RoomEdit.new(fake)
+	fake.occurrences = {"R": [fake.row("b0", "B"), fake.row("m1", "M")], "M": [fake.row("s1", "S")], "S": [], "B": []}
+	fake.unreadable = []
+	var chain: Array = await order.first_placement("R", "S")
+	check("7b. C7-4: with every read answered the first placement is 'Rover > Mast' (%s)" % str(chain), chain == ["Rover", "Mast"])
+	fake.unreadable = ["B"]
+	order = RoomEdit.new(fake)
+	chain = await order.first_placement("R", "S")
+	check("7b. C7-4: with a branch before it unreadable it is unknown, not the one found after it (%s)" % str(chain), chain.is_empty())
+	fake.unreadable = []
+	doc(2)
+	# C7-5: Delete's answers belong to the row that was armed; the count is read fresh; a root not known is a count not known
+	manager.edit = SlowEdit.new(fake) # (its reads take a frame, so there is a moment to disarm in)
+	select(t2, ["k1"])
+	(t2._bar_buttons.get_children().back() as Button).pressed.emit()
+	t2._delete_armed = "" # (disarmed, or another row armed, while the reads are out)
+	await frames(8)
+	check("7b. C7-5: a disarmed Delete takes none of its late answers (mates %d, placements %d)" % [t2._delete_mates, t2._delete_used], t2._delete_mates == 0 and t2._delete_used == 0)
+	select(t2, ["k1"])
+	(t2._bar_buttons.get_children().back() as Button).pressed.emit()
+	await until(func() -> bool: return t2._delete_used == 2)
+	manager.edit = RoomEdit.new(fake)
+	check("7b. C7-5: ...and the one still armed reads its placements (%d)" % t2._delete_used, t2._delete_used == 2)
+	t2._delete_armed = ""
+	var saved_root2: String = main._resolved_part_id
+	check("7b. C7-5: a room whose Part is the world's own root shares it with nothing", (func() -> bool:
+		main._resolved_part_id = "S"
+		var own: bool = not t2.scope.shares_root_part(main)
+		main._resolved_part_id = saved_root2
+		return own).call() and t2.scope.shares_root_part(main))
+	check("7b. C7-5: a world root that is not known is a count that is not known, not the room's own Part", Scope.for_room(room2).count_root(null, "S") == "" and Scope.for_room(room2).shares_root_part(null) and t2.scope.count_root(main, "S") == "R")
+	manager.close_room(room2)
+	await frames(4)
 
 	# --- 8. C6-1
 	var table = main.design_table
