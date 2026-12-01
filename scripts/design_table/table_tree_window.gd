@@ -25,6 +25,7 @@ var _build_dirty := false
 var _build_open := {} ## the live part's open folder keys (spec 13: they start closed)
 var _build_key := NO_KEY ## the selected row that is not a feature or a body: "" the part's own row, a folder's or a default plane's key
 var _build_srows: Array = [] ## the rows listed at the last rebuild
+var _tab_scroll := {} ## tab -> the list's scroll position when it was left
 var _build_part_seen := "" ## the Part the open folders and the selection belong to
 const NO_KEY := "-" ## (no such row key: nothing of the other kinds is selected)
 @export var dock_position := Vector3(-0.50, 0.20, 0.06) ## in the console's frame
@@ -65,6 +66,8 @@ func attach_build(build) -> void:
 
 func show_tab(which: String) -> void:
 	## One list serves both tabs (C8): switching draws the other tab's rows into it, with its own bar. A Find query belongs to the tab it was typed on.
+	if _rows_scroll != null:
+		_tab_scroll[_tab] = _rows_scroll.scroll_vertical # (each tab keeps its own place in the one list)
 	_tab = which
 	if _parts_pane == null:
 		return
@@ -72,13 +75,27 @@ func show_tab(which: String) -> void:
 	_tab_build.set_pressed_no_signal(which == "build")
 	_query = ""
 	_unknown_tokens = []
-	if _rows_scroll != null:
-		_rows_scroll.scroll_vertical = 0
 	_toolbar.visible = which == "parts" # (Refresh, Collapse and To selection are the assembly tree's)
 	_sync_fold_button() # (the grouping switch is the assembly tree's: hidden on BUILD)
 	if which == "parts":
 		_set_status("")
 	_rebuild_rows() # (B6: the list draws only the rows on screen; what it drew while hidden was laid out for a box with no size)
+	_restore_scroll(which)
+
+
+func _restore_scroll(which: String) -> void:
+	## The list is laid out a frame after it is rebuilt: only then can the tab's own scroll position be set. Back on PARTS, a row revealed meanwhile is scrolled into view.
+	if _rows_scroll == null or not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if _tab != which or _rows_scroll == null:
+		return
+	_rows_scroll.scroll_vertical = int(_tab_scroll.get(which, 0))
+	_layout_pool()
+	if which == "parts" and not _deferred_scroll_path.is_empty():
+		var path := _deferred_scroll_path
+		_deferred_scroll_path = []
+		_scroll_to_row(path)
 
 
 func current_tab() -> String:

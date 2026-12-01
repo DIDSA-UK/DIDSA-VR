@@ -427,6 +427,9 @@ func _scroll_to_row(path: Array) -> void:
 	## Brings the row at `path` into view (the least scrolling that shows it, with a row of context) and draws it. Rows are a fixed height, so no control is needed to know where it is.
 	if _rows_scroll == null:
 		return
+	if _build_mode():
+		_deferred_scroll_path = path # (the list shows another tab's rows: the row is scrolled to when its tab is back)
+		return
 	var key := Model.path_key(path)
 	var index := -1
 	for i in _descs.size():
@@ -733,6 +736,7 @@ var _spare: Array = [] ## controls the list no longer needs (hidden, kept for wh
 var _first := 0
 var _top_spacer: Control
 var _bottom_spacer: Control
+var _deferred_scroll_path: Array = [] ## a row to scroll to once the assembly rows are listed again (C8)
 var _rows_scroll: ScrollContainer ## the rows' own scroll box (scroll_target can point elsewhere: the design table's Build tab)
 var _none_label: Label
 

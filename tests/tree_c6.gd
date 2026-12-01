@@ -194,7 +194,7 @@ func _initialize() -> void:
 	check("1. ...it has the World tree's Scope object with the Table kind", tree.scope.kind == Scope.TABLE and main._assembly_tree_window.scope.kind == Scope.WORLD)
 	check("1. Find shows on PARTS; the grouping switch is the World tree's (one saved setting), not in the docked header", tree._find_button != null and tree._find_button.visible and not tree._fold_button.visible)
 	tree.show_tab("build")
-	check("1. ...Find hides on BUILD", not tree._find_button.visible and not tree._fold_button.visible)
+	check("1. ...Find stays on BUILD (C8: spec 13's filter on the live part), the grouping switch is not", tree._find_button.visible and not tree._fold_button.visible)
 	tree.show_tab("parts")
 	check("1. ...and shows again on PARTS", tree._find_button.visible and not tree._fold_button.visible)
 	var sub_row: Dictionary = Model.find_row(tree._tree, ["s1"])
