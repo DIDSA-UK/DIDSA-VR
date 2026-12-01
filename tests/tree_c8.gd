@@ -48,6 +48,12 @@ func _initialize() -> void:
 	check("...a lost reference carries its words, a moved one is a flag, rolled back and hidden come from the lists", by_id["ch"]["lost_reference"] == "lost reference" and by_id["ex"]["lost_reference"] == null and by_id["fi"]["moved_reference"] and by_id["fi"]["rolled_back"] and by_id["sk"]["hidden"])
 	check("...bodies come from the mesh ids (a split body keeps its id), and a hidden feature that makes a body has a hidden row of its own", live["bodies"].map(func(b): return b["id"]) == ["ex", "ex#2", "ex2"] and live["bodies"][2]["hidden"] and not live["bodies"][0]["hidden"] and live["bodies"].map(func(b): return b["label"]) == ["Body 1", "Body 2", "Body 3"])
 	check("...the three reference planes carry the one flag", live["default_planes_hidden"] == {"xy": true, "xz": true, "yz": true} and live["key"] == "")
+	var two := [{"type": "extrude", "id": "a"}, {"type": "extrude", "id": "b"}, {"type": "fillet", "id": "f"}]
+	var shown := BuildTree.live_part(two, BuildTree.names(two), ["a", "b"], [], [], false)
+	var a_hidden := BuildTree.live_part(two, BuildTree.names(two), ["b"], ["a"], [], false)
+	check("review: hiding a feature never renames the bodies (numbered in build order: a stays Body 1 while hidden)", shown["bodies"].map(func(b): return b["label"]) == ["Body 1", "Body 2"] and a_hidden["bodies"].map(func(b): return [b["id"], b["label"], b["hidden"]]) == [["a", "Body 1", true], ["b", "Body 2", false]])
+	var f_hidden := BuildTree.live_part(two, BuildTree.names(two), ["a", "b"], ["f"], [], false)
+	check("review: a hidden fillet (it changes a body, it makes none) leaves no hidden Body row; a hidden cut neither", f_hidden["bodies"].size() == 2 and BuildTree.live_part([{"type": "extrude", "id": "c", "extrude_type": "cut"}], ["Extrude 1"], [], ["c"], [], false)["bodies"].is_empty())
 	var rows: Array = Model.visible_rows({"part_id": "P", "part_name": "Part", "kind": "part", "children": []}, ["#bodies", "#planes"], false, [], {}, {"live": live})
 	check("the model lists them: root, Bodies (3), Planes (3 + 1), then the six features", rows.map(func(r): return r["kind"]) == ["root", "bodies_folder", "body", "body", "body", "planes_folder", "default_plane", "default_plane", "default_plane", "feature", "feature", "feature", "feature", "feature", "feature", "feature"] and rows[5]["count"] == 4)
 
@@ -100,6 +106,13 @@ func _initialize() -> void:
 	bar_button(table, "Show").pressed.emit()
 	await rig.frames(4)
 	check("...pressing it shows the three reference planes and the bar then offers Hide", table.build.visibility.is_on(preload("res://scripts/design_table/visibility.gd").REFERENCE_PLANES) and bar_button(table, "Hide") != null)
+	# the selection follows a pick in 3D or the drawer (build.select) after a folder row was pressed
+	line_of(table, "Planes").get_child(2).pressed.emit()
+	await rig.frames(3)
+	check("review: a folder row pressed is the selection (its Hide / Show in the bar)", bar_button(table, "Edit") == null and tree._bar_hint.text.begins_with("Planes"))
+	table.build.select("ex_a")
+	await rig.frames(3)
+	check("...then a feature selected from outside the list (a 3D pick, the drawer) takes the bar back (Edit is there, the folder no longer reads selected)", bar_button(table, "Edit") != null and not line_of(table, "Planes").get_child(2).button_pressed)
 	# a body
 	tree._build_open["#bodies"] = true
 	tree._rebuild_rows()

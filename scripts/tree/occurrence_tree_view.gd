@@ -1707,7 +1707,7 @@ func _rebuild_bar() -> void:
 
 func _set_bar_hint() -> void:
 	var row := _bar_row
-	if row.is_empty():
+	if row.is_empty() or _build_mode():
 		return
 	var detail := _row_detail(row)
 	_bar_hint.text = "%s%s%s%s" % [str(row["name"]), ("  ·  " + detail) if detail != "" else "", ("  ·  " + _bar_uses) if _bar_uses != "" else "", ("  ·  " + _bar_greyed) if _bar_greyed != "" else ""]

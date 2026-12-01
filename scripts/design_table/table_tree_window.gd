@@ -69,6 +69,10 @@ func show_tab(which: String) -> void:
 	if _rows_scroll != null:
 		_tab_scroll[_tab] = _rows_scroll.scroll_vertical # (each tab keeps its own place in the one list)
 	_tab = which
+	_bar_row = {} # (the other tab's bar line, and a "Placed N times" count still being read for it, must not land on this tab's bar)
+	_bar_uses = ""
+	_uses_cache = {}
+	_uses_gen += 1
 	if _parts_pane == null:
 		return
 	_tab_parts.set_pressed_no_signal(which == "parts")
@@ -105,7 +109,10 @@ func current_tab() -> String:
 func _on_build_changed() -> void:
 	if table.seated == null and _tab == "build":
 		show_tab("parts") # the part left the table: back to choosing one
-	elif is_open() or _tab == "build":
+		return
+	if table.build != null and (table.build.selected_id != "" or table.build.selected_body != ""):
+		_build_key = NO_KEY # (a pick in 3D or the drawer selected a feature or body: a folder or plane row pressed earlier is no longer the selection)
+	if _tab == "build":
 		_redraw_build()
 	else:
 		_build_dirty = true
@@ -136,7 +143,9 @@ func _build_content() -> Control:
 	_parts_pane = super._build_content() # the shared list and bar: sets _status_label, _rows_box, _rows_scroll and scroll_target
 	_parts_pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_parts_pane)
-	_tab_parts.set_pressed_no_signal(true)
+	_tab_parts.set_pressed_no_signal(_tab == "parts") # (a part seated before the content was built has already chosen the tab)
+	_tab_build.set_pressed_no_signal(_tab == "build")
+	_toolbar.visible = _tab == "parts"
 	return column
 
 
@@ -159,6 +168,13 @@ func _tab_button(text: String, icon_name: String, group: ButtonGroup, which: Str
 
 func _build_mode() -> bool:
 	return _tab == "build"
+
+
+func _set_status(text: String) -> void:
+	## The status line is the BUILD tab's title while it shows: the assembly tree's answers and actions must not overwrite it.
+	if _tab == "build":
+		return
+	super._set_status(text)
 
 
 func _redraw_build() -> void:
@@ -208,7 +224,11 @@ func _add_build_rows() -> void:
 		var found := Model.filtered_rows(response, _query, _build_open.keys(), false, [], {}, live)
 		rows = found["rows"]
 		_unknown_tokens = found["unknown"]
-		_match_count = rows.filter(func(r): return bool(r["match"])).size()
+		var found_ids := {}
+		for r in rows:
+			if bool(r["match"]):
+				found_ids[id_of(r) if id_of(r) != "" else str(r["key"])] = true # (a plane feature is listed twice: once in Planes, once in build order; it is one match)
+		_match_count = found_ids.size()
 	else:
 		rows = Model.visible_rows(response, _build_open.keys(), false, [], {}, {"live": live})
 	_build_srows = rows

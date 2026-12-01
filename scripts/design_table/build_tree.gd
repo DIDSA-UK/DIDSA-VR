@@ -380,22 +380,26 @@ static func live_part(features: Array, names: Array, body_ids: Array, hidden_ids
 		by_id[id] = f
 	var made := {"bodies": [], "surfaces": [], "curves": []}
 	var seen := {}
+	var order := {} # feature id -> its place in build order (the stable order the rows are numbered in)
+	for i in feats.size():
+		order[str(feats[i]["id"])] = i
 	for body in body_ids:
 		var base := base_id(str(body))
 		seen[base] = true
-		var bucket := _bucket_of(by_id.get(base, {}))
-		(made[bucket] as Array).append({"id": str(body), "hidden": false})
+		(made[_bucket_of(by_id.get(base, {}))] as Array).append({"id": str(body), "hidden": false, "at": int(order.get(base, feats.size()))})
 	for entry in feats:
 		var id: String = entry["id"]
-		var bucket := _bucket_of(by_id[id])
-		if bool(entry["hidden"]) and not bool(entry["rolled_back"]) and made.has(bucket) and not seen.has(id) and str(entry["type"]) not in ["sketch", "create_plane"]:
-			(made[bucket] as Array).append({"id": id, "hidden": true})
+		if bool(entry["hidden"]) and not bool(entry["rolled_back"]) and not seen.has(id) and _makes_body(by_id[id]):
+			(made[_bucket_of(by_id[id])] as Array).append({"id": id, "hidden": true, "at": int(order[id])})
 	var nouns := {"bodies": "Body", "surfaces": "Surface", "curves": "Curve"}
 	for bucket in made:
+		var items: Array = made[bucket]
+		items.sort_custom(func(x, y): return int(x["at"]) < int(y["at"]) or (int(x["at"]) == int(y["at"]) and str(x["id"]) < str(y["id"])))
 		var n := 0
-		for item in made[bucket]:
+		for item in items:
 			n += 1
-			item["label"] = "%s %d" % [nouns[bucket], n]
+			item["label"] = "%s %d" % [nouns[bucket], n] # (numbered in build order, so hiding a feature never renames the others)
+			item.erase("at")
 	return {"key": "", "features": feats, "bodies": made["bodies"], "surfaces": made["surfaces"], "curves": made["curves"],
 		"default_planes_hidden": {"xy": planes_hidden, "xz": planes_hidden, "yz": planes_hidden}}
 
@@ -407,3 +411,14 @@ static func _bucket_of(f: Dictionary) -> String:
 		"curve", "curve_3d", "spline_3d":
 			return "curves"
 	return "bodies"
+
+
+const BODY_MAKERS := ["extrude", "revolve", "loft", "sweep", "import", "gear", "rack", "bevel_gear", "spring", "surface", "curve", "curve_3d", "spline_3d"]
+
+
+static func _makes_body(f: Dictionary) -> bool:
+	## Does the feature make a body, surface or curve of its own (so hiding it leaves a hidden row)? A fillet, chamfer, shell, pattern, cut and the like change one.
+	var type := str(f.get("type", ""))
+	if type == "extrude" and str(f.get("extrude_type", "boss")) == "cut":
+		return false
+	return BODY_MAKERS.has(type)
