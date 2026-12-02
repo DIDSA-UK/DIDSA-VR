@@ -223,7 +223,7 @@ func _initialize() -> void:
 	window._selected = ["m"]
 	window._has_selected = true
 	window._rebuild_rows()
-	check("...the bar's hint line is the name, the full reason, then why the greyed actions are greyed (exactly)", window._bar_hint.text == "lost_bracket  ·  missing file  ·  Fix: its file is missing; Hide: nothing of it is on screen; Isolate: nothing of it is on screen; Rename: only a placed part has its own name")
+	check("...the bar's hint line is the name, the full reason, then why the greyed actions are greyed (exactly)", window._bar_hint.text == "lost_bracket  ·  missing file  ·  Fix: its file is missing; Hide: nothing of it is on screen; Isolate: nothing of it is on screen; Frame: nothing of it is on screen; Rename: only a placed part has its own name")
 	window._selected = ["p"]
 	window._rebuild_rows()
 	check("...and under-constrained with its degrees of freedom, in full", window._bar_hint.text.contains("under-constrained (2 DOF)") and window._row_text(p_row()).contains("under 2") and not window._row_text(p_row()).contains("under-constrained"))

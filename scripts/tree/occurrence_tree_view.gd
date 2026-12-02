@@ -20,6 +20,11 @@ const API_PREFIX := "/document"
 const ROW_HEIGHT := 56.0
 const REFRESH_DELAY_S := 0.4 ## live refresh: a burst of changes (a mate, then its solve) is one refresh
 const Scope := preload("res://scripts/tree/occurrence_tree_scope.gd")
+const Items := preload("res://scripts/tree/occurrence_tree_items.gd") ## D8: the level folders' items, the hover, the leader line and Frame (pure)
+const Cues := preload("res://scripts/tree/occurrence_tree_cues.gd") ## D8: the hover light, the leader line, Frame's comfort pulse (drawn in the world)
+const Nav := preload("res://scripts/session/session_navigation.gd") ## (yaw_of: Frame turns you as Go to presenter does)
+const LASER_TOOLS := ["mates_tool_active", "measure_tool_active", "hide_tool_active", "paint_active", "drive_tool_active"] ## a hand whose laser one of these owns: no hover linking
+const HOVER_THROTTLE_MS := 100 ## D8: the laser's hover (on a row or on a part) is acted on at most this often
 
 var scope: RefCounted = Scope.world() ## C6: what this tree is a tree of (occurrence_tree_scope.gd); a window sets it before setup_tree
 
@@ -88,6 +93,24 @@ var _part_edits: Dictionary = {} ## Part id -> how many times it was edited on t
 var _features_loading: Dictionary = {} ## owning row key -> "<key>|<Part>|<gen>|<edits>": the read in flight (the same one is not asked for twice)
 var _feature_sel: Dictionary = {} ## the selected feature row: {key, owner_key, part_id, id, type, label}; {} = none (it and a selected occurrence row are never both set)
 var feature_fetches := 0 ## how many feature lists were asked for (tests read it)
+# D8 (spec 14, R7): the Mates and Patterns folders open, their items read from the level's listings
+var _open_folders: Dictionary = {} ## level folder key (`<owner key>#mates` / `#patterns`) -> true: the open ones (open keys, spec 12)
+var _items: Dictionary = {} ## "<Part id>|mates" / "|patterns" -> {gen, rows (the model's items), raw (the listing), failed}: one read per Part per tree answer, shared by every placement
+var _items_gen := 0 ## bumped by every structure tree answer and another document: a listing read before it is read again when its folder is open, and an answer to an older one is dropped
+var _items_loading: Dictionary = {} ## "<Part id>|<what>" -> the read in flight's tag
+var item_fetches := 0 ## how many listings were asked for (tests read it)
+var _item_sel: Dictionary = {} ## the selected mate or pattern row: {key, folder_key, owner_key, part_id, what, id, label}; {} = none (never set with an occurrence or feature row)
+var _item_delete_armed := "" ## the mate row key whose Delete was pressed once
+var _item_delete_until_ms := 0
+var _cues: Node3D ## D8: occurrence_tree_cues.gd, what this tree draws in the world
+var _hover_key := "" ## the row the laser is on (its desc id), lit in the world
+var _hover_mark := "" ## the row marked because the laser is on its part in the world (its desc id)
+var _laser_was_on_panel := false ## the laser was on this panel last frame (leaving it ends a row hover)
+var _aimed: Dictionary = {} ## hand -> the part its laser is on (D8: each hand's own; the right hand's wins, then the left's)
+var _hover_want := {} ## the hover waiting for the throttle: {"row": desc id} or {"part": node}
+var _hover_last_ms := -100000
+var _hover_timer := false
+var hover_applies := 0 ## how many hover changes were acted on (tests read it)
 
 
 func setup_tree(left: XRController3D, right: XRController3D, camera: XRCamera3D, main: Node) -> void:
@@ -100,6 +123,8 @@ func setup_tree(left: XRController3D, right: XRController3D, camera: XRCamera3D,
 		var hand = left if hand_name == "LeftController" else right
 		if hand != null and hand.has_signal("selection_changed"):
 			hand.selection_changed.connect(_on_world_selection)
+		if hand != null and hand.has_signal("aim_hover_changed"):
+			hand.aim_hover_changed.connect(_on_hand_aim.bind(hand)) # (D8: the laser on a part marks its row)
 	panel_title = "Assembly Tree"
 	panel_size = Vector2(0.28, 0.42)
 	viewport_size = Vector2i(480, 740)
@@ -158,6 +183,7 @@ func mark_stale() -> void:
 	_endpoint_missing = false # (a new document: ask the tree call again)
 	_sync_fold_button()
 	_open_groups.clear()
+	_open_folders.clear()
 	_constraint.clear()
 	if is_open():
 		_refresh_root()
@@ -343,6 +369,7 @@ func _on_row_selected(row: Dictionary) -> void:
 	if _main == null:
 		return
 	_feature_sel = {} # (an occurrence row and a feature row are never both selected)
+	_clear_item_selection()
 	var path: Array = row.get("path", [])
 	var result: Dictionary = scope.select_row(_main, path, str(row.get("name", "")))
 	match str(result.get("kind", "none")):
@@ -363,6 +390,8 @@ func _on_row_selected(row: Dictionary) -> void:
 			_has_selected = true
 			_set_status("")
 	_rebuild_rows()
+	if str(result.get("kind", "none")) == "group" or str(result.get("kind", "none")) == "part":
+		_leader_to(scope.row_nodes(_main, path), "r:" + Model.path_key(path)) # (D8, R3: a part out of view or far gets a line from its row)
 
 
 func _on_world_selection(node: Node3D, level: Dictionary) -> void:
@@ -384,6 +413,7 @@ func _on_world_selection(node: Node3D, level: Dictionary) -> void:
 	_selected = path
 	_has_selected = true
 	_feature_sel = {}
+	_clear_item_selection()
 	if _filtering():
 		call_deferred("_rebuild_rows") # (a filter does not change the open rows: clearing it reveals the selection)
 	elif is_open():
@@ -602,6 +632,8 @@ func _rebuild_rows() -> void:
 		_mark_fallback_room_rows()
 	_none_label.visible = _tree.is_empty() and not _build_mode()
 	_sync_query_row()
+	if _hover_mark != "" or _aimed_part() != null:
+		_hover_mark = _part_mark(_aimed_part()) if _laser_free() and is_open() else "" # (D8: the rows changed under a resting laser: the band follows to the row listed now)
 	_layout_pool(true)
 	_rebuild_bar()
 
@@ -779,6 +811,17 @@ func _make_line() -> HBoxContainer:
 	name_button.button_down.connect(_note_press.bind(line))
 	name_button.pressed.connect(_on_line_name.bind(line))
 	name_button.resized.connect(_on_line_resized.bind(line))
+	name_button.mouse_entered.connect(_on_line_hover.bind(line, true)) # (D8: the laser on a row lights its parts; LaserSurface's push leaves no exit when the laser slides off the panel: _process)
+	name_button.mouse_exited.connect(_on_line_hover.bind(line, false))
+	var mark := ColorRect.new() # D8: the band a row wears while the laser is on its part in the world
+	mark.name = "HoverMark"
+	mark.color = Color(tokens.accent, 0.22)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.show_behind_parent = true
+	mark.set_anchors_preset(Control.PRESET_FULL_RECT)
+	mark.visible = false
+	name_button.add_child(mark)
+	line.set_meta("mark", mark)
 	line.add_child(name_button) # 2
 	var bubble := Label.new()
 	bubble.custom_minimum_size = Vector2(40, 0)
@@ -908,6 +951,9 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 	rail.color = Color(tokens.accent, 0.4 if way else 1.0) # (the current theme's accent, set on every bind: a theme change reaches the controls already built)
 	nb.icon = null
 	nb.tooltip_text = ""
+	var mark: ColorRect = line.get_meta("mark")
+	mark.color = Color(tokens.accent, 0.22)
+	mark.visible = _hover_mark != "" and _desc_id(d) == _hover_mark
 	match str(d["kind"]):
 		"build":
 			_bind_build_line(line, d)
@@ -926,12 +972,30 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 			_bind_bubble(line, null)
 		"folder":
 			var srow: Dictionary = d["srow"]
-			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX + 48
-			arrow.visible = false
-			nb.visible = false
-			folder.visible = true
-			folder.text = "%s (%d)" % [str(srow["label"]), int(srow["count"])]
+			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
+			_show_arrow(arrow, true, bool(srow["open"]), bool(d.get("inert", false))) # (D8: a level folder opens to its items)
+			folder.visible = false
+			nb.visible = true
+			nb.toggle_mode = false
+			nb.set_pressed_no_signal(false)
+			nb.text = "%s (%d)%s" % [str(srow["label"]), int(srow["count"]), _folder_note(srow)]
+			if bool(d.get("dim", false)):
+				nb.modulate = Color(1, 1, 1, 0.5)
 			_bind_bubble(line, srow["bubble"])
+		"item":
+			var srow: Dictionary = d["srow"]
+			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
+			_show_arrow(arrow, false, false)
+			folder.visible = false
+			nb.visible = true
+			nb.toggle_mode = true
+			nb.set_pressed_no_signal(str(_item_sel.get("key", "")) == str(srow["key"]))
+			var hint := item_hint(str(srow["state"]))
+			nb.text = str(srow["label"]) + (("  · " + hint) if hint != "" else "")
+			_tint_state(nb, {"state": srow["state"]})
+			if bool(srow["suppressed"]) or bool(d.get("dim", false)):
+				nb.modulate = Color(1, 1, 1, 0.5)
+			_bind_bubble(line, null)
 		"group":
 			var srow: Dictionary = d["srow"]
 			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
@@ -974,6 +1038,10 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 			line.set_meta("key", key)
 			_row_controls[key] = line
 			_fit_row_text(nb, row)
+	var hovered := str(line.get_meta("hover_id", ""))
+	if hovered != "" and hovered != _desc_id(d):
+		line.set_meta("hover_id", _desc_id(d)) # (re-bound under the laser: the row now under it is the hovered one)
+		hover_row(_desc_id(d))
 
 
 func _show_arrow(arrow: Button, expandable: bool, open: bool, inert: bool = false) -> void:
@@ -1017,6 +1085,8 @@ static func _desc_id(d: Dictionary) -> String:
 			return "b:" + str(d["srow"]["key"])
 		"feature":
 			return "x:" + str(d["srow"]["key"])
+		"item":
+			return "i:" + str(d["srow"]["key"])
 	return "f:" + str(d["srow"]["key"])
 
 
@@ -1036,7 +1106,7 @@ func _press_is_stale(line: HBoxContainer) -> bool:
 		return false
 	var nb: Button = line.get_child(2)
 	if nb.toggle_mode:
-		nb.set_pressed_no_signal(not d.is_empty() and ((str(d["kind"]) == "row" and _has_selected and _selected == (d["row"] as Dictionary).get("path", [])) or (str(d["kind"]) == "build" and _build_row_selected(d["srow"])) or (str(d["kind"]) == "feature" and str(_feature_sel.get("key", "")) == str(d["srow"]["key"]))))
+		nb.set_pressed_no_signal(not d.is_empty() and ((str(d["kind"]) == "row" and _has_selected and _selected == (d["row"] as Dictionary).get("path", [])) or (str(d["kind"]) == "build" and _build_row_selected(d["srow"])) or (str(d["kind"]) == "feature" and str(_feature_sel.get("key", "")) == str(d["srow"]["key"])) or (str(d["kind"]) == "item" and str(_item_sel.get("key", "")) == str(d["srow"]["key"]))))
 	return true
 
 
@@ -1059,6 +1129,8 @@ func _on_line_arrow(line: HBoxContainer) -> void:
 		await _expand_row(d["row"])
 	elif str(d["kind"]) == "group":
 		_toggle_group(str(d["srow"]["key"]))
+	elif str(d["kind"]) == "folder":
+		_toggle_folder(str(d["srow"]["key"]))
 	_store_open_keys()
 
 
@@ -1073,9 +1145,15 @@ func _on_line_name(line: HBoxContainer) -> void:
 		_on_row_selected(d["row"])
 	elif str(d["kind"]) == "feature":
 		_on_feature_pressed(d)
+	elif str(d["kind"]) == "item":
+		_on_item_pressed(d)
 	elif str(d["kind"]) == "group" and not _filtering():
 		_open_touched = true
 		_toggle_group(str(d["srow"]["key"])) # (a group's name opens it too: it is not a selection)
+		_store_open_keys()
+	elif str(d["kind"]) == "folder" and not _filtering():
+		_open_touched = true
+		_toggle_folder(str(d["srow"]["key"])) # (D8: as a group's: a folder's name opens it)
 		_store_open_keys()
 
 
@@ -1095,6 +1173,15 @@ func _forget_features() -> void:
 	_part_edits.clear()
 	_feature_sel = {}
 	_features_gen += 1
+	_forget_items()
+
+
+func _forget_items() -> void:
+	## D8: another document (or none): no listing read for the old one is kept, and a read still out for it is dropped when it answers.
+	_items.clear()
+	_items_loading.clear()
+	_items_gen += 1
+	_clear_item_selection()
 
 
 func _edit_gen(part_id: String) -> int:
@@ -1193,11 +1280,461 @@ func _on_feature_pressed(d: Dictionary) -> void:
 	if str(_feature_sel.get("key", "")) == key:
 		_feature_sel = {}
 	else:
+		_clear_item_selection()
 		_feature_sel = {"key": key, "owner_key": info["owner_key"], "part_id": info["part_id"], "id": info["id"], "type": info["type"], "label": str(d["srow"]["label"])}
 		_has_selected = false
 		_selected = []
 	_set_status("")
 	_rebuild_rows()
+
+
+# --- the level folders' items (D8, spec 14): read from the level's listing when its folder first opens -------------------------------------------------------------
+
+static func item_hint(state: String) -> String:
+	## The short word an item row wears after its name (spec 14's item states; the tint says the level).
+	return {"lost": "lost reference", "held": "held: check it", "broken": "broken", "near": "near", "suppressed": "suppressed"}.get(state, "")
+
+
+func _folder_note(srow: Dictionary) -> String:
+	## An open level folder whose listing is not read yet says so (spec 14: "a client may show progress on the folder"); one that could not be read says that.
+	if not bool(srow["open"]) or _tree.is_empty():
+		return ""
+	var fkey := str(srow["key"])
+	var part := _owner_part(Items.folder_owner(fkey), Model.index_rows(_tree[0]["children"] as Array))
+	var entry: Dictionary = _items.get("%s|%s" % [part, Items.folder_what(fkey)], {})
+	if bool(entry.get("failed", false)):
+		return "  · couldn't read: press to retry"
+	return "  · reading..." if entry.is_empty() else ""
+
+
+func _owner_part(owner_key: String, index: Dictionary) -> String:
+	## The Part whose listing a level folder shows: the root's own, or the owning row's resolved Part ("" when the row is not in the tree).
+	if owner_key == "":
+		return _root_part_id
+	var row: Dictionary = index.get(owner_key, {})
+	return str(row.get("resolved_part_id", "")) if not row.is_empty() else ""
+
+
+func _item_inputs(index: Dictionary, everywhere: bool) -> Dictionary:
+	## Spec 14's items per folder key, from the listings read: for the open folders, or (`everywhere`, the filter) for every folder of every level whose Part was read,
+	## so ":mates" and a mate's name find what has been read (only fetched items can match).
+	var out := {}
+	var keys: Array = []
+	if everywhere:
+		for owner_key in [""] + index.keys():
+			for what in [Items.MATES, Items.PATTERNS]:
+				keys.append(Items.folder_key(str(owner_key), what))
+	else:
+		keys = _open_folders.keys()
+	for fkey in keys:
+		var part := _owner_part(Items.folder_owner(str(fkey)), index)
+		var entry: Dictionary = _items.get("%s|%s" % [part, Items.folder_what(str(fkey))], {})
+		if part != "" and not entry.is_empty():
+			out[fkey] = entry["rows"]
+	return out
+
+
+func _items_read(part_id: String, what: String) -> bool:
+	## Has this Part's listing been read under the current tree answer?
+	var entry: Dictionary = _items.get("%s|%s" % [part_id, what], {})
+	return not entry.is_empty() and int(entry["gen"]) == _items_gen
+
+
+func _request_items(spec_rows: Array, index: Dictionary) -> void:
+	## Asks for the listing of every open level folder whose Part has none read under this tree answer (and none being read): once per Part, whichever placement opened it.
+	for srow in spec_rows:
+		var kind := str(srow["kind"])
+		if (kind != "mates_folder" and kind != "patterns_folder") or not bool(srow["open"]):
+			continue
+		var fkey := str(srow["key"])
+		var what := Items.folder_what(fkey)
+		var part := _owner_part(Items.folder_owner(fkey), index)
+		if part == "" or _items_read(part, what):
+			continue
+		var lk := "%s|%s" % [part, what]
+		var entry: Dictionary = _items.get(lk, {})
+		if bool(entry.get("failed", false)) and int(entry["gen"]) == _items_gen:
+			continue # (a read that failed is asked again when the folder is pressed, not on every redraw)
+		var tag := "%s|%d" % [lk, _items_gen]
+		if str(_items_loading.get(lk, "")) == tag:
+			continue
+		_items_loading[lk] = tag
+		_fetch_items.call_deferred(part, what, tag)
+
+
+func _fetch_items(part_id: String, what: String, tag: String) -> void:
+	var serial := _doc_serial
+	var gen := _items_gen
+	var lk := "%s|%s" % [part_id, what]
+	item_fetches += 1
+	var result := await _get_json(("/parts/%s/mates" if what == Items.MATES else "/parts/%s/component-patterns") % part_id)
+	if not is_instance_valid(self):
+		return
+	if str(_items_loading.get(lk, "")) == tag:
+		_items_loading.erase(lk)
+	if serial != _doc_serial or gen != _items_gen:
+		return # (another document, or a newer tree answer: this listing may be out of date. Dropped; the open folder asks again under the new answer)
+	if result["ok"] and result["json"] is Array:
+		var raw: Array = result["json"]
+		_items[lk] = {"gen": gen, "rows": Items.mate_items(raw) if what == Items.MATES else Items.pattern_items(raw), "raw": raw, "failed": false}
+	else:
+		var old: Dictionary = _items.get(lk, {})
+		_items[lk] = {"gen": gen, "rows": old.get("rows", []), "raw": old.get("raw", []), "failed": true} # (what was shown stays; the folder says it could not be read)
+		_set_status("Couldn't read the %s of %s: %s" % [what, _part_names.get(part_id, "that level"), _reason(result)])
+	_rebuild_rows()
+
+
+func _toggle_folder(key: String) -> void:
+	var index := Model.index_rows(_tree[0]["children"] as Array) if not _tree.is_empty() else {}
+	var lk := "%s|%s" % [_owner_part(Items.folder_owner(key), index), Items.folder_what(key)]
+	if bool((_items.get(lk, {}) as Dictionary).get("failed", false)):
+		_items.erase(lk) # (a listing that could not be read is asked for again when its folder is pressed)
+		if _open_folders.has(key):
+			_rebuild_rows()
+			return
+	if _open_folders.has(key):
+		_open_folders.erase(key)
+	else:
+		_open_folders[key] = true
+	_rebuild_rows()
+
+
+func _item_raw(sel: Dictionary) -> Dictionary:
+	## The listing entry an item row stands for ({} when it is not in the listing read).
+	for m in (_items.get("%s|%s" % [sel["part_id"], sel["what"]], {}) as Dictionary).get("raw", []):
+		if m is Dictionary and str(m.get("id", "")) == str(sel["id"]):
+			return m
+	return {}
+
+
+func _item_nodes(sel: Dictionary) -> Array:
+	## What an item row stands for in the world: a mate's parts under the placement whose row it is under; a pattern's copies there.
+	var raw := _item_raw(sel)
+	if raw.is_empty() or _main == null:
+		return []
+	var nodes: Array = scope.row_nodes(_main, [])
+	var room_id: int = scope.room.get_instance_id() if scope.kind == Scope.ROOM and is_instance_valid(scope.room) else 0
+	var placement := Items.owner_path(str(sel["owner_key"]))
+	if str(sel["what"]) == Items.MATES:
+		return Items.mate_parts(raw, nodes, _root_part_id, placement, room_id)
+	return Items.pattern_copies(nodes, _root_part_id, placement, str(sel["id"]), room_id)
+
+
+func _clear_item_selection() -> void:
+	if _item_sel.is_empty():
+		return
+	var key := str(_item_sel.get("key", ""))
+	_item_sel = {}
+	_item_delete_armed = ""
+	_clear_mate_light(key)
+	if _cues != null and is_instance_valid(_cues):
+		_cues.light([], "select")
+
+
+func _clear_mate_light(key: String = "") -> void:
+	## Puts out the mate light this tree made for its item row `key` (the one selected), never another tree's or the tablet's.
+	var mates = _main.get("_mates_tool") if _main != null and is_instance_valid(_main) else null
+	if mates != null and is_instance_valid(mates) and bool(mates.get("highlight_external")) and key != "" and str(mates.get("highlight_id")) == key:
+		mates.clear_highlight()
+
+
+func _on_item_pressed(d: Dictionary) -> void:
+	## D8: a mate row selects and lights the mate (its referenced faces in the pick colours, its parts pulsed); a pattern row selects and lights its copies (the light-only
+	## overlay). Pressing it again clears it. The bar says what it can do.
+	var key := str(d["srow"]["key"])
+	var was := str(_item_sel.get("key", ""))
+	_clear_item_selection()
+	if was == key:
+		_set_status("")
+		_rebuild_rows()
+		return
+	var fkey := Items.item_folder(key)
+	var owner_key := Items.folder_owner(fkey)
+	var index := Model.index_rows(_tree[0]["children"] as Array)
+	_item_sel = {"key": key, "folder_key": fkey, "owner_key": owner_key, "part_id": _owner_part(owner_key, index), "what": Items.folder_what(fkey), "id": Items.item_id(key), "label": str(d["srow"]["label"])}
+	_feature_sel = {}
+	_has_selected = false
+	_selected = []
+	var nodes := _item_nodes(_item_sel)
+	_light_item(_item_sel)
+	_set_status("" if not nodes.is_empty() else "Nothing of %s is on screen." % str(_item_sel["label"]))
+	_rebuild_rows()
+	_leader_to(nodes, "i:" + key)
+
+
+func _light_item(sel: Dictionary) -> void:
+	var mates = _main.get("_mates_tool") if _main != null else null
+	if str(sel["what"]) == Items.MATES:
+		if mates == null:
+			return
+		var raw := _item_raw(sel)
+		var room_id: int = scope.room.get_instance_id() if scope.kind == Scope.ROOM and is_instance_valid(scope.room) else 0
+		var placement := Items.owner_path(str(sel["owner_key"]))
+		mates.highlight_resolved(str(sel["key"]), raw, [], Items.resolver(scope.row_nodes(_main, []), _root_part_id, placement, room_id))
+	else:
+		_cues_node().light(_item_nodes(sel), "select")
+
+
+# --- Frame, the leader line and the laser hover (D8, R3) ---------------------------------------------------------------------------------------------------------
+
+func _cues_node() -> Node3D:
+	if _cues == null or not is_instance_valid(_cues):
+		_cues = Cues.new()
+		add_child(_cues)
+	return _cues
+
+
+func _head_camera() -> Node3D:
+	if _main != null and _main.has_method("session_camera"):
+		return _main.session_camera()
+	return _camera
+
+
+func frame_nodes(nodes: Array, label: String) -> bool:
+	## Frame: moves you (the rig) so the parts fill the view at a comfortable distance, facing them, with the comfort vignette's short pulse (as Go to presenter's jump).
+	## Inside a room's tree you stay inside the room's walls. The World tree's window comes with you (it would be left behind); a docked one stays at its table or console.
+	var live: Array = nodes.filter(func(n) -> bool: return is_instance_valid(n) and n is Node3D)
+	if live.is_empty():
+		_set_status("Nothing of %s is on screen to frame." % label)
+		return false
+	var cam := _head_camera()
+	var rig: Node3D = _main.session_rig() if _main != null and _main.has_method("session_rig") else null
+	if cam == null or rig == null:
+		return false
+	var volume = scope.room.volume if scope.kind == Scope.ROOM and is_instance_valid(scope.room) else null
+	var spot := Items.frame_spot(Items.bounds_of(live), cam.global_transform, volume)
+	var before := rig.global_transform
+	var delta := wrapf(float(spot["yaw"]) - Nav.yaw_of(cam.global_transform.basis), -PI, PI)
+	var pivot := cam.global_position
+	rig.global_position = pivot + (rig.global_position - pivot).rotated(Vector3.UP, delta)
+	rig.rotate_y(delta)
+	rig.global_position += (spot["position"] as Vector3) - cam.global_position
+	if scope.kind == Scope.WORLD:
+		global_transform = (rig.global_transform * before.affine_inverse()) * global_transform
+	_cues_node().pulse_vignette(cam)
+	_cues_node().hide_leader() # (the line was drawn from where you stood)
+	_set_status("Framed %s." % label)
+	return true
+
+
+func _leader_to(nodes: Array, desc_id: String) -> void:
+	## R3: a tree selection whose part is out of view or far (Items.needs_leader) gets a thin line from the row's edge to it, for 2 s.
+	var cam := _head_camera()
+	var live: Array = nodes.filter(func(n) -> bool: return is_instance_valid(n) and n is Node3D)
+	if cam == null or live.is_empty() or not is_inside_tree():
+		return
+	var point := Items.bounds_of(live).get_center()
+	if Items.needs_leader(cam.global_transform, point):
+		_cues_node().show_leader(row_edge(desc_id), point)
+
+
+func row_edge(desc_id: String) -> Vector3:
+	## The world point at the right edge of a row (its middle), or of the list's middle when the row is not listed: where a leader line starts.
+	var py := viewport_size.y * 0.5
+	if _rows_scroll != null:
+		var rect := _rows_scroll.get_global_rect()
+		py = rect.get_center().y
+		for i in _descs.size():
+			if _desc_id(_descs[i]) == desc_id:
+				var y := rect.position.y + i * (ROW_HEIGHT + ROW_SEPARATION) - _rows_scroll.scroll_vertical + ROW_HEIGHT * 0.5
+				py = clampf(y, rect.position.y, rect.end.y)
+				break
+	return global_transform * Vector3(panel_size.x * 0.5, panel_size.y * 0.5 - py / float(viewport_size.y) * panel_size.y, 0.0)
+
+
+func _laser_free() -> bool:
+	## Hover linking is off while a grip holds something or a tool owns the laser.
+	for hand in [_left, _right]:
+		if hand == null or not is_instance_valid(hand):
+			continue
+		if hand.get("held_node") != null:
+			return false
+		for prop in LASER_TOOLS:
+			if hand.get(prop) == true:
+				return false
+	return true
+
+
+func _on_line_hover(line: HBoxContainer, inside: bool) -> void:
+	## The id the laser entered is kept on the line: the pool may re-bind the line to another row under the laser (a scroll, a refresh), and the exit must match what was lit.
+	var id := _desc_id(line.get_meta("desc", {}))
+	if inside:
+		line.set_meta("hover_id", id)
+		hover_row(id)
+		return
+	var entered := str(line.get_meta("hover_id", ""))
+	line.set_meta("hover_id", "")
+	if entered != _hover_key and str(_hover_want.get("row", "")) != entered:
+		return # (the laser left a row other than the lit one: already moved on)
+	hover_row("")
+
+
+func _process(delta: float) -> void:
+	super(delta)
+	var on_panel: bool = surface != null and bool(surface.get("hovering")) and is_open()
+	if _laser_was_on_panel and not on_panel:
+		_forget_row_hover()
+		if _hover_key != "" or str(_hover_want.get("row", "")) != "":
+			hover_row("") # (the laser left the panel: no row will see it go)
+	_laser_was_on_panel = on_panel
+
+
+func _forget_row_hover() -> void:
+	## The laser is off the panel: no line is under it, and the viewport is told so (a motion outside it), so the row it was on gets its exit and a return onto that same
+	## row its entry again (LaserSurface pushes motion only while the laser is on the panel).
+	for line in _pool:
+		line.set_meta("hover_id", "")
+	if _viewport != null and is_instance_valid(_viewport):
+		var away := InputEventMouseMotion.new()
+		away.position = Vector2(-10, -10)
+		away.global_position = away.position
+		_viewport.push_input(away)
+
+
+func hover_row(desc_id: String) -> void:
+	## The laser is on the row `desc_id` ("" = on none): its parts are lit (throttled).
+	_queue_hover({"row": desc_id})
+
+
+func _on_hand_aim(node: Node3D, hand: Node) -> void:
+	_aimed[hand] = node
+	_on_aim_hover(_aimed_part())
+
+
+func _aimed_part() -> Node3D:
+	## The part a laser is on: the right hand's first, else the left's (each hand's own, so one hand sweeping off a part does not clear what the other points at).
+	for hand in [_right, _left]:
+		var n = _aimed.get(hand)
+		if n != null and is_instance_valid(n):
+			return n
+	return null
+
+
+func _on_aim_hover(node: Node3D) -> void:
+	_queue_hover({"part": node})
+
+
+func _queue_hover(want: Dictionary) -> void:
+	for k in want:
+		_hover_want[k] = want[k]
+	var waited := Time.get_ticks_msec() - _hover_last_ms
+	if waited >= HOVER_THROTTLE_MS:
+		_apply_hover()
+	elif not _hover_timer and is_inside_tree():
+		_hover_timer = true
+		get_tree().create_timer((HOVER_THROTTLE_MS - waited) / 1000.0).timeout.connect(func() -> void:
+			_hover_timer = false
+			_apply_hover())
+
+
+func _apply_hover() -> void:
+	_hover_last_ms = Time.get_ticks_msec()
+	var want := _hover_want
+	_hover_want = {}
+	var free := _laser_free() and is_open()
+	if want.has("row"):
+		var id: String = str(want["row"]) if free else ""
+		if id != _hover_key:
+			_hover_key = id
+			_cues_node().light(_hover_nodes(id))
+			hover_applies += 1
+	if want.has("part"):
+		var mark := _part_mark(want["part"]) if free else ""
+		if mark != _hover_mark:
+			_hover_mark = mark
+			hover_applies += 1
+			for line in _pool:
+				(line.get_meta("mark") as ColorRect).visible = mark != "" and _desc_id(line.get_meta("desc", {})) == mark
+
+
+func hover_lit() -> Array:
+	return _cues_node().lit_nodes()
+
+
+func hover_mark() -> String:
+	return _hover_mark
+
+
+func _hover_nodes(desc_id: String) -> Array:
+	## What a hovered row stands for: a part row its part, a sub-assembly its parts, a group or a folder its members, a mate its two parts, a pattern its copies. The root
+	## row (the whole assembly) and features light nothing.
+	if desc_id == "" or _main == null:
+		return []
+	var d := {}
+	for desc in _descs:
+		if _desc_id(desc) == desc_id:
+			d = desc
+			break
+	if d.is_empty():
+		return []
+	match str(d["kind"]):
+		"row":
+			var path: Array = (d["row"] as Dictionary).get("path", [])
+			return [] if path.is_empty() else scope.row_nodes(_main, path)
+		"group":
+			var out: Array = []
+			for p in Items.group_member_paths(_resp, str(d["srow"]["key"])):
+				out.append_array(scope.row_nodes(_main, p))
+			return out
+		"folder", "item":
+			var key := str(d["srow"]["key"])
+			var fkey := key if str(d["kind"]) == "folder" else Items.item_folder(key)
+			var owner_key := Items.folder_owner(fkey)
+			var sel := {"owner_key": owner_key, "part_id": _owner_part(owner_key, Model.index_rows(_tree[0]["children"] as Array)), "what": Items.folder_what(fkey), "id": Items.item_id(key)}
+			if str(d["kind"]) == "item":
+				return _item_nodes(sel)
+			var out: Array = []
+			for raw in (_items.get("%s|%s" % [sel["part_id"], sel["what"]], {}) as Dictionary).get("raw", []):
+				if raw is Dictionary:
+					sel["id"] = str(raw.get("id", ""))
+					for n in _item_nodes(sel):
+						if not out.has(n):
+							out.append(n)
+			return out
+	return []
+
+
+func _part_mark(node) -> String:
+	## World -> tree: the desc id of the row to mark for the part under the laser (its own row, or the nearest listed ancestor); never opens, scrolls or selects.
+	if node == null or not is_instance_valid(node) or not scope.owns_node(node) or _tree.is_empty() or _build_mode():
+		return ""
+	var path: Array = node.get_meta("group_path", []) as Array
+	if path.is_empty():
+		var occ := str(node.get_meta("occurrence_id", ""))
+		if occ == "":
+			return ""
+		path = [occ]
+	var keys := {}
+	for d in _descs:
+		match str(d["kind"]):
+			"row":
+				keys[Model.path_key((d["row"] as Dictionary).get("path", []))] = true
+			"group":
+				keys[str(d["srow"]["key"])] = true
+	var key := Items.listed_ancestor(keys, _resp, path, _grouping())
+	if key == "":
+		return ""
+	return ("g:" if key.contains("#group:") else "r:") + key
+
+
+func _on_closed() -> void:
+	## Nothing this tree lit stays lit when it is put away, and its mate or pattern selection ends with it (only its own mate light: another tree's stays).
+	if _cues != null and is_instance_valid(_cues):
+		_cues.clear_light()
+		_cues.hide_leader()
+	_hover_key = ""
+	_hover_want = {}
+	_hover_mark = ""
+	_forget_row_hover()
+	var had_item := not _item_sel.is_empty()
+	_clear_item_selection()
+	if had_item:
+		_layout_pool(true) # (the row drawn pressed is drawn plain again: it is not selected when the tree opens next)
+		_rebuild_bar()
+
+
+func _exit_tree() -> void:
+	_clear_item_selection() # (a room's tree is freed with its room, not closed)
 
 
 # --- the BUILD tab's hooks (C8): the design table's window draws the part on the table as the live part (spec 13) through this list, pool and bar ------------------------------
@@ -1329,8 +1866,21 @@ func _sync_query_row() -> void:
 			hints.append("Constraint states are unavailable." if _status_unavailable or bool(_resp.get("status_failed", false)) else "Constraint states are still loading.")
 		if words.has(":sketches"):
 			hints.append(":sketches finds sketches on the BUILD tab only: the features read under a part have no type.") # (C9-4: spec 7 gives them none, so none can match)
-		hints.append("Part and assembly names, and the features of parts already opened.")
+		if words.has(":mates"):
+			var unread := Items.unfetched_levels(_resp, _fetched_mate_parts())
+			if unread > 0:
+				hints.append("The mates of %d level%s are not read yet: open %s Mates folder%s to search them." % [unread, "" if unread == 1 else "s", "its" if unread == 1 else "their", "" if unread == 1 else "s"])
+		hints.append("Part and assembly names, the features of parts already opened, and the mates and patterns of folders already opened.")
 	_query_hint.text = " ".join(hints)
+
+
+func _fetched_mate_parts() -> Dictionary:
+	var out := {}
+	for lk in _items:
+		var parts := str(lk).split("|")
+		if parts.size() == 2 and parts[1] == Items.MATES and not bool(_items[lk].get("failed", false)):
+			out[parts[0]] = true
+	return out
 
 
 func collapse_all() -> void:
@@ -1340,6 +1890,7 @@ func collapse_all() -> void:
 	_open_touched = true
 	_collapse_rows(_tree[0]["children"] as Array)
 	_open_groups.clear()
+	_open_folders.clear()
 	_rebuild_rows()
 	_store_open_keys()
 
@@ -1383,6 +1934,8 @@ func _restore_open_rows(resp: Dictionary, rows: Array) -> void:
 	for k in Model.restore_open_keys(resp, stored):
 		if str(k).contains("#group:"):
 			_open_groups[k] = true
+		elif Items.folder_what(str(k)) != "":
+			_open_folders[k] = true # (D8: a Mates / Patterns folder, spec 14: folder keys are open keys)
 		elif index.has(k):
 			index[k]["expanded"] = true
 		else:
@@ -1452,15 +2005,17 @@ func _add_spec_rows() -> void:
 			feature_info["%s#feature:%s" % [owner_key, f["id"]]] = {"owner_key": owner_key, "part_id": str(_features[owner_key]["part_id"]), "id": f["id"], "type": f["type"]}
 	var spec_rows: Array
 	var doc_name: String = scope.document_name(_main) # (spec 3, vectors v4: "Rover <Part 1>" for the World and Table trees; a room's tree keeps its Part's name)
+	var items := _item_inputs(index, filtering)
 	if filtering:
-		var found := Model.filtered_rows(_resp, _query, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats, {}, {}, doc_name)
+		var found := Model.filtered_rows(_resp, _query, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats, {}, items, doc_name)
 		spec_rows = found["rows"]
 		_unknown_tokens = found["unknown"]
 		_match_count = spec_rows.filter(func(r): return bool(r["match"])).size()
 	else:
-		spec_rows = Model.visible_rows(_resp, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats, {"document_name": doc_name})
+		spec_rows = Model.visible_rows(_resp, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats, {"document_name": doc_name, "items": items})
 		_unknown_tokens = []
 		_request_features(spec_rows, index)
+		_request_items(spec_rows, index)
 	var first_desc := _descs.size()
 	for srow in spec_rows:
 		var depth := int(srow["depth"])
@@ -1473,7 +2028,9 @@ func _add_spec_rows() -> void:
 			"group":
 				_descs.append({"kind": "group", "srow": srow, "inert": filtering, "dim": dim})
 			"mates_folder", "patterns_folder":
-				_descs.append({"kind": "folder", "srow": srow}) # (their count and health; what is inside them is a later phase's, so the row is a label)
+				_descs.append({"kind": "folder", "srow": srow, "inert": filtering, "dim": dim}) # (D8: they open; their items are read from the level's listing when they do)
+			"mate", "pattern":
+				_descs.append({"kind": "item", "srow": srow, "inert": filtering, "dim": dim})
 			"feature":
 				var info: Dictionary = feature_info.get(str(srow["key"]), {})
 				if not info.is_empty():
@@ -1510,8 +2067,9 @@ func _mark_room_rows(first_desc: int, inside: Dictionary, ways: Dictionary) -> v
 				key = str(d["info"]["owner_key"]) # (a part's features are in the room when the part is)
 			_:
 				pass # (the Mates and Patterns folders belong to the assembly, not to a room)
-		var in_room: bool = everything or (str(d["kind"]) != "folder" and key != "" and inside.has(key))
-		var way: bool = not in_room and str(d["kind"]) != "folder" and ways.has(key) # ("" is the root row)
+		var level_item := str(d["kind"]) == "folder" or str(d["kind"]) == "item"
+		var in_room: bool = everything or (not level_item and key != "" and inside.has(key))
+		var way: bool = not in_room and not level_item and ways.has(key) # ("" is the root row)
 		d["room_in"] = in_room
 		d["room_way"] = way
 		d["room_dim"] = not in_room and not way
@@ -1529,6 +2087,8 @@ func _spec_open_keys() -> Array:
 	var keys: Array = []
 	_collect_open(_tree[0]["children"] as Array, keys)
 	for k in _open_groups:
+		keys.append(k)
+	for k in _open_folders:
 		keys.append(k)
 	return keys
 
@@ -1676,6 +2236,7 @@ func _adopt_response(resp: Dictionary) -> void:
 	if not bool(resp.get("status_included", false)):
 		_note_placements_may_change()
 		Model.carry_status(resp, _resp)
+		_items_gen += 1 # (D8: the level listings are read again, once, when their folders are open; the ones shown stay until then)
 	_resp = resp
 	var old_children: Array = (_tree[0]["children"] as Array) if not _tree.is_empty() and _tree[0].get("children") != null else []
 	var rows := Model.merge_expanded(old_children, Model.rows_from_tree(resp.get("children", []), [], _root_part_id, bool(resp.get("status_failed", false)), _unsaved_part_ids()))
@@ -1831,6 +2392,9 @@ func _rebuild_bar() -> void:
 		_bar_buttons.remove_child(child)
 		child.queue_free()
 	var row := _selected_row()
+	if row.is_empty() and not _item_sel.is_empty():
+		_rebuild_item_bar()
+		return
 	if row.is_empty() and not _feature_sel.is_empty():
 		_rebuild_feature_bar()
 		return
@@ -1850,7 +2414,10 @@ func _rebuild_bar() -> void:
 	if extras.size() > 1 and extras.all(func(a) -> bool: return not bool(a["enabled"]) and str(a["why"]) == str(extras[0]["why"])):
 		extra_why = str(extras[0]["why"]) # (Table and Bring greyed for one reason: said once, "Table, Bring: ...", so the hint stays short on the PARTS tab's narrow bar)
 		greyed.append("%s: %s" % [", ".join(PackedStringArray(extras.map(func(a) -> String: return str(a["label"])))), extra_why])
-	for action in extras + Model.actions_for(row, ctx): # (C6: the scope's own first: the Table scope's Table and Bring)
+	var actions: Array = Model.actions_for(row, ctx)
+	var at_isolate := actions.map(func(a) -> String: return str(a["id"])).find("isolate")
+	actions.insert(at_isolate + 1, {"id": "frame", "label": "Frame", "enabled": not nodes.is_empty(), "why": "" if not nodes.is_empty() else "nothing of it is on screen"}) # (D8, R3: after Isolate)
+	for action in extras + actions: # (C6: the scope's own first: the Table scope's Table and Bring)
 		var b := Button.new()
 		b.text = _bar_label(action, row)
 		b.custom_minimum_size = Vector2(0, ROW_HEIGHT * 0.9)
@@ -1912,6 +2479,90 @@ func _rebuild_feature_bar() -> void:
 	_bar_greyed = "; ".join(greyed)
 	var note := "read-only here: edit it on the design table" if scope.kind != Scope.TABLE else ""
 	_bar_hint.text = "%s  ·  of %s%s%s" % [str(sel["label"]), str(owner.get("name", "")), ("  ·  " + note) if note != "" else "", ("  ·  " + _bar_greyed) if _bar_greyed != "" else ""]
+
+
+func _rebuild_item_bar() -> void:
+	## D8: the bar of a selected mate or pattern row (Items.item_actions): Frame; a mate on the scope's own level Delete (two presses); a mate on another level Room.
+	var sel := _item_sel
+	var index := Model.index_rows(_tree[0]["children"] as Array) if not _tree.is_empty() else {}
+	var entry: Dictionary = _items.get("%s|%s" % [sel["part_id"], sel["what"]], {})
+	if _tree.is_empty() or _owner_part(str(sel["owner_key"]), index) != str(sel["part_id"]) or (not bool(entry.get("failed", true)) and _item_raw(sel).is_empty()):
+		_clear_item_selection() # (the row went: a refresh without it, the mate deleted, another document)
+		_bar_row = {}
+		_bar_hint.text = scope.bar_prompt()
+		return
+	var is_mate := str(sel["what"]) == Items.MATES
+	var own_level := str(sel["owner_key"]) == ""
+	var owner: Dictionary = _tree[0] if own_level else index.get(str(sel["owner_key"]), {})
+	var room_text := ""
+	var room_why := ""
+	var room := {}
+	if is_mate and not own_level:
+		var manager = _main.get("room_manager") if _main != null and scope.offers_room else null
+		room = room_action(owner, manager)
+		room_text = str(room.get("text", ""))
+		if not scope.offers_room:
+			room_why = "a room inside a room is not built: edit it in the world's tree"
+		elif room.is_empty():
+			room_why = "no room for this level"
+	var nodes := _item_nodes(sel)
+	var greyed: PackedStringArray = []
+	var armed := _item_delete_armed == str(sel["key"]) and Time.get_ticks_msec() < _item_delete_until_ms
+	for action in Items.item_actions(own_level, is_mate, {"has_nodes": not nodes.is_empty(), "room_text": room_text, "room_why": room_why}):
+		var b := Button.new()
+		b.text = "Sure?" if str(action["id"]) == "delete_mate" and armed else str(action["label"])
+		b.custom_minimum_size = Vector2(0, ROW_HEIGHT * 0.9)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", tokens.font_small)
+		b.disabled = not bool(action["enabled"])
+		if str(action["id"]) == "delete_mate":
+			b.theme_type_variation = &"ButtonDanger"
+		if b.disabled:
+			greyed.append("%s: %s" % [action["label"], action["why"]])
+		b.pressed.connect(_on_item_action.bind(str(action["id"]), room))
+		_bar_buttons.add_child(b)
+	_bar_row = {}
+	_bar_uses = ""
+	_bar_greyed = "; ".join(greyed)
+	var note := ""
+	if is_mate and not own_level:
+		note = "a mate of %s: edit it in its room" % str(owner.get("name", "that level"))
+	elif not is_mate:
+		note = "read-only here"
+	_bar_hint.text = "%s  ·  of %s%s%s" % [str(sel["label"]), str(owner.get("name", "")), ("  ·  " + note) if note != "" else "", ("  ·  " + _bar_greyed) if _bar_greyed != "" else ""]
+
+
+func _on_item_action(action_id: String, room: Dictionary) -> void:
+	## The selected item row NOW (as _press_feature_action): a press after the selection moved acts on the current one.
+	if _item_sel.is_empty():
+		return
+	var sel := _item_sel.duplicate()
+	match action_id:
+		"frame":
+			frame_nodes(_item_nodes(sel), str(sel["label"]))
+		"item_room":
+			if not room.is_empty() and _main != null and _main.get("room_manager") != null:
+				_main.room_manager.toggle_room(room["part_id"], room["label"], room["parent_part_id"], room["occurrence_id"])
+		"delete_mate":
+			var now := Time.get_ticks_msec()
+			if _item_delete_armed != str(sel["key"]) or now >= _item_delete_until_ms:
+				_item_delete_armed = str(sel["key"]) # (the first press: the button asks "Sure?" for DELETE_CONFIRM_MS, as the tablet's confirm)
+				_item_delete_until_ms = now + DELETE_CONFIRM_MS
+				_set_status("Press Delete again to delete %s." % str(sel["label"]))
+				_rebuild_bar()
+				return
+			_item_delete_armed = ""
+			var mates = _main.get("_mates_tool") if _main != null else null
+			if mates == null or str(sel["owner_key"]) != "":
+				return
+			_clear_item_selection()
+			_items.erase("%s|%s" % [sel["part_id"], Items.MATES]) # (the listing is read again: the mate is gone and the others may be renumbered)
+			var ok: bool = await mates.delete_mate(str(sel["part_id"]), str(sel["id"]))
+			if not is_instance_valid(self):
+				return
+			_set_status("Deleted %s." % str(sel["label"]) if ok else "Couldn't delete %s." % str(sel["label"]))
+			request_refresh()
+			_rebuild_rows()
 
 
 func _press_feature_action(action_id: String) -> void:
@@ -2007,6 +2658,8 @@ func _on_bar_action(action_id: String, row: Dictionary, room: Dictionary) -> voi
 				_main.room_manager.toggle_room(room["part_id"], room["label"], room["parent_part_id"], room["occurrence_id"])
 		"delete":
 			_on_delete_pressed(row)
+		"frame":
+			frame_nodes(scope.row_nodes(_main, path), label)
 		_:
 			_on_scope_action(action_id, row)
 
