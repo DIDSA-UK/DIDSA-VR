@@ -517,23 +517,126 @@ static func folder_bubble(mates):
 # --- groups (section 4) -----------------------------------------------------------------------------------------------------------------------------------
 
 static func plan_level(siblings: Array, grouping: bool) -> Array:
-	## The entries of one level, in order: {"names": {...}, "index": i} for an occurrence row, {"group": true, "members": [i...], "base": ...} for a group row.
+	## The entries of one level, in order, without user folders: {"group": false, "index": i, "names"} for an occurrence row, {"group": true, "members": [i...], "base": ..., "names"} for a group row.
 	var names := sibling_names(siblings)
-	var by_key := {}
+	var all: Array = []
 	for i in siblings.size():
+		all.append(i)
+	return _plan_items(names, all, grouping)
+
+
+static func _plan_items(names: Array, indices: Array, grouping: bool) -> Array:
+	## Section 4 over some of a level's children (`indices`, in sibling order); `names` are the whole level's (section 3: numbers count every sibling, whatever folder it is in).
+	var by_key := {}
+	for i in indices:
 		var k: String = names[i]["key"]
 		if k != "":
 			if not by_key.has(k):
 				by_key[k] = []
 			(by_key[k] as Array).append(i)
 	var out: Array = []
-	for i in siblings.size():
+	for i in indices:
 		var k: String = names[i]["key"]
 		if grouping and k != "" and (by_key[k] as Array).size() >= GROUP_MIN:
 			if (by_key[k] as Array)[0] == i:
 				out.append({"group": true, "members": by_key[k], "base": names[i]["base"], "names": names})
 			continue
 		out.append({"group": false, "index": i, "names": names})
+	return out
+
+
+static func user_folder_key(owner_key: String, folder_id: String) -> String:
+	## Spec 15 (version 5): the level's row key, `#folder:` and the folder's id (the root's `#folder:<id>`).
+	return owner_key + "#folder:" + folder_id
+
+
+static func node_folders(node: Dictionary) -> Array:
+	## A node's user folders as an Array of Dictionaries: the field missing, null or anything else is none.
+	var f = node.get("folders")
+	var out: Array = []
+	if f is Array:
+		for x in f:
+			if x is Dictionary:
+				out.append(x)
+	return out
+
+
+static func node_at(response: Dictionary, path: Array) -> Dictionary:
+	## The answer's node at an occurrence path ([] = the root); {} when there is none.
+	var node: Dictionary = response
+	for id in path:
+		var next := {}
+		for c in children_of(node):
+			if str(c.get("occurrence_id", "")) == str(id):
+				next = c
+				break
+		if next.is_empty():
+			return {}
+		node = next
+	return node
+
+
+static func folder_of(node: Dictionary, occurrence_id: String) -> Dictionary:
+	## The user folder of a level (the node's `folders`) holding this occurrence, or {} (spec 15: an occurrence is in at most one).
+	for f in node_folders(node):
+		var ids = f.get("occurrence_ids")
+		if ids is Array and (ids as Array).any(func(x): return str(x) == occurrence_id):
+			return f
+	return {}
+
+
+static func folder_members(node: Dictionary) -> Array:
+	## [{"folder": <the answer's folder>, "members": [child indices in sibling order]}] per user folder, in the folder order (spec 15). An id that names none of the listed children is
+	## skipped (a node cap can leave members out); an occurrence the answer lists in two folders is in the first only.
+	var children := children_of(node)
+	var index_by_id := {}
+	for i in children.size():
+		var id := str((children[i] as Dictionary).get("occurrence_id", ""))
+		if not index_by_id.has(id):
+			index_by_id[id] = i
+	var taken := {}
+	var out: Array = []
+	for f in node_folders(node):
+		var members: Array = []
+		var ids = f.get("occurrence_ids")
+		for oid in (ids if ids is Array else []):
+			var i = index_by_id.get(str(oid))
+			if i != null and not taken.has(i):
+				taken[i] = true
+				members.append(i)
+		members.sort()
+		out.append({"folder": f, "members": members})
+	return out
+
+
+static func level_plan(node: Dictionary, grouping: bool) -> Array:
+	## Sections 4 and 15: one level's entries in order. The loose children (not in a user folder) are grouped among themselves; a user folder is {"group": false, "folder": true, "def": <the
+	## answer's folder>, "members": [indices], "items": [entries grouped among themselves], "names"}, placed where its first member is in sibling order (as a group is); folders with no
+	## member come last, in the folder order. A group never spans a folder's edge.
+	var children := children_of(node)
+	var names := sibling_names(children)
+	var folders := folder_members(node)
+	var in_folder := {}
+	for f in folders:
+		for i in f["members"]:
+			in_folder[i] = true
+	var loose: Array = []
+	for i in children.size():
+		if not in_folder.has(i):
+			loose.append(i)
+	var anchored: Array = []
+	for e in _plan_items(names, loose, grouping):
+		anchored.append([int((e["members"] as Array)[0]) if bool(e["group"]) else int(e["index"]), e])
+	var empty: Array = []
+	for f in folders:
+		var e := {"group": false, "folder": true, "def": f["folder"], "members": f["members"], "items": _plan_items(names, f["members"], grouping), "names": names}
+		if (f["members"] as Array).is_empty():
+			empty.append(e)
+		else:
+			anchored.append([int((f["members"] as Array)[0]), e])
+	anchored.sort_custom(func(a, b): return a[0] < b[0])
+	var out: Array = anchored.map(func(p): return p[1])
+	out.append_array(empty)
 	return out
 
 
@@ -564,7 +667,7 @@ static func visible_rows(response: Dictionary, open, grouping: bool, unsaved_par
 	_emit(ctx, rows, _row("", "root", 0, root_label(response, str(opts.get("document_name", ""))), "unsaved" if root_unsaved else "none", null, false, true, null, [], false, false), null, false)
 	if live != null and not (live as Dictionary).is_empty() and str(live.get("key", "")) == "":
 		_add_origin("", 1, ctx, live, rows) # (spec 13, version 4: the Origin folder is the live row's first child)
-	_list_level(children_of(response), "", 1, ctx, rows)
+	_list_level(response, "", 1, ctx, rows)
 	_add_level_folders(response, "", 1, ctx, rows)
 	_add_tail("", 1, ctx, rows)
 	return rows
@@ -640,7 +743,7 @@ static func children_of(node: Dictionary) -> Array:
 
 
 static func node_expandable(node: Dictionary) -> bool:
-	return str(node.get("kind", "")) != "missing" and (not children_of(node).is_empty() or _n(node.get("feature_count")) > 0)
+	return str(node.get("kind", "")) != "missing" and (not children_of(node).is_empty() or _n(node.get("feature_count")) > 0 or not node_folders(node).is_empty()) # (version 5: a level the node cap cut still opens onto its folders)
 
 
 static func _occurrence_row(node: Dictionary, label: String, depth: int, ctx: Dictionary) -> Dictionary:
@@ -654,30 +757,57 @@ static func _occurrence_row(node: Dictionary, label: String, depth: int, ctx: Di
 	return _row(key, str(node.get("kind", "part")), depth, label, state_of(node, ctx["unsaved"]), bubble, expandable, is_open, null, node["path"], bool(node.get("hidden", false)), bool(node.get("suppressed", false)))
 
 
-static func _list_level(siblings: Array, parent_key: String, depth: int, ctx: Dictionary, rows: Array) -> void:
+static func _members_state(members: Array, unsaved: Array) -> String:
+	## A group's or user folder's state: its worst unsuppressed member (all suppressed: its worst; none: "none").
+	var live := members.filter(func(m): return not bool(m.get("suppressed", false)))
+	var pool: Array = live if not live.is_empty() else members
+	var state := "none"
+	for m in pool:
+		var st := state_of(m, unsaved)
+		if state_rank(st) < state_rank(state):
+			state = st
+	return state
+
+
+static func _list_level(node: Dictionary, owner_key: String, depth: int, ctx: Dictionary, rows: Array) -> void:
+	_list_entries(level_plan(node, bool(ctx["grouping"])), children_of(node), owner_key, owner_key, depth, ctx, rows)
+
+
+static func _list_entries(entries: Array, siblings: Array, owner_key: String, parent: String, depth: int, ctx: Dictionary, rows: Array) -> void:
+	## `owner_key` is the level's row key (the keys of groups and user folders are built from it); `parent` is the row the entries are listed under (the level's own, or a user folder's).
 	var unsaved: Array = ctx["unsaved"]
-	for entry in plan_level(siblings, bool(ctx["grouping"])):
+	for entry in entries:
 		var names: Array = entry["names"]
+		if entry.has("folder"):
+			_list_user_folder(entry, siblings, owner_key, depth, ctx, rows)
+			continue
 		if not bool(entry["group"]):
-			_list_node(siblings[entry["index"]], names[entry["index"]]["label"], depth, parent_key, ctx, rows)
+			_list_node(siblings[entry["index"]], names[entry["index"]]["label"], depth, parent, ctx, rows)
 			continue
 		var idx: Array = entry["members"]
 		var members: Array = idx.map(func(i): return siblings[i])
-		var gkey := group_key(parent_key, str(members[0]["occurrence_id"]))
+		var gkey := group_key(owner_key, str(members[0]["occurrence_id"])) # (also inside a user folder: its first member is in one folder only)
 		var is_open := _is_open(ctx, gkey)
-		var live := members.filter(func(m): return not bool(m.get("suppressed", false)))
-		var pool: Array = live if not live.is_empty() else members
-		var state := "none"
-		for m in pool:
-			var st := state_of(m, unsaved)
-			if state_rank(st) < state_rank(state):
-				state = st
 		var all_hidden := members.all(func(m): return bool(m.get("hidden", false)))
 		var all_suppressed := members.all(func(m): return bool(m.get("suppressed", false)))
-		var shown := _emit(ctx, rows, _row(gkey, "group", depth, "%s x%d" % [entry["base"], members.size()], state, null if is_open else group_bubble(members, unsaved), true, is_open, members.size(), null, all_hidden, all_suppressed), parent_key, false)
+		var shown := _emit(ctx, rows, _row(gkey, "group", depth, "%s x%d" % [entry["base"], members.size()], _members_state(members, unsaved), null if is_open else group_bubble(members, unsaved), true, is_open, members.size(), null, all_hidden, all_suppressed), parent, false)
 		if shown and is_open:
 			for i in idx:
 				_list_node(siblings[i], names[i]["label"], depth + 1, gkey, ctx, rows)
+
+
+static func _list_user_folder(entry: Dictionary, siblings: Array, owner_key: String, depth: int, ctx: Dictionary, rows: Array) -> void:
+	## Spec 15: a user folder at the depth of its level's children; open, its members (grouped among themselves) at depth + 1. State, hidden, suppressed and the collapsed bubble as a
+	## group row's; it can open when it has members.
+	var members: Array = (entry["members"] as Array).map(func(i): return siblings[i])
+	var key := user_folder_key(owner_key, str((entry["def"] as Dictionary).get("id", "")))
+	var expandable := not members.is_empty()
+	var is_open := expandable and _is_open(ctx, key)
+	var unsaved: Array = ctx["unsaved"]
+	var shown := _emit(ctx, rows, _row(key, "folder", depth, str((entry["def"] as Dictionary).get("name", "")), _members_state(members, unsaved), null if is_open else group_bubble(members, unsaved), expandable, is_open, members.size(), null,
+		expandable and members.all(func(m): return bool(m.get("hidden", false))), expandable and members.all(func(m): return bool(m.get("suppressed", false)))), owner_key, false)
+	if shown and is_open:
+		_list_entries(entry["items"], siblings, owner_key, key, depth + 1, ctx, rows)
 
 
 static func _list_node(node: Dictionary, label: String, depth: int, parent_key: String, ctx: Dictionary, rows: Array) -> void:
@@ -688,7 +818,7 @@ static func _list_node(node: Dictionary, label: String, depth: int, parent_key: 
 		var live = ctx["live"]
 		if live != null and key == str(live["key"]):
 			_add_origin(key, depth + 1, ctx, live, rows) # (spec 13, version 4: first, above the child occurrences)
-		_list_level(children_of(node), key, depth + 1, ctx, rows)
+		_list_level(node, key, depth + 1, ctx, rows)
 		_add_level_folders(node, key, depth + 1, ctx, rows)
 		_add_tail(key, depth + 1, ctx, rows)
 
@@ -812,6 +942,11 @@ static func feature_state(f: Dictionary) -> String:
 	return "none"
 
 
+static func rollback_key(owner_key: String) -> String:
+	## The live part's rollback bar (spec 13, version 5): `K#rollback`.
+	return owner_key + "#rollback"
+
+
 static func plane_feature_key(owner_key: String, feature_id: String) -> String:
 	## A plane feature in the Planes folder is always `K#plane:feature:<id>`, so it never shares a key with a default plane (`K#plane:xy`).
 	return "%s#plane:feature:%s" % [owner_key, feature_id]
@@ -859,8 +994,18 @@ static func _add_live(owner_key: String, depth: int, ctx: Dictionary, live: Dict
 			for item in contents[name]:
 				var h := bool(item.get("hidden", false))
 				_emit(ctx, rows, _row("%s#%s:%s" % [owner_key, def[2], str(item["id"])], str(def[2]), depth + 1, str(item["label"]), "hidden" if h else "none", null, false, false, null, null, h, false), fkey, false)
-	for f in feats:
-		_emit(ctx, rows, _row("%s#feature:%s" % [owner_key, str(f["id"])], "feature", depth, str(f["label"]), feature_state(f), null, false, false, null, null, bool(f.get("hidden", false)), false), owner_key, false, f.get("type"))
+	# The rollback bar (spec 13, version 5): whenever the part has a feature, directly before the first rolled-back feature, else after the last; never while a filter is on (`listed`).
+	var bar_at := feats.size()
+	for i in feats.size():
+		if bool(feats[i].get("rolled_back", false)):
+			bar_at = i
+			break
+	for i in feats.size() + 1:
+		if i == bar_at and not feats.is_empty() and ctx["listed"] == null:
+			_emit(ctx, rows, _row(rollback_key(owner_key), "rollback_bar", depth, "Rollback", "none", null, false, false, null, null, false, false), owner_key, false)
+		if i < feats.size():
+			var f: Dictionary = feats[i]
+			_emit(ctx, rows, _row("%s#feature:%s" % [owner_key, str(f["id"])], "feature", depth, str(f["label"]), feature_state(f), null, false, false, null, null, bool(f.get("hidden", false)), false), owner_key, false, f.get("type"))
 
 
 
@@ -898,6 +1043,8 @@ static func build_actions(row: Dictionary, ctx: Dictionary) -> Array:
 			out.append(_act("hide", "Show" if hidden else "Hide", filters_ok, OLD_BACKEND_WHY)) # (it hides the feature that made it)
 		"default_plane":
 			out.append(_act("hide", "Show" if hidden else "Hide")) # (the three reference planes show and hide together)
+		"rollback_bar":
+			out.append(_act("roll_forward", "Roll forward", filters_ok and bool(ctx.get("rolled", false)), OLD_BACKEND_WHY if not filters_ok else "nothing is rolled back")) # (D9: Roll back to here is on a feature's bar; there is no drag in VR)
 		"origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder":
 			var category := str(ctx.get("category", ""))
 			out.append(_act("hide", "Hide" if category == "all" else "Show", filters_ok and category != "", OLD_BACKEND_WHY if not filters_ok else "nothing of the kind to show or hide"))
@@ -921,17 +1068,31 @@ static func room_keys(response: Dictionary, part_ids: Array, open: Dictionary, g
 	if part_ids.has(str(response.get("part_id", ""))):
 		out[""] = true
 		return out
-	_room_level(children_of(response), "", false, part_ids, open, grouping, all, out)
+	_room_level(response, "", false, part_ids, open, grouping, all, out)
 	return out
 
 
-static func _room_level(siblings: Array, parent_key: String, parent_inside: bool, part_ids: Array, open: Dictionary, grouping: bool, all: bool, out: Dictionary) -> void:
-	for entry in plan_level(siblings, grouping):
+static func _room_level(node: Dictionary, owner_key: String, parent_inside: bool, part_ids: Array, open: Dictionary, grouping: bool, all: bool, out: Dictionary) -> void:
+	var siblings := children_of(node)
+	for entry in level_plan(node, grouping):
+		if entry.has("folder"):
+			var fkey := user_folder_key(owner_key, str((entry["def"] as Dictionary).get("id", "")))
+			var fmembers: Array = (entry["members"] as Array).map(func(i): return siblings[i])
+			if parent_inside or fmembers.any(func(m): return _is_room_node(m, part_ids)):
+				out[fkey] = true # (lit when one of its members is the room's Part, as a group is)
+			if all or open.has(fkey):
+				_room_entries(entry["items"], siblings, owner_key, parent_inside, part_ids, open, grouping, all, out)
+			continue
+		_room_entries([entry], siblings, owner_key, parent_inside, part_ids, open, grouping, all, out)
+
+
+static func _room_entries(entries: Array, siblings: Array, owner_key: String, parent_inside: bool, part_ids: Array, open: Dictionary, grouping: bool, all: bool, out: Dictionary) -> void:
+	for entry in entries:
 		if not bool(entry["group"]):
 			_room_node(siblings[entry["index"]], parent_inside, part_ids, open, grouping, all, out)
 			continue
 		var members: Array = (entry["members"] as Array).map(func(i): return siblings[i])
-		var gkey := group_key(parent_key, str(members[0]["occurrence_id"]))
+		var gkey := group_key(owner_key, str(members[0]["occurrence_id"]))
 		var group_inside := parent_inside or members.any(func(m): return part_ids.has(str(m.get("resolved_part_id", ""))))
 		if group_inside:
 			out[gkey] = true
@@ -947,26 +1108,44 @@ static func _room_node(node: Dictionary, parent_inside: bool, part_ids: Array, o
 	if inside:
 		out[key] = true
 	if all or open.has(key):
-		_room_level(children_of(node), key, inside, part_ids, open, grouping, all, out)
+		_room_level(node, key, inside, part_ids, open, grouping, all, out)
 
 
 static func room_way_keys(response: Dictionary, part_ids: Array, grouping: bool) -> Dictionary:
-	## B8.1: the keys of the rows (and groups) that are not inside an open room but have a placement of the room's Part somewhere below them, open or not: the way to the
+	## B8.1: the keys of the rows (and groups, and user folders) that are not inside an open room but have a placement of the room's Part somewhere below them, open or not: the way to the
 	## room. The walk covers every node of the answer (a closed row's subtree is the very thing it has to say something about). "" is the root.
 	var out := {}
 	if part_ids.is_empty() or part_ids.has(str(response.get("part_id", ""))):
 		return out # (no room, or the root Part is itself a room's: every row is inside)
-	if _way_level(children_of(response), "", part_ids, grouping, out):
+	if _way_level(response, "", part_ids, grouping, out):
 		out[""] = true
 	return out
 
 
-static func _way_level(siblings: Array, parent_key: String, part_ids: Array, grouping: bool, out: Dictionary) -> bool:
-	## Whether any sibling is a placement of a room's Part or holds one below it. Rows inside (a placement of the Part) are not marked: they are "inside", not "the way".
+static func _way_level(node: Dictionary, owner_key: String, part_ids: Array, grouping: bool, out: Dictionary) -> bool:
+	## Whether any child is a placement of a room's Part or holds one below it. Rows inside (a placement of the Part) are not marked: they are "inside", not "the way".
+	var siblings := children_of(node)
 	var any := false
-	for entry in plan_level(siblings, grouping):
+	for entry in level_plan(node, grouping):
+		if entry.has("folder"):
+			var got := _way_entries(entry["items"], siblings, owner_key, part_ids, grouping, out)
+			if got["has"] and not got["is"]:
+				out[user_folder_key(owner_key, str((entry["def"] as Dictionary).get("id", "")))] = true
+			any = any or got["has"]
+			continue
+		any = _way_entries([entry], siblings, owner_key, part_ids, grouping, out)["has"] or any
+	return any
+
+
+static func _way_entries(entries: Array, siblings: Array, owner_key: String, part_ids: Array, grouping: bool, out: Dictionary) -> Dictionary:
+	## {"has": some entry holds the room's Part (or is it), "is": some entry is it}.
+	var has_any := false
+	var is_any := false
+	for entry in entries:
 		if not bool(entry["group"]):
-			any = _way_node(siblings[entry["index"]], part_ids, grouping, out) or any
+			var n: Dictionary = siblings[entry["index"]]
+			has_any = _way_node(n, part_ids, grouping, out) or has_any
+			is_any = is_any or _is_room_node(n, part_ids)
 			continue
 		var members: Array = (entry["members"] as Array).map(func(i): return siblings[i])
 		var member_has := false
@@ -975,16 +1154,17 @@ static func _way_level(siblings: Array, parent_key: String, part_ids: Array, gro
 			member_has = _way_node(m, part_ids, grouping, out) or member_has
 			member_is = member_is or _is_room_node(m, part_ids)
 		if member_has and not member_is:
-			out[group_key(parent_key, str(members[0]["occurrence_id"]))] = true # (a group with a member that is the room's Part is "inside" already: room_keys)
-		any = any or member_has
-	return any
+			out[group_key(owner_key, str(members[0]["occurrence_id"]))] = true # (a group with a member that is the room's Part is "inside" already: room_keys)
+		has_any = has_any or member_has
+		is_any = is_any or member_is
+	return {"has": has_any, "is": is_any}
 
 
 static func _way_node(node: Dictionary, part_ids: Array, grouping: bool, out: Dictionary) -> bool:
 	var key := node_key(node["path"])
 	if _is_room_node(node, part_ids):
 		return true # (inside: what is below it is inside too, and none of it is "the way")
-	var below := _way_level(children_of(node), key, part_ids, grouping, out)
+	var below := _way_level(node, key, part_ids, grouping, out)
 	if below:
 		out[key] = true
 	return below
@@ -998,25 +1178,35 @@ static func _is_room_node(node: Dictionary, part_ids: Array) -> bool:
 # --- reveal (section 8) ----------------------------------------------------------------------------------------------------------------------------------------
 
 static func reveal_keys(response: Dictionary, path: Array, grouping: bool) -> Array:
-	## The keys to open so the row at `path` is listed: for each level, its group (when grouping puts that node in one) and then the ancestor.
+	## The keys to open so the row at `path` is listed: for each level, the user folder the node sits in (spec 15, version 5), the group inside it or among the loose children (when grouping
+	## puts that node in one), and then the ancestor.
 	var keys: Array = []
-	var siblings: Array = children_of(response)
+	var level: Dictionary = response
 	for i in path.size():
+		var siblings: Array = children_of(level)
 		var node: Dictionary = {}
-		for s in siblings:
-			if str(s.get("occurrence_id", "")) == str(path[i]):
-				node = s
+		var at := -1
+		for j in siblings.size():
+			if str(siblings[j].get("occurrence_id", "")) == str(path[i]):
+				node = siblings[j]
+				at = j
 				break
 		if node.is_empty():
 			break
-		if grouping:
-			for entry in plan_level(siblings, true):
-				if bool(entry["group"]) and (entry["members"] as Array).any(func(m): return str(siblings[m]["occurrence_id"]) == str(path[i])):
-					keys.append(group_key(node_key(path.slice(0, i)), str(siblings[entry["members"][0]]["occurrence_id"])))
-					break
+		var parent_key := node_key(path.slice(0, i))
+		for entry in level_plan(level, grouping):
+			var inner: Array = [entry]
+			if entry.has("folder"):
+				if not (entry["members"] as Array).has(at):
+					continue
+				keys.append(user_folder_key(parent_key, str((entry["def"] as Dictionary).get("id", ""))))
+				inner = entry["items"]
+			for sub in inner:
+				if bool(sub["group"]) and (sub["members"] as Array).has(at):
+					keys.append(group_key(parent_key, str(siblings[sub["members"][0]]["occurrence_id"])))
 		if i < path.size() - 1:
 			keys.append(node_key(path.slice(0, i + 1)))
-		siblings = children_of(node)
+		level = node
 	return keys
 
 
@@ -1025,7 +1215,7 @@ static func reveal_keys(response: Dictionary, path: Array, grouping: bool) -> Ar
 const ERROR_STATES := ["missing", "cycle", "broken", "over_constrained", "lost_reference", "lost"] ## the red states (lost_reference is the live part's, spec 13; lost and broken also an item's, spec 14)
 const WARNING_STATES := ["near", "moved_reference", "held"] ## the amber states (held and near also an item's)
 const FILTER_TOKENS := [":missing", ":errors", ":warnings", ":unsaved", ":fixed", ":hidden", ":suppressed", ":parts", ":assemblies", ":features", ":sketches", ":mates"]
-const NON_MATCHING_KINDS := ["root", "group", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
+const NON_MATCHING_KINDS := ["root", "group", "rollback_bar", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
 
 
 static func parse_query(query: String) -> Dictionary:
@@ -1104,6 +1294,11 @@ static func filtered_rows(response: Dictionary, query: String, open: Array, grou
 			if NON_MATCHING_KINDS.has(r["kind"]):
 				continue
 			var label: String = str(r["label"]).to_lower()
+			if r["kind"] == "folder":
+				# Spec 15: a user folder matches by its name only (users name folders to find them): every name term in its label, and no known token.
+				if not terms.is_empty() and tokens.is_empty() and terms.all(func(t): return label.contains(t)):
+					matches[r["key"]] = true
+				continue
 			if terms.all(func(t): return label.contains(t)) and tokens.all(func(t): return _token_met(t, r, bool(trace[r["key"]]["fixed"]))):
 				matches[r["key"]] = true
 	var listed := {"": true}
@@ -1125,7 +1320,7 @@ static func filtered_rows(response: Dictionary, query: String, open: Array, grou
 # --- remembered open rows (section 12) -------------------------------------------------------------------------------------------------------------------------
 
 const MAX_STORED_KEYS := 2000
-const OPEN_KINDS := ["assembly", "part", "group", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
+const OPEN_KINDS := ["assembly", "part", "group", "folder", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
 
 
 static func restore_open_keys(response: Dictionary, stored: Array, limit: int = MAX_STORED_KEYS, live: Dictionary = {}) -> Array:
@@ -1174,6 +1369,7 @@ static func rows_from_tree(nodes: Array, parent_path: Array, parent_part_id: Str
 			"state": state_of(n, unsaved),
 			"node_kind": str(n.get("kind", "part")),
 			"placements": _n(n.get("placements")),
+			"has_folders": not node_folders(n).is_empty(), # (version 5: a level the node cap cut still opens onto its folders)
 			"feature_count": _n(n.get("feature_count")), # (C9: a part with features opens, whether or not it has children)
 			"status_unavailable": parent_status_failed,
 			"parent_part_id": parent_part_id,
@@ -1259,6 +1455,7 @@ static func clear_pending(response: Dictionary) -> void:
 static func normalise_tree(response: Dictionary) -> void:
 	## Makes every `children` of a response (the root's and each node's) an Array, so nothing downstream has to ask.
 	response["children"] = children_of(response)
+	response["folders"] = node_folders(response) # (version 5: the same for the user folders)
 	for n in response["children"]:
 		if n is Dictionary:
 			normalise_tree(n)

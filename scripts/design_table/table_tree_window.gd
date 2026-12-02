@@ -221,6 +221,8 @@ func _add_build_rows() -> void:
 		_build_key = NO_KEY
 	var notes: PackedStringArray = []
 	notes.append("%d feature(s)%s" % [build.features.size(), "  (rolled back)" if build.is_rolled_back_any() else ""])
+	if build.is_rolled_back_any():
+		notes.append("Rolled back: %d feature(s) skipped on the table. Save, export and mass properties use the whole part." % build.rollback_excluded().size())
 	if build.features.is_empty():
 		notes.append("Nothing built yet. Pick a plane on the part and sketch.")
 	if not build.view_filters_ok:
@@ -330,8 +332,10 @@ func _bind_build_line(line: HBoxContainer, d: Dictionary) -> void:
 	nb.visible = true
 	nb.toggle_mode = true
 	nb.set_pressed_no_signal(_build_row_selected(srow))
-	nb.icon = UiIcons.texture(_build_glyph(srow, build), 28)
+	nb.icon = null if kind == "rollback_bar" else UiIcons.texture(_build_glyph(srow, build), 28)
 	nb.text = _build_text(srow, build)
+	if kind == "rollback_bar":
+		nb.add_theme_color_override("font_color", tokens.accent) # (the bar: the rows below it are skipped; drawn as a full row, the pool's rows are one height)
 	var state := str(srow["state"])
 	match state:
 		"lost_reference":
@@ -375,6 +379,9 @@ func _build_glyph(srow: Dictionary, build) -> String:
 func _build_text(srow: Dictionary, build) -> String:
 	## "Extrude 1   Boss 5 mm" and what is wrong or off about it: hidden (or the sketch a feature used up), rolled back, the lost reference's words (all as the old list).
 	var kind := str(srow["kind"])
+	if kind == "rollback_bar":
+		var skipped: int = build.rollback_excluded().size()
+		return "━━ Rollback bar ━━" + (("  · %d skipped" % skipped) if skipped > 0 else "")
 	if kind.ends_with("_folder"):
 		return "%s (%d)" % [str(srow["label"]), int(srow["count"])]
 	if kind != "feature":
@@ -439,6 +446,8 @@ func _build_ctx(srow: Dictionary) -> Dictionary:
 			var picks = table.editor.sketch_picks if table.editor.state == "pick_curves" else null
 			if picks != null and is_instance_valid(picks) and picks.sketches.has(id):
 				ctx["lines"] = "on" if bool(picks.sketches[id]["included"]) else "off"
+		"rollback_bar":
+			ctx["rolled"] = build.is_rolled_back_any()
 		"root":
 			ctx["can_rename"] = table.seated != null and table.editor.part_id != ""
 			var sketches: Dictionary = build.category_state(Visibility.SKETCHES)
@@ -528,6 +537,8 @@ func _build_detail(srow: Dictionary) -> String:
 			parts.append("the three reference planes show and hide together")
 		"root":
 			parts.append("%d feature(s)" % build.features.size())
+		"rollback_bar":
+			parts.append("rolled back: the features below it are skipped" if build.is_rolled_back_any() else "nothing is rolled back; Roll back to here is on a feature's bar")
 	return ", ".join(parts)
 
 
@@ -548,6 +559,8 @@ func _on_build_action(action_id: String, srow: Dictionary) -> void:
 			_do_hide(srow)
 		"rollback":
 			build.toggle_rollback_selected()
+		"roll_forward":
+			build.roll_forward()
 		"delete":
 			build.delete_selected()
 		"rename":

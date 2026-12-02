@@ -125,8 +125,8 @@ func _initialize() -> void:
 		"mates": {"count": 2, "broken": 1, "near": 0, "suppressed": 0, "held": 0, "lost": 0}, "patterns": {"count": 0, "suppressed": 0}}
 	Model.normalise_tree(asm)
 	var at_root: Array = Model.visible_rows(asm, [], false, [], {}, {"live": live})
-	check("1. a live root lists Origin first (above its child occurrences), then the children, the Mates folder, Planes (plane features only) and the features (%s)" % str(at_root.map(func(r): return r["kind"])),
-		at_root.map(func(r): return r["kind"]) == ["root", "origin_folder", "part", "mates_folder", "planes_folder", "feature", "feature"] and at_root[1]["count"] == 3 and at_root[4]["count"] == 1)
+	check("1. a live root lists Origin first (above its child occurrences), then the children, the Mates folder, Planes (plane features only), the features and (v5) the rollback bar after them (%s)" % str(at_root.map(func(r): return r["kind"])),
+		at_root.map(func(r): return r["kind"]) == ["root", "origin_folder", "part", "mates_folder", "planes_folder", "feature", "feature", "rollback_bar"] and at_root[1]["count"] == 3 and at_root[4]["count"] == 1)
 	var opened: Array = Model.visible_rows(asm, ["#origin"], false, [], {}, {"live": live})
 	check("...Origin holds the three default planes with the old keys (#plane:xy / xz / yz), under it", opened.slice(1, 5).map(func(r): return r["key"]) == ["#origin", "#plane:xy", "#plane:xz", "#plane:yz"] and opened[2]["depth"] == 2)
 	var no_plane_features := live.duplicate(true)

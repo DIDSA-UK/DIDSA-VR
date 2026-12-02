@@ -200,6 +200,18 @@ Everything below is headless-, software-render- and (where stated) real-backend-
 - **Changed:** C8 and the F4 row corrected here; the test fix (the take-back contract both apps rely on, with no `result_code` pinned, including the untested kept-conflict path that reads the failed list; it found that on arm64 every new constraint was taken back while a conflict was kept, fixed in `solver.py` in the same PR) is DIDSA-CAD branch `ccr-bfe722e3-jz5ask` (#386) (CAD `docs/status.md`, 2026-11-20 entry). No VR code changed.
 - **Not verified:** the arm64 take-back and red in either app's UI (read from the code, not run); the test fix itself until CAD CI's amd64 and arm64 legs finish on that branch.
 
+## 2026-12-02: Tree D9, VR on vectors v5: user folders and the rollback bar (DIDSA-CAD `docs/assembly-tree-overhaul-scope.md` section 14.6 D9)
+
+Headless suite and a Mesa render; nothing here has been checked on a headset.
+- **Vectors:** `tests/fixtures/assembly_tree_vectors.json` is DIDSA-CAD's **version 5** (173 cases), copied unchanged; the contract and DIDSA-CAD were not touched.
+- **Folders (spec 15):** `occurrence_tree_model.gd` ports the folder placement (where the first member is, empty last), groups never spanning a folder edge, the name-only filter, reveal opening the folder, folder keys as open keys. The three views draw a folder row; the bar has **Move to folder** (a list of folders, New folder..., No folder), **New folder**, **Rename** (the popup keyboard) and **Delete**; each is one undo step (folder ids are remapped on redo because a re-created folder gets a new id). Undo of an occurrence delete sends `folder_id` and `before` so it returns to its folder and place.
+- **BUILD rollback bar:** the row `K#rollback` ("Rollback") before the first rolled-back feature (else after the last), never with a filter, never an open key; **Roll forward** in its bar. `table_build.gd` moves it with the table's `rollback_to`.
+- **insert_before:** `cad_api.gd` adds `insert_before=<first rolled-back feature id>` to feature creates, previews, `features/sketch`, `ai-plan/validate` and the single feature DELETE, never to job routes, and only when `/health` lists `feature.insert_before`. **Before D9 VR appended** (a create while rolled back landed after the last feature, which the table then read as a roll forward). With an older backend nothing extra is sent and that behaviour remains.
+- **Differs from the brief:** Move to folder is a bar sub-mode (buttons in the bar), not a popup; the bar row is a full-height row because the pool's rows are fixed height; the folder actions appear only when the folders endpoint is active.
+- **Screenshots:** `docs/images/tree-d9/tree_d9_folder.png` and `tree_d9_build.png` (Mesa software render via `tests/tree_d9_render.gd`, `tests/tree_d9_build_render.gd`; not the headset).
+- **Tests:** new `tree_d9`, `tree_d9_build` (headless), `tree_d9_render`, `tree_d9_build_render` (Xvfb + Mesa); `tree_c6`, `tree_c7`, `tree_c8`, `tree_x11` and `occurrence_tree_model` follow Move to folder and the trailing bar.
+- **Not verified:** the headset (the folder rows, the full-height bar row, the Move to folder sub-mode at arm's length); a live backend (the folders endpoints and `insert_before` run against test fakes; `e2e_assembly_tree.gd` was not run); a Room-scope folder test in a running room (the Room walkers are covered by the model's vectors only); an older backend's behaviour (read from the code).
+
 ## 2026-12-02: Tree D8, VR T3: the Mates and Patterns folders open, laser hover both ways, the leader line and Frame (DIDSA-CAD `docs/assembly-tree-overhaul-scope.md` section 14.6 D8; the review's R3 and R7)
 
 Headless suite and a Mesa render; nothing here has been checked on a headset.

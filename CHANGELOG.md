@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Tree D9, VR on vectors v5: user folders and the rollback bar (2 Dec; DIDSA-CAD scope 14.6 D9; headless and Mesa, **not run on a headset**)
+
+- User folders (spec 15) in the World, Table PARTS and Room trees, with Move to folder, New folder, Rename (the popup keyboard), Delete, one undo step each; a deleted occurrence's undo puts it back in its folder and place.
+- The BUILD tab shows the rollback bar row at the table's `rollback_to`; creates while rolled back send `insert_before` (before this, VR appended, which the table read as a roll forward).
+- Vectors are version 5 (173 cases). Tests: new `tree_d9`, `tree_d9_build`, `tree_d9_render`, `tree_d9_build_render`.
+
 ## Tree D8, VR T3: the Mates and Patterns folders open, laser hover, the leader line and Frame (2 Dec; DIDSA-CAD scope 14.6 D8; headless and Mesa, **not run on a headset**)
 
 - The level folders open in every tree and list their mates and patterns from the level's listings (once per Part per tree answer; stale answers dropped); a mate row lights its mate at the placement whose row was pressed, with Delete on the scope's own level and Room on another; a pattern row lights its copies. `:mates` finds the mates read.

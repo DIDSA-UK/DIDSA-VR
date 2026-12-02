@@ -220,7 +220,7 @@ func _initialize() -> void:
 
 	# --- 3. selection both ways
 	select(tree, ["k1"])
-	check("3. the bar for a room row: Fix / Hide / Isolate / Frame / Rename / Delete, with no Room button (D8 added Frame) (%s)" % str(bar_texts(tree)), bar_texts(tree) == ["Fix", "Hide", "Isolate", "Frame", "Rename", "Delete"])
+	check("3. the bar for a room row: Fix / Hide / Isolate / Frame / Rename / Move to folder / Delete, with no Room button (D8 added Frame, D9 Move to folder) (%s)" % str(bar_texts(tree)), bar_texts(tree) == ["Fix", "Hide", "Isolate", "Frame", "Rename", "Move to folder", "Delete"])
 	tree._on_row_selected(Model.find_row(tree._tree, ["k1"]))
 	check("3. a press on a row selects the ROOM's node", main.current_selected_part() == room_k1 and tree._selected == ["k1"])
 	main.clear_tree_selection()
