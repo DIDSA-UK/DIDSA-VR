@@ -73,6 +73,8 @@ func _initialize() -> void:
 	if dir != "":
 		await table.build.reload()
 		table.build.select("body_box")
+		table.tree._build_open["#origin"] = true # (X11: the Origin folder is first, open here to show the three default planes in their new place)
+		table.tree._rebuild_rows()
 		await create_timer(0.5).timeout
 		root.get_texture().get_image().save_png(dir.path_join("table_7_build_tree.png"))
 		var tree_pos: Vector3 = table.tree.global_position

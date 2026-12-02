@@ -1,7 +1,7 @@
 extends "res://scripts/tree/occurrence_tree_view.gd"
 ## The tree at the design table's left, from John's sketch. Two tabs:
 ##   BUILD  the part on the table as the LIVE PART of spec section 13 (C8), drawn by the same component as PARTS (one list, one bottom bar): the Bodies, Planes,
-##          Surfaces and Curves folders, then every feature that made it in build order. What the selected row can do (Edit, Fix, Lines, Hide / Show, Roll
+##          Surfaces and Curves folders (the Origin folder with the three default planes first, X11), then every feature that made it in build order. What the selected row can do (Edit, Fix, Lines, Hide / Show, Roll
 ##          back / forward, Delete; a folder's Hide / Show; the part's Rename) is in the bottom bar (Model.build_actions); the logic is table_build.gd, this is only
 ##          its view. It opens as soon as a part goes on the table.
 ##   PARTS  the one occurrence tree component (C6, scripts/tree/occurrence_tree_view.gd) with the Table scope (occurrence_tree_scope.gd): the world's
@@ -24,6 +24,7 @@ var _tab := "parts"
 var _build_dirty := false
 var _build_open := {} ## the live part's open folder keys (spec 13: they start closed)
 var _build_key := NO_KEY ## the selected row that is not a feature or a body: "" the part's own row, a folder's or a default plane's key
+var _build_seen_sel := "" ## the feature / body selection the last `changed` saw: only a change of it (a pick in 3D, the drawer) clears a pressed folder or plane row (C8-3)
 var _build_srows: Array = [] ## the rows listed at the last rebuild
 var _tab_scroll := {} ## tab -> the list's scroll position when it was left
 var _build_part_seen := "" ## the Part the open folders and the selection belong to
@@ -116,8 +117,11 @@ func _on_build_changed() -> void:
 	if table.seated == null and _tab == "build":
 		show_tab("parts") # the part left the table: back to choosing one
 		return
-	if table.build != null and (table.build.selected_id != "" or table.build.selected_body != ""):
-		_build_key = NO_KEY # (a pick in 3D or the drawer selected a feature or body: a folder or plane row pressed earlier is no longer the selection)
+	if table.build != null:
+		var sel: String = "%s|%s" % [table.build.selected_id, table.build.selected_body]
+		if sel != "|" and sel != _build_seen_sel:
+			_build_key = NO_KEY # (a pick in 3D or the drawer selected a feature or body: a folder or plane row pressed earlier is no longer the selection. C8-3: only a new selection does; any other change, a hide or a refresh with a feature still selected, keeps the folder that was pressed)
+		_build_seen_sel = sel
 	if _tab == "build":
 		_redraw_build()
 	else:
@@ -363,7 +367,7 @@ func _build_glyph(srow: Dictionary, build) -> String:
 			return "feat_plane"
 		"body", "surface", "curve":
 			return "assembly"
-		"planes_folder":
+		"origin_folder", "planes_folder":
 			return "feat_plane"
 	return "cat_feature"
 
@@ -393,15 +397,9 @@ func _build_text(srow: Dictionary, build) -> String:
 
 func _folder_eye(kind: String, build) -> String:
 	## "all" / "some" / "none": how much of the folder's kind is visible ("" = nothing in it to hide).
+	if kind == "origin_folder":
+		return "all" if build.visibility.is_on(Visibility.REFERENCE_PLANES) else "none" # (X11, spec 13 v4: the three default planes show and hide together; Planes holds only the plane features)
 	var category := _folder_category(kind)
-	if category == Visibility.PLANES:
-		var st: Dictionary = build.category_state(category)
-		var reference_on: bool = build.visibility.is_on(Visibility.REFERENCE_PLANES)
-		if int(st["total"]) == 0:
-			return "all" if reference_on else "none"
-		if str(st["state"]) == "all" and reference_on:
-			return "all"
-		return "none" if str(st["state"]) == "none" and not reference_on else "some"
 	var state: Dictionary = build.category_state(category)
 	return str(state["state"]) if int(state["total"]) > 0 else ""
 
@@ -574,14 +572,10 @@ func _do_hide(srow: Dictionary) -> void:
 			var kind := str(srow["kind"])
 			if not kind.ends_with("_folder"):
 				return
-			var category := _folder_category(kind)
-			if category == Visibility.PLANES:
-				var hide: bool = _folder_eye(kind, build) == "all"
-				build.visibility.set_on(Visibility.REFERENCE_PLANES, not hide)
-				if int(build.category_state(category)["total"]) > 0 and (str(build.category_state(category)["state"]) == "all") == hide:
-					build.toggle_category(category)
+			if kind == "origin_folder":
+				build.visibility.set_on(Visibility.REFERENCE_PLANES, _folder_eye(kind, build) != "all")
 			else:
-				build.toggle_category(category)
+				build.toggle_category(_folder_category(kind))
 
 
 func _place_in_front_of_camera() -> void:
@@ -612,8 +606,8 @@ func _on_feature_action(action_id: String, sel: Dictionary) -> void:
 	var part_id := str(sel.get("part_id", ""))
 	var feature_id := str(sel.get("id", ""))
 	if table.seated != null and is_instance_valid(table.seated) and str(table.editor.part_id) == part_id:
-		_pending_feature = {}
-		_select_build_feature(feature_id) # (the part is on the table already: only the selection)
+		_pending_feature = {"part_id": part_id, "id": feature_id, "node": table.seated}
+		_apply_pending_feature() # (C9-1: the part is on the table already, but its features may still be being read: wait for them, as for a part just seated)
 		return
 	var owner := _owner_row(str(sel.get("owner_key", "")))
 	var node: Node3D = scope.table_node(_main, owner.get("path", [])) if not owner.is_empty() else null

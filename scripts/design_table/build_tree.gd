@@ -383,25 +383,52 @@ static func live_part(features: Array, names: Array, body_ids: Array, hidden_ids
 	var order := {} # feature id -> its place in build order (the stable order the rows are numbered in)
 	for i in feats.size():
 		order[str(feats[i]["id"])] = i
+	var given := 0
+	var first := {} # base id -> where its first body was given: a feature's bodies stay together and in the order the table's copy lists the features
+	# (the order the table's copy lists the bodies in: the last tie-break, so one whose feature is not listed keeps its place among its kind)
 	for body in body_ids:
 		var base := base_id(str(body))
 		seen[base] = true
-		(made[_bucket_of(by_id.get(base, {}))] as Array).append({"id": str(body), "hidden": false, "at": int(order.get(base, feats.size()))})
+		if not first.has(base):
+			first[base] = given
+		(made[_bucket_of(by_id.get(base, {}))] as Array).append({"id": str(body), "hidden": false, "at": int(order.get(base, feats.size())), "first": int(first[base]), "given": given}) # (C8-2: a feature that is not listed puts its bodies after the listed ones, in the order given)
+		given += 1
 	for entry in feats:
 		var id: String = entry["id"]
 		if bool(entry["hidden"]) and not bool(entry["rolled_back"]) and not seen.has(id) and _makes_body(by_id[id]):
-			(made[_bucket_of(by_id[id])] as Array).append({"id": id, "hidden": true, "at": int(order[id])})
+			(made[_bucket_of(by_id[id])] as Array).append({"id": id, "hidden": true, "at": int(order[id]), "first": given, "given": given})
+			given += 1
 	var nouns := {"bodies": "Body", "surfaces": "Surface", "curves": "Curve"}
 	for bucket in made:
 		var items: Array = made[bucket]
-		items.sort_custom(func(x, y): return int(x["at"]) < int(y["at"]) or (int(x["at"]) == int(y["at"]) and str(x["id"]) < str(y["id"])))
+		items.sort_custom(_body_before)
 		var n := 0
 		for item in items:
 			n += 1
 			item["label"] = "%s %d" % [nouns[bucket], n] # (numbered in build order, so hiding a feature never renames the others)
 			item.erase("at")
+			item.erase("first")
+			item.erase("given")
 	return {"key": "", "features": feats, "bodies": made["bodies"], "surfaces": made["surfaces"], "curves": made["curves"],
 		"default_planes_hidden": {"xy": planes_hidden, "xz": planes_hidden, "yz": planes_hidden}}
+
+
+static func _split_number(id: String) -> int:
+	## The number after a body id's "#" (`ex#10` -> 10); -1 for an id without one (the feature's only body).
+	var i := id.find("#")
+	return -1 if i < 0 or not id.substr(i + 1).is_valid_int() else int(id.substr(i + 1))
+
+
+static func _body_before(x: Dictionary, y: Dictionary) -> bool:
+	## Build order first; then a feature's bodies together, in the order the table's copy lists the features (C8-2: bodies of a feature that is not listed all sit after the listed
+	## ones, so the text of their ids does not decide); then the split number as a number (C8-1: `ex#10` after `ex#2`, not before it).
+	if int(x["at"]) != int(y["at"]):
+		return int(x["at"]) < int(y["at"])
+	if int(x["first"]) != int(y["first"]):
+		return int(x["first"]) < int(y["first"])
+	if _split_number(str(x["id"])) != _split_number(str(y["id"])):
+		return _split_number(str(x["id"])) < _split_number(str(y["id"]))
+	return int(x["given"]) < int(y["given"])
 
 
 static func _bucket_of(f: Dictionary) -> String:

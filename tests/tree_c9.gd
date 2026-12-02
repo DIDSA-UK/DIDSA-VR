@@ -292,10 +292,9 @@ func _initialize() -> void:
 		if not d.is_empty() and str(d["kind"]) == "row" and str((d["row"] as Dictionary).get("id", "")) == "occ_cyl":
 			cyl_line = l
 	if cyl_line != null:
-		await world._on_line_arrow(cyl_line) # (closes it)
-		await world._on_line_arrow(cyl_line) # (opens it again: the failed list is read again)
+		await world._on_line_arrow(cyl_line) # (X11, C9-2: one press asks again and the open row stays open; it used to close it, so a retry took two presses)
 	var retried: bool = await until(func() -> bool: return feature_labels(world).size() == 3)
-	check("2. ...pressing the row asks again, and the list then appears (%s)" % str(feature_labels(world)), cyl_line != null and retried)
+	check("2. ...pressing the row's arrow asks again without closing it, and the list then appears (%s)" % str(feature_labels(world)), cyl_line != null and retried and bool(Model.find_row(world._tree, ["s1", "occ_cyl"])["expanded"]))
 
 	# --- 4. the Table tree
 	tree = table.tree
@@ -335,6 +334,23 @@ func _initialize() -> void:
 	bar_button(tree, "Table").pressed.emit()
 	await frames(2)
 	check("4. ...and pressing it selects that feature in BUILD without seating anything", table.seated == seated_before and table.build.selected_id == "f3" and tree.current_tab() == "build")
+	# X11, C9-1: the part is on the table but its features are not read yet (just seated): Table waits for them instead of saying the feature is not in the part
+	tree.show_tab("parts")
+	await frames(2)
+	table.build.clear()
+	await frames(2)
+	select_feature(tree, "s1/occ_box#feature:f1")
+	await frames(2)
+	bar_button(tree, "Table").pressed.emit()
+	await frames(2)
+	check("4. C9-1: Table on a feature of the part just seated waits (pending, no 'not in the part' on the table's line: %s)" % table._status, not tree._pending_feature.is_empty() and not table._status.contains("not in the part") and table.build.selected_id == "")
+	table.editor.part_id = "PART_BOX"
+	table.build.features = [{"id": "f1", "type": "sketch"}, {"id": "f2", "type": "extrude"}, {"id": "f3", "type": "fillet"}]
+	table.build.names = ["Sketch 1", "Extrude 1", "Fillet 1"]
+	table.build.loaded_part = "PART_BOX"
+	table.build.changed.emit()
+	await frames(2)
+	check("4. ...and selects the feature in BUILD once the part's features are read", table.build.selected_id == "f1" and tree.current_tab() == "build" and tree._pending_feature.is_empty())
 	tree.show_tab("parts")
 	await ensure_open(tree, ["s1", "occ_cyl"])
 	await until(func() -> bool: return feature_labels(tree).size() >= 5)

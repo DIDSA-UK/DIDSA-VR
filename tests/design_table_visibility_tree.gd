@@ -1,6 +1,6 @@
 extends SceneTree
 ## Eyes in the Build tree (plan step 4, table_tree_window.gd; C8: on the shared list): every feature row has an eye that hides or shows the feature in one
-## tap WITHOUT selecting it; a hidden row shows the closed eye; the folders (Bodies, Planes, Surfaces, Curves: only the ones the part has, Planes always) carry
+## tap WITHOUT selecting it; a hidden row shows the closed eye; the folders (Origin, always, then Bodies, Planes, Surfaces, Curves: only the ones the part has) carry
 ## one eye each that acts on the whole kind exactly like the drawer's tile (all visible -> hide all, otherwise show all), and the part's own row offers the
 ## Sketches' Hide / Show in the bar (sketches are features in build order, not a folder); the list itself stays in build order. Fake backend.
 ## Run: "$GODOT" --headless --path . --script res://tests/design_table_visibility_tree.gd  (see tests/README.md)
@@ -57,9 +57,9 @@ func _initialize() -> void:
 	await rig.frames(4)
 	print("SMOKE a second tap shows it again: ", not table.build.is_hidden("sk_b"))
 
-	# the folders: Planes is always there; Bodies only when the part has a body
+	# the folders (X11, vectors v4): Origin (the three default planes) is always there; Planes only when the part has plane features; Bodies only when the part has a body
 	var kinds: Array = table.tree._build_srows.map(func(r): return r["kind"])
-	print("SMOKE the folders are Planes (always) and only the kinds the part has: ", kinds.has("planes_folder") and not kinds.has("surfaces_folder") and not kinds.has("curves_folder"), " ", kinds)
+	print("SMOKE the folders are Origin (always) and only the kinds the part has (no Planes without a plane feature): ", kinds.has("origin_folder") and not kinds.has("planes_folder") and not kinds.has("surfaces_folder") and not kinds.has("curves_folder"), " ", kinds)
 	# Sketches: the part's own row offers their Hide / Show in the bar, by the drawer's rule
 	var part_row_name := str(table.build.part_name())
 	var root_line := line_of(table, part_row_name)
@@ -74,12 +74,12 @@ func _initialize() -> void:
 	await rig.frames(4)
 	print("SMOKE ...pressed again it hides all of the kind, and the rows' eyes follow: ", table.build.category_state(Vis.SKETCHES)["state"] == "none" and eye_of(table, "Sketch 3").icon == eye_of(table, "Sketch 1").icon)
 	print("SMOKE the Build tree and the drawer agree: the drawer's Sketches tile reads the same: ", table.visibility_window.row_state(Vis.SKETCHES)["state"] == "none")
-	# the Planes folder's eye: the three reference planes (hidden to start with) show together
-	var planes_eye := eye_of(table, "Planes")
-	print("SMOKE the Planes folder's eye reads closed to start with (the reference planes are off): ", planes_eye != null and planes_eye.icon == eye_of(table, "Sketch 1").icon)
+	# the Origin folder's eye: the three reference planes (hidden to start with) show together
+	var planes_eye := eye_of(table, "Origin")
+	print("SMOKE the Origin folder's eye reads closed to start with (the reference planes are off): ", planes_eye != null and planes_eye.icon == eye_of(table, "Sketch 1").icon)
 	planes_eye.pressed.emit()
 	await rig.frames(4)
-	print("SMOKE ...one tap shows the reference planes (the drawer's one switch), and the folder reads open: ", table.build.visibility.is_on(Vis.REFERENCE_PLANES) and eye_of(table, "Planes").icon == eye_of(table, "Extrude 1").icon)
+	print("SMOKE ...one tap shows the reference planes (the drawer's one switch), and the folder reads open: ", table.build.visibility.is_on(Vis.REFERENCE_PLANES) and eye_of(table, "Origin").icon == eye_of(table, "Extrude 1").icon)
 	table.close()
 	await rig.frames(2)
 	quit()
