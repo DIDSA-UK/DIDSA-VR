@@ -262,7 +262,9 @@ func set_active(on: bool) -> void:
 
 # --- Selecting a mate on the tablet lights the two things it mates (T3) -------------------------------------------------------
 
-var highlight_id := "" ## the mate selected on the tablet ("" = none)
+var highlight_id := "" ## the mate selected on the tablet ("" = none), or a tree's mate row key (highlight_resolved)
+var request_hook := Callable() ## tests only: (method, path, body) -> {ok, code, json, error}, answered instead of the backend
+var highlight_external := false ## the highlight is a tree's (highlight_resolved): highlight_id is not one of `mates`, so a re-read of them does not clear it
 var _highlight_entries: Array = []
 var _pulse_sources: Array = []
 
@@ -272,10 +274,12 @@ func mate_highlight_entries() -> Array:
 	return _highlight_entries
 
 
-static func highlight_for(mate: Dictionary, nodes: Array) -> Dictionary:
+static func highlight_for(mate: Dictionary, nodes: Array, resolve: Callable = Callable()) -> Dictionary:
 	## The faces, edges and vertices a mate's references name, as face_highlight entries in the two pick colours (side 1: slot 0, side 2: slot 1; a
 	## Width mate's gap faces are slot 0 and the part's slot 1, a Symmetric mate's mirrored pair slot 0 and its plane's face slot 1). `nodes` are the arena
 	## nodes to look in (tagged with occurrence_id). Plane, point and axis-less references name no face and are skipped, with the reason.
+	## `resolve` (D8, the tree's mate rows): occurrence id -> node, for a mate of another level, whose ids are paths from that level's Part and must be found under one
+	## placement of it (occurrence_tree_items.gd resolver); without it the node is found by its occurrence_id meta, as for the active root's mates.
 	## Returns {entries, parts: [Node3D], skipped: [String]}.
 	var entries: Array = []
 	var parts: Array = []
@@ -287,14 +291,14 @@ static func highlight_for(mate: Dictionary, nodes: Array) -> Dictionary:
 			continue
 		var occ := str(ref.get("occurrence_id", ""))
 		if ref.get("subshape_ref") is Dictionary:
-			_add_entity(entries, parts, skipped, nodes, occ, ref["subshape_ref"], side)
+			_add_entity(entries, parts, skipped, nodes, occ, ref["subshape_ref"], side, resolve)
 		elif ref.get("midplane") is Dictionary:
 			var mid: Dictionary = ref["midplane"]
 			for key in ["a", "b"]:
 				var plane = mid.get(key)
 				var occ_for := occ if key == "a" or mid.get("b_occurrence_id") == null else str(mid["b_occurrence_id"])
 				if plane is Dictionary and plane.get("face_ref") is Dictionary:
-					_add_entity(entries, parts, skipped, nodes, occ_for, plane["face_ref"], side)
+					_add_entity(entries, parts, skipped, nodes, occ_for, plane["face_ref"], side, resolve)
 				else:
 					skipped.append("a plane")
 		elif ref.get("plane_ref") != null:
@@ -304,8 +308,8 @@ static func highlight_for(mate: Dictionary, nodes: Array) -> Dictionary:
 	return {"entries": entries, "parts": parts, "skipped": skipped}
 
 
-static func _add_entity(entries: Array, parts: Array, skipped: Array, nodes: Array, occurrence_id: String, subshape: Dictionary, side: int) -> void:
-	var part := _node_for(nodes, occurrence_id)
+static func _add_entity(entries: Array, parts: Array, skipped: Array, nodes: Array, occurrence_id: String, subshape: Dictionary, side: int, resolve: Callable = Callable()) -> void:
+	var part: Node3D = resolve.call(occurrence_id) if resolve.is_valid() else _node_for(nodes, occurrence_id)
 	var kind := str(subshape.get("shape_type", "face"))
 	if part == null:
 		skipped.append("a part that is not on screen")
@@ -387,8 +391,26 @@ func highlight_mate(mate_id: String, camera: Camera3D = null) -> bool:
 	return not _highlight_entries.is_empty()
 
 
+func highlight_resolved(key: String, mate: Dictionary, nodes: Array, resolve: Callable) -> bool:
+	## D8: a mate row in a tree lights its mate the way the tablet does (highlight_mate), for a mate of ANY level: `mate` is that level's listing entry and `resolve` finds
+	## its references under the placement whose row was pressed. `key` names the highlight (the tree's item key); the active root's re-read does not clear it
+	## (highlight_external). "" clears. True when something was lit.
+	clear_highlight(false)
+	if key == "" or mate.is_empty():
+		highlight_changed.emit()
+		return false
+	var result := highlight_for(mate, nodes, resolve)
+	highlight_id = key
+	highlight_external = true
+	_highlight_entries = result["entries"]
+	highlight_changed.emit()
+	_pulse(result["entries"])
+	return not _highlight_entries.is_empty()
+
+
 func clear_highlight(announce: bool = true) -> void:
 	_stop_pulse()
+	highlight_external = false
 	if highlight_id == "" and _highlight_entries.is_empty():
 		return
 	highlight_id = ""
@@ -1667,7 +1689,7 @@ func refresh_mates(owner_part_id: String) -> void:
 		mates = result["json"]
 		RefState.merge_followed(mates, reference_notes) # N1c: a followed reference is reported once; keep the news until it is shown
 		_rebuild_mated_ids()
-		if highlight_id != "" and not mates.any(func(m) -> bool: return str(m.get("id", "")) == highlight_id):
+		if highlight_id != "" and not highlight_external and not mates.any(func(m) -> bool: return str(m.get("id", "")) == highlight_id):
 			clear_highlight() # the selected mate was deleted
 	mates_changed.emit()
 
@@ -3673,6 +3695,8 @@ func _api_request(method: int, path: String, body_dict) -> Dictionary:
 	## call (mirroring main.gd's _import_external_file's own await-per-step
 	## pattern) rather than one shared node, so overlapping calls (e.g. a
 	## list refresh while a solve is in flight) never collide.
+	if request_hook.is_valid():
+		return await request_hook.call(method, path, body_dict)
 	if backend_url.is_empty() or api_key.is_empty(): # the server was switched away (or to none) while a refresh was still going
 		return {"ok": false, "code": 0, "json": null, "error": "no backend configured"}
 	stat_requests += 1

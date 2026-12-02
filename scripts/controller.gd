@@ -63,6 +63,7 @@ const RoomRegistry := preload("res://scripts/room/room_registry.gd") ## which sp
 signal selection_changed(node: Node3D, level: Dictionary) ## the laser / tree selection changed: the selected part (null = cleared) and, for a sub-assembly, its level (V-7: the Assembly Tree follows it)
 signal group_message(text: String) ## something to tell the user about choosing / moving a sub-assembly (main.gd shows it)
 signal tool_message(text: String) ## what a shot tool did or why it did nothing (main.gd shows it on the status line and the wrist prompt)
+signal aim_hover_changed(node: Node3D) ## the part the laser is on changed (null = none): the trees mark its row (D8)
 signal wheel_chord_started() ## trigger + grip pressed together on a hand with wheel_enabled: tool_wheel.gd opens the wheel
 
 @export var group_deadzone := 0.02 ## metres of hand travel after a grip on a part inside a sub-assembly before it follows the hand (0 = off): time to choose what to take
@@ -1377,11 +1378,15 @@ func _set_aim_hover(target: Node3D, _point: Vector3) -> void:
 	## clutter ("MESH 2") rather than information, so it was removed.
 	if target == _aim_hover_node and is_instance_valid(target):
 		return
+	var was: Node3D = _aim_hover_node if is_instance_valid(_aim_hover_node) else null
 	if is_instance_valid(_aim_hover_node) and _aim_hover_node != selected_node and _aim_hover_node.material_overlay == _aim_hover_material:
 		_aim_hover_node.material_overlay = null
 	_aim_hover_node = target
 	if is_instance_valid(_aim_hover_node) and _aim_hover_node != selected_node:
 		_aim_hover_node.material_overlay = _aim_hover_material
+	var now: Node3D = _aim_hover_node if is_instance_valid(_aim_hover_node) else null
+	if now != was:
+		aim_hover_changed.emit(now)
 
 
 func _rotate_about_pivot(node: Node3D, axis: Vector3, angle: float) -> void:

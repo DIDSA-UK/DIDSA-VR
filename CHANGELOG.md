@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Tree D8, VR T3: the Mates and Patterns folders open, laser hover, the leader line and Frame (2 Dec; DIDSA-CAD scope 14.6 D8; headless and Mesa, **not run on a headset**)
+
+- The level folders open in every tree and list their mates and patterns from the level's listings (once per Part per tree answer; stale answers dropped); a mate row lights its mate at the placement whose row was pressed, with Delete on the scope's own level and Room on another; a pattern row lights its copies. `:mates` finds the mates read.
+- Laser hover both ways (a row lights its parts; a part marks its row or nearest listed ancestor, never opening or selecting), the leader line to a far or out-of-view selection (2 s), and Frame (moves you to the selection, with the comfort vignette's pulse; inside a room, within it). See `docs/status.md`.
+- Tests: new `tree_d8` and `tree_d8_render`.
+
 ## P0 Cardboard spike: its own stereo (24 Nov; after the owner's first run on a Galaxy S26 Ultra)
 
 - Godot's `MobileVRInterface` stereo drew a black screen on the phone (Mobile renderer, Godot 4.7.2: `Layers of our texture doesn't match view count for this framebuffer` every frame). `scripts/spikes/cardboard_spike.gd` now draws stereo itself by default: two eye SubViewports, `set_for_hmd`'s frustum, Godot's lens distortion as a canvas shader, the head still from `MobileVRInterface`; a setup-screen switch goes back to Godot's path. Report lines name the stereo used and the eye size; render times add up the eyes.
