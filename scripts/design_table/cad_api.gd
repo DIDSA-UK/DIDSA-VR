@@ -28,6 +28,7 @@ var _serving := 0
 func configure(url: String, key: String) -> void:
 	backend_url = url
 	api_key = key
+	_insert_ok = -1 # (another backend may answer differently)
 
 
 func is_configured() -> bool:
@@ -62,6 +63,17 @@ func supports_insert_before() -> bool:
 	if _insert_ok >= 0:
 		return _insert_ok == 1
 	var r: Dictionary = await request(HTTPClient.METHOD_GET, "/health", null)
+	return _note_insert_before(r)
+
+
+func _insert_before_supported() -> bool:
+	## The same answer asked from inside a turn of `request` (it must not queue behind itself, so it sends directly).
+	if _insert_ok >= 0:
+		return _insert_ok == 1
+	return _note_insert_before(await _send(HTTPClient.METHOD_GET, "/health", null))
+
+
+func _note_insert_before(r: Dictionary) -> bool:
 	if not r["ok"] or not (r["json"] is Dictionary):
 		return false
 	var feats = r["json"].get("api_features")
@@ -75,14 +87,14 @@ static func with_insert_before(path: String, feature_id: String) -> String:
 
 
 func request(method: int, path: String, body_dict = null) -> Dictionary:
-	if insert_before_provider.is_valid() and creates_feature(method, path):
-		var at := str(insert_before_provider.call())
-		if at != "" and await supports_insert_before():
-			path = with_insert_before(path, at) # (rolled back: the new feature goes in at the bar, spec 13)
 	var ticket := _next_ticket
 	_next_ticket += 1
 	while _serving != ticket:
 		await _turn
+	if insert_before_provider.is_valid() and creates_feature(method, path):
+		var at := str(insert_before_provider.call())
+		if at != "" and await _insert_before_supported():
+			path = with_insert_before(path, at) # (rolled back: the new feature goes in at the bar, spec 13; asked inside this call's turn so the order of calls holds)
 	var result := await _send(method, path, body_dict)
 	_serving += 1
 	_turn.emit()

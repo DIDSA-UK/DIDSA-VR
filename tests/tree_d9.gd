@@ -11,6 +11,7 @@ extends SceneTree
 
 const Model := preload("res://scripts/tree/occurrence_tree_model.gd")
 const CadApi := preload("res://scripts/design_table/cad_api.gd")
+const RoomEdit := preload("res://scripts/room/room_edit.gd")
 
 var main
 var world
@@ -29,6 +30,23 @@ class StubApi extends "res://scripts/design_table/cad_api.gd":
 		return {"ok": true, "code": 200, "json": {}, "bytes": PackedByteArray(), "error": ""}
 	func is_configured() -> bool:
 		return true
+
+
+class SlowApi extends StubApi:
+	func _send(method: int, path: String, body, want_bytes: bool = false) -> Dictionary:
+		if path == "/health":
+			await Engine.get_main_loop().process_frame
+			await Engine.get_main_loop().process_frame
+		return await super._send(method, path, body, want_bytes)
+
+
+class RestoreApi extends RefCounted:
+	var bodies: Array = []
+	func request(_method: int, _path: String, body = null) -> Dictionary:
+		bodies.append(body.duplicate())
+		if body.has("folder_id") and body["folder_id"] != "f9":
+			return {"ok": false, "error": "404"}
+		return {"ok": true, "error": ""}
 
 
 func check(what: String, ok: bool) -> void:
@@ -215,6 +233,25 @@ func _initialize() -> void:
 	await old.request(HTTPClient.METHOD_POST, "/document/parts/P/extrude-features", {})
 	check("1. a backend whose /health does not list feature.insert_before is sent nothing extra (it would append, as before D9) (%s)" % str(old.seen), old.seen == ["/health", "/document/parts/P/extrude-features"])
 
+	var slow := SlowApi.new()
+	root.add_child(slow)
+	slow.insert_before_provider = func() -> String: return "f2"
+	var done := [0]
+	var run := func(p: String) -> void:
+		await slow.request(HTTPClient.METHOD_POST, p, {})
+		done[0] += 1
+	run.call("/document/parts/P/extrude-features")
+	run.call("/document/parts/P/mates")
+	for i in 20:
+		await process_frame
+	check("1. review: a create waiting on /health does not let a call asked after it overtake it (%s)" % str(slow.seen), done[0] == 2 and slow.seen == ["/health", "/document/parts/P/extrude-features?insert_before=f2", "/document/parts/P/mates"])
+	slow.configure("http://x", "k")
+	check("1. review: pointing the api at a backend forgets what the last one's /health said", slow._insert_ok == -1)
+	var rapi := RestoreApi.new()
+	var redit := RoomEdit.new(rapi)
+	var rr: Dictionary = await redit.restore_occurrence("P", {"id": "o1", "folder_id": "f1", "before": "o2"})
+	check("review: a restore whose folder or sibling is gone is asked again without them, so the part still comes back (%s)" % str(rapi.bodies), rr["ok"] and rapi.bodies.size() == 2 and rapi.bodies[1] == {"id": "o1"})
+
 	# --- the scene
 	main = load("res://scenes/main.tscn").instantiate()
 	main.secrets_file_path = "res://__nonexistent__.cfg"
@@ -299,6 +336,12 @@ func _initialize() -> void:
 	check("2. ...redone: made again under a new id, which the older steps follow (%s)" % str(world._folder_ids), folders[1]["id"] == "f3" and world._fid("f2") == "f3" and folder_ids("f3") == ["s2"])
 	main.command_stack.undo()
 	await until(func() -> bool: return folders.size() == 1)
+	var from_f1: String = await world._create_folder("R", "Solo", ["s1"], "f1", ["s1", "s3"])
+	check("2. review: New folder from a member of another folder takes it out of that one (%s)" % str(folders.map(func(f): return f["occurrence_ids"])), from_f1 != "" and folder_ids("f1") == ["s3"])
+	main.command_stack.undo()
+	await until(func() -> bool: return folder_ids("f1") == ["s1", "s3"])
+	check("2. review: ...and its undo puts the part back in the folder it came from, not loose (%s)" % str(folder_ids("f1")), folder_ids("f1") == ["s1", "s3"])
+	await until(func() -> bool: return folders.size() == 1)
 	await settle(world)
 
 	# New folder from the root row's bar (empty), and Rename
@@ -340,6 +383,9 @@ func _initialize() -> void:
 	var place: Dictionary = world._occurrence_place(Model.find_row(world._tree, ["s1"]))
 	check("3. a delete's undo carries the occurrence's folder and the sibling that followed it (%s)" % str(place), place == {"before": "s2", "folder_id": back["id"]})
 	check("3. ...a loose last occurrence carries neither", world._occurrence_place({"id": "s2", "path": ["s2"]}).get("before", "") == "s3" and world._occurrence_place(Model.find_row(world._tree, ["s3"])).get("before", "x") == "x")
+	world._open_folders.clear()
+	await world._reveal(["s1"], true)
+	check("3. review: revealing a part inside a collapsed folder opens the folder (%s)" % str(world._open_folders), world._open_folders.has("#folder:%s" % back["id"]))
 	broken_hub = true
 	world._open_folders.clear()
 	world.mark_stale()

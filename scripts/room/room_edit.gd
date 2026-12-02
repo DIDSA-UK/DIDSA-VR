@@ -378,6 +378,10 @@ func restore_occurrence(owner_part_id: String, snapshot: Dictionary) -> Dictiona
 		if snapshot.has(key):
 			body[key] = snapshot[key]
 	var r: Dictionary = await api.request(HTTPClient.METHOD_POST, "/document/parts/%s/occurrences" % owner_part_id, body)
+	if not r["ok"] and (body.has("folder_id") or body.has("before")):
+		body.erase("folder_id") # (its folder or the sibling it sat before is gone: the part itself still comes back, loose and last)
+		body.erase("before")
+		r = await api.request(HTTPClient.METHOD_POST, "/document/parts/%s/occurrences" % owner_part_id, body)
 	forget(owner_part_id)
 	return {"ok": bool(r["ok"]), "error": "" if r["ok"] else "Couldn't put it back: %s" % str(r["error"])}
 

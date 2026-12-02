@@ -434,7 +434,10 @@ func _reveal(path: Array, force: bool = false) -> void:
 	var serial := _doc_serial # (a document switch while a level is fetched ends this reveal: it must not touch the new document; a Refresh of the same one does not)
 	if _endpoint_active():
 		for key in Model.reveal_keys(_resp, path, _grouping()):
-			if str(key).contains("#group:") and not _open_groups.has(key):
+			if str(key).contains("#folder:") and not _open_folders.has(key):
+				_open_folders[key] = true # (a user folder holding the part opens too, or the row stays unlisted)
+				changed = true
+			elif str(key).contains("#group:") and not _open_groups.has(key):
 				_open_groups[key] = true # (the group a row sits in opens too; the ancestors open below. mark_stale() clears _open_groups, so a switch during the awaits drops these)
 				changed = true
 	for ancestor in Model.ancestors_paths(path):
@@ -2710,7 +2713,7 @@ func _ask_folder_name(initial: String, title: String, confirm: String, on_name: 
 		{"mode": "full", "title": title, "confirm_label": confirm})
 
 
-func _create_folder(owner: String, fname: String, ids: Array) -> String:
+func _create_folder(owner: String, fname: String, ids: Array, from_id: String = "", from_ids: Array = []) -> String:
 	if _folder_busy:
 		_set_status("Still working on the last folder change, try again in a moment.")
 		return ""
@@ -2722,7 +2725,9 @@ func _create_folder(owner: String, fname: String, ids: Array) -> String:
 	_set_status("Made folder %s." % fname)
 	_push_folder_undo("new folder %s" % fname,
 		func() -> void:
-			await _folder_call(HTTPClient.METHOD_DELETE, owner, id, null),
+			await _folder_call(HTTPClient.METHOD_DELETE, owner, id, null)
+			if from_id != "":
+				await _folder_call(HTTPClient.METHOD_PATCH, owner, from_id, {"occurrence_ids": from_ids}), # (it was in another folder: back there)
 		func() -> void:
 			await _make_folder(owner, fname, ids, id))
 	return id
@@ -2879,8 +2884,11 @@ func _on_move_choice(choice: String, row: Dictionary) -> void:
 		_rebuild_bar()
 		return
 	if choice == "new":
+		var src := Model.folder_of(node, occ)
+		var src_id := str(src.get("id", ""))
+		var src_ids: Array = (src.get("occurrence_ids", []) as Array).duplicate()
 		_ask_folder_name("Folder", "New folder for %s" % str(row.get("name", "")), "Create", func(fname: String) -> void:
-			await _create_folder(owner, fname, [occ]))
+			await _create_folder(owner, fname, [occ], src_id, src_ids))
 		_rebuild_bar()
 		return
 	var from_f := Model.folder_of(node, occ)
@@ -3221,6 +3229,7 @@ func _on_delete_pressed(row: Dictionary) -> void:
 		_delete_armed = ""
 		_delete_mates = 0
 		_delete_used = 0
+		_main.room_manager.folder_remap = Callable(self, "_fid")
 		await _main.room_manager.delete_occurrence(owner, occ, str(row.get("name", "that part")), _occurrence_place(row)) # (D9: its folder and place go with the undo)
 		_has_selected = false
 		_selected = []
