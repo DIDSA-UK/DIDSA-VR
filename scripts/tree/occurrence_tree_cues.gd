@@ -10,6 +10,7 @@ extends Node3D
 
 const Vignette := preload("res://scripts/session/comfort_vignette.gd")
 const RoomClip := preload("res://scripts/room/room_clip.gd")
+const LightShader := preload("res://shaders/tree_light_clip.gdshader") ## (clipped like the part: the section plane, the sketch window, the room walls)
 
 const MAX_LIT := 64
 const LIGHT_COLOUR := Color(0.55, 0.85, 1.0, 0.28)
@@ -17,7 +18,7 @@ const LEADER_SECONDS := 2.0
 const LEADER_COLOUR := Color(1.0, 0.9, 0.35, 0.9)
 const PULSE_SECONDS := 0.35
 
-var _light_material: StandardMaterial3D
+var _light_material: ShaderMaterial
 var _lit: Dictionary = {} ## channel -> {part -> its overlay node}
 var _leader: MeshInstance3D
 var _leader_material: StandardMaterial3D
@@ -30,14 +31,10 @@ var leader_ends: Array = [] ## the last one's [from, to] (tests read it)
 
 func _init() -> void:
 	name = "TreeCues"
-	_light_material = StandardMaterial3D.new()
-	_light_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_light_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_light_material.albedo_color = LIGHT_COLOUR
-	_light_material.grow = true
-	_light_material.grow_amount = 0.0015
-	_light_material.no_depth_test = false
-	_light_material.cull_mode = BaseMaterial3D.CULL_BACK
+	_light_material = ShaderMaterial.new()
+	_light_material.shader = LightShader
+	_light_material.set_shader_parameter("colour", LIGHT_COLOUR)
+	_light_material.render_priority = 2
 	_leader_material = StandardMaterial3D.new()
 	_leader_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_leader_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -69,11 +66,21 @@ func light(nodes: Array, channel: String = "hover") -> void:
 		overlay.name = "TreeLight_" + channel
 		overlay.set_meta("highlight_kind", "tree_" + channel) # (room_clip.gd sync_children keeps its room slot with the part's)
 		overlay.mesh = (part as MeshInstance3D).mesh
-		overlay.material_override = _light_material
+		overlay.material_override = _material_for(part)
+		overlay.set_meta("window_clip_adopted", part.has_meta("window_clip"))
 		overlay.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		(part as Node).add_child(overlay)
 		RoomClip.sync_node(part, overlay)
 		lit[part] = overlay
+
+
+func _material_for(part: Node) -> ShaderMaterial:
+	## A part on the design table while a sketch is open is clipped to the sketch window too (as face_highlight.gd's _for_part).
+	if not bool(part.get_meta("window_clip", false)):
+		return _light_material
+	var m := _light_material.duplicate() as ShaderMaterial
+	m.set_shader_parameter("window_clip", true)
+	return m
 
 
 func lit_nodes(channel: String = "hover") -> Array:

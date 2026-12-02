@@ -328,17 +328,17 @@ func _initialize() -> void:
 	world.hover_row("")
 	await wait_ms(150)
 	check("7. ...leaving the row clears the light", world.hover_lit().is_empty())
+	var right: Node = main.get_node("XROrigin3D/RightController")
 	row_of(["s2"])["expanded"] = false
 	world._rebuild_rows()
 	var scroll_before: int = world._rows_scroll.scroll_vertical
-	world._on_aim_hover(cyl2)
+	world._on_hand_aim(cyl2, right)
 	await wait_ms(150)
 	check("7. the laser on a part inside the collapsed s2 marks s2's row (%s)" % world.hover_mark(), world.hover_mark() == "r:s2")
 	check("7. ...and opens, scrolls and selects nothing", not bool(row_of(["s2"])["expanded"]) and world._rows_scroll.scroll_vertical == scroll_before and not world._has_selected)
-	world._on_aim_hover(null)
+	world._on_hand_aim(null, right)
 	await wait_ms(150)
 	check("7. ...the mark goes with the laser", world.hover_mark() == "")
-	var right: Node = main.get_node("XROrigin3D/RightController")
 	var dummy := Node3D.new() # (not a real part: the controller carries what it holds)
 	right.held_node = dummy
 	world.hover_row("r:s1/occ_cyl")
@@ -347,7 +347,7 @@ func _initialize() -> void:
 	right.held_node = null
 	dummy.free()
 	right.mates_tool_active = true
-	world._on_aim_hover(cyl)
+	world._on_hand_aim(cyl, right)
 	await wait_ms(150)
 	check("7. ...nor while a tool owns the laser does a part mark its row", world.hover_mark() == "")
 	right.mates_tool_active = false
@@ -359,6 +359,56 @@ func _initialize() -> void:
 	check("7. a burst of hovers is throttled: at most one acted on at once, the last one after (%d at once)" % burst, burst <= 1 and world.hover_lit() == [cyl])
 	world.hover_row("")
 	await wait_ms(150)
+	# (review fixes)
+	world.hover_row("r:s1/occ_box")
+	await wait_ms(150)
+	world._laser_was_on_panel = true # (the laser was on the panel; the next frame finds it gone, as when it slides off the edge)
+	await frames(2)
+	await wait_ms(150)
+	check("7. the laser sliding off the panel's edge (no row sees it go) puts the light out", world.hover_lit().is_empty())
+	var line: HBoxContainer = null
+	var other := -1
+	for l in world._pool:
+		if world._desc_id(l.get_meta("desc", {})) == "r:s1/occ_box":
+			line = l
+	for i in world._descs.size():
+		if world._desc_id(world._descs[i]) == "r:s1/occ_cyl":
+			other = i
+	world._on_line_hover(line, true)
+	await wait_ms(150)
+	world._bind_line(line, other) # (a scroll or a refresh re-binds the line under the resting laser)
+	await wait_ms(150)
+	check("7. a line re-bound under the laser lights the row now under it", world.hover_lit() == [cyl])
+	world._on_line_hover(line, false)
+	await wait_ms(150)
+	check("7. ...and leaving it puts that out (nothing stays lit)", world.hover_lit().is_empty())
+	world._rebuild_rows()
+	world.hover_row("r:s1/occ_box")
+	await wait_ms(150)
+	var overlay: MeshInstance3D = box.get_children().filter(func(c): return str(c.name).begins_with("TreeLight"))[0]
+	check("7. the light is clipped like the part (the section plane, the sketch window, the room walls: tree_light_clip shader, the part's room slot)",
+		(overlay.material_override as ShaderMaterial).shader == preload("res://shaders/tree_light_clip.gdshader") and overlay.has_meta("highlight_kind"))
+	world.hover_row("")
+	await wait_ms(150)
+	var left: Node = main.get_node("XROrigin3D/LeftController")
+	world._on_hand_aim(cyl, right)
+	world._on_hand_aim(box, left)
+	await wait_ms(150)
+	world._on_hand_aim(null, left)
+	await wait_ms(150)
+	check("7. one hand sweeping off a part does not clear the other hand's mark (%s)" % world.hover_mark(), world.hover_mark() == "r:s1/occ_cyl")
+	world._on_hand_aim(null, right)
+	row_of(["s2"])["expanded"] = false
+	world._rebuild_rows()
+	world._on_hand_aim(cyl2, right)
+	await wait_ms(150)
+	row_of(["s2"])["expanded"] = true
+	world._rebuild_rows()
+	check("7. the rows changing under a resting laser move the band to the row listed now (%s)" % world.hover_mark(), world.hover_mark() == "r:s2/occ_cyl")
+	world._on_hand_aim(null, right)
+	await wait_ms(150)
+	row_of(["s2"])["expanded"] = false
+	world._rebuild_rows()
 
 	# --- 8. the leader line
 	world._cues.hide_leader()
@@ -396,6 +446,18 @@ func _initialize() -> void:
 	world._cues.advance(0.5)
 	check("9. ...the pulse fades", world._cues.vignette_strength() < 0.01)
 	check("9. Frame with nothing on screen says so and moves nothing", not world.frame_nodes([], "Nothing"))
+
+	# --- review fix: closing a tree puts out only its own mate light
+	row_of(["s2"])["expanded"] = true
+	world._rebuild_rows()
+	world._on_item_pressed(desc_of("s2#mates#item:m1"))
+	await frames(2)
+	var table_tree = main.design_table.tree
+	table_tree._on_closed()
+	check("10. closing another tree leaves this tree's mate light on", main._mates_tool.mate_highlight_entries().size() == 2)
+	world.close()
+	await frames(2)
+	check("10. closing this tree puts it out and ends the item selection", main._mates_tool.mate_highlight_entries().is_empty() and world._item_sel.is_empty())
 
 	main.queue_free()
 	await frames(2)

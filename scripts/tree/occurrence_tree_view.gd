@@ -105,6 +105,8 @@ var _item_delete_until_ms := 0
 var _cues: Node3D ## D8: occurrence_tree_cues.gd, what this tree draws in the world
 var _hover_key := "" ## the row the laser is on (its desc id), lit in the world
 var _hover_mark := "" ## the row marked because the laser is on its part in the world (its desc id)
+var _laser_was_on_panel := false ## the laser was on this panel last frame (leaving it ends a row hover)
+var _aimed: Dictionary = {} ## hand -> the part its laser is on (D8: each hand's own; the right hand's wins, then the left's)
 var _hover_want := {} ## the hover waiting for the throttle: {"row": desc id} or {"part": node}
 var _hover_last_ms := -100000
 var _hover_timer := false
@@ -122,7 +124,7 @@ func setup_tree(left: XRController3D, right: XRController3D, camera: XRCamera3D,
 		if hand != null and hand.has_signal("selection_changed"):
 			hand.selection_changed.connect(_on_world_selection)
 		if hand != null and hand.has_signal("aim_hover_changed"):
-			hand.aim_hover_changed.connect(_on_aim_hover) # (D8: the laser on a part marks its row)
+			hand.aim_hover_changed.connect(_on_hand_aim.bind(hand)) # (D8: the laser on a part marks its row)
 	panel_title = "Assembly Tree"
 	panel_size = Vector2(0.28, 0.42)
 	viewport_size = Vector2i(480, 740)
@@ -630,6 +632,8 @@ func _rebuild_rows() -> void:
 		_mark_fallback_room_rows()
 	_none_label.visible = _tree.is_empty() and not _build_mode()
 	_sync_query_row()
+	if _hover_mark != "" or _aimed_part() != null:
+		_hover_mark = _part_mark(_aimed_part()) if _laser_free() else "" # (D8: the rows changed under a resting laser: the band follows to the row listed now)
 	_layout_pool(true)
 	_rebuild_bar()
 
@@ -807,7 +811,7 @@ func _make_line() -> HBoxContainer:
 	name_button.button_down.connect(_note_press.bind(line))
 	name_button.pressed.connect(_on_line_name.bind(line))
 	name_button.resized.connect(_on_line_resized.bind(line))
-	name_button.mouse_entered.connect(_on_line_hover.bind(line, true)) # (D8: the laser on a row lights its parts)
+	name_button.mouse_entered.connect(_on_line_hover.bind(line, true)) # (D8: the laser on a row lights its parts; LaserSurface's push leaves no exit when the laser slides off the panel: _process)
 	name_button.mouse_exited.connect(_on_line_hover.bind(line, false))
 	var mark := ColorRect.new() # D8: the band a row wears while the laser is on its part in the world
 	mark.name = "HoverMark"
@@ -1034,6 +1038,10 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 			line.set_meta("key", key)
 			_row_controls[key] = line
 			_fit_row_text(nb, row)
+	var hovered := str(line.get_meta("hover_id", ""))
+	if hovered != "" and hovered != _desc_id(d):
+		line.set_meta("hover_id", _desc_id(d)) # (re-bound under the laser: the row now under it is the hovered one)
+		hover_row(_desc_id(d))
 
 
 func _show_arrow(arrow: Button, expandable: bool, open: bool, inert: bool = false) -> void:
@@ -1415,16 +1423,18 @@ func _item_nodes(sel: Dictionary) -> Array:
 func _clear_item_selection() -> void:
 	if _item_sel.is_empty():
 		return
+	var key := str(_item_sel.get("key", ""))
 	_item_sel = {}
 	_item_delete_armed = ""
-	_clear_mate_light()
+	_clear_mate_light(key)
 	if _cues != null and is_instance_valid(_cues):
 		_cues.light([], "select")
 
 
-func _clear_mate_light() -> void:
-	var mates = _main.get("_mates_tool") if _main != null else null
-	if mates != null and bool(mates.get("highlight_external")):
+func _clear_mate_light(key: String = "") -> void:
+	## Puts out the mate light this tree made for its item row `key` (the one selected), never another tree's or the tablet's.
+	var mates = _main.get("_mates_tool") if _main != null and is_instance_valid(_main) else null
+	if mates != null and is_instance_valid(mates) and bool(mates.get("highlight_external")) and key != "" and str(mates.get("highlight_id")) == key:
 		mates.clear_highlight()
 
 
@@ -1546,15 +1556,46 @@ func _laser_free() -> bool:
 
 
 func _on_line_hover(line: HBoxContainer, inside: bool) -> void:
+	## The id the laser entered is kept on the line: the pool may re-bind the line to another row under the laser (a scroll, a refresh), and the exit must match what was lit.
 	var id := _desc_id(line.get_meta("desc", {}))
-	if not inside and id != _hover_key and str(_hover_want.get("row", "")) != id:
+	if inside:
+		line.set_meta("hover_id", id)
+		hover_row(id)
+		return
+	var entered := str(line.get_meta("hover_id", ""))
+	line.set_meta("hover_id", "")
+	if entered != _hover_key and str(_hover_want.get("row", "")) != entered:
 		return # (the laser left a row other than the lit one: already moved on)
-	hover_row(id if inside else "")
+	hover_row("")
+
+
+func _process(delta: float) -> void:
+	super(delta)
+	var on_panel: bool = surface != null and bool(surface.get("hovering")) and is_open()
+	if _laser_was_on_panel and not on_panel and (_hover_key != "" or str(_hover_want.get("row", "")) != ""):
+		hover_row("") # (the laser left the panel: no row will see it go)
+		for line in _pool:
+			line.set_meta("hover_id", "")
+	_laser_was_on_panel = on_panel
 
 
 func hover_row(desc_id: String) -> void:
 	## The laser is on the row `desc_id` ("" = on none): its parts are lit (throttled).
 	_queue_hover({"row": desc_id})
+
+
+func _on_hand_aim(node: Node3D, hand: Node) -> void:
+	_aimed[hand] = node
+	_on_aim_hover(_aimed_part())
+
+
+func _aimed_part() -> Node3D:
+	## The part a laser is on: the right hand's first, else the left's (each hand's own, so one hand sweeping off a part does not clear what the other points at).
+	for hand in [_right, _left]:
+		var n = _aimed.get(hand)
+		if n != null and is_instance_valid(n):
+			return n
+	return null
 
 
 func _on_aim_hover(node: Node3D) -> void:
@@ -1665,13 +1706,18 @@ func _part_mark(node) -> String:
 
 
 func _on_closed() -> void:
-	## Nothing this tree lit stays lit when it is put away.
+	## Nothing this tree lit stays lit when it is put away, and its mate or pattern selection ends with it (only its own mate light: another tree's stays).
 	if _cues != null and is_instance_valid(_cues):
 		_cues.clear_light()
 		_cues.hide_leader()
 	_hover_key = ""
+	_hover_want = {}
 	_hover_mark = ""
-	_clear_mate_light()
+	_clear_item_selection()
+
+
+func _exit_tree() -> void:
+	_clear_item_selection() # (a room's tree is freed with its room, not closed)
 
 
 # --- the BUILD tab's hooks (C8): the design table's window draws the part on the table as the live part (spec 13) through this list, pool and bar ------------------------------

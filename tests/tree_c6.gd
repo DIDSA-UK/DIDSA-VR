@@ -207,7 +207,7 @@ func _initialize() -> void:
 
 	# --- 2. the bar for a placed part
 	select(tree, ["s1", "occ_cyl"])
-	check("2. the PARTS bar offers Table / Bring / Fix / Hide / Isolate / Rename / Room / Delete for a placed part (%s)" % str(bar_texts(tree)), bar_texts(tree) == ["Table", "Bring", "Fix", "Hide", "Isolate", "Rename", "Room", "Delete"])
+	check("2. the PARTS bar offers Table / Bring / Fix / Hide / Isolate / Frame / Rename / Room / Delete for a placed part (D8 added Frame) (%s)" % str(bar_texts(tree)), bar_texts(tree) == ["Table", "Bring", "Fix", "Hide", "Isolate", "Frame", "Rename", "Room", "Delete"])
 	check("2. ...Table and Bring enabled for a part in the arena", not bar_button(tree, "Table").disabled and not bar_button(tree, "Bring").disabled and not bar_button(tree, "Delete").disabled)
 	var extras := 0
 	for l in tree._pool:
