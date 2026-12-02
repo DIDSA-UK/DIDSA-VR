@@ -142,11 +142,11 @@ func _initialize() -> void:
 	print("SMOKE putting a part on the table opens the tree on its Build tab and reads its features: ", ready and table.tree.current_tab() == "build" and table.tree._build_mode() and calls_to("GET /document/parts/PART_BOX/features").size() >= 1)
 	print("SMOKE the Build tab lists them in order with names and summaries: ", rows().size() == 3 and rows()[0].begins_with("Sketch 1") and rows()[1].begins_with("Extrude 1") and rows()[1].contains("Boss 12 mm") and rows()[2].begins_with("Fillet 1"))
 	print("SMOKE ...under a title naming the part and the count: ", table.tree._status_label.text.contains("3 feature(s)") and table.tree._status_label.text.begins_with(box.name))
-	var folders_first: bool = table.tree._build_srows.size() >= 3 and table.tree._build_srows[1]["kind"] == "bodies_folder" and table.tree._build_srows[2]["kind"] == "planes_folder"
+	var folders_first: bool = table.tree._build_srows.size() >= 3 and table.tree._build_srows[1]["kind"] == "origin_folder" and table.tree._build_srows[2]["kind"] == "bodies_folder"
 	table.tree._build_open["#bodies"] = true
 	table.tree._rebuild_rows()
 	var bodies_listed: bool = table.tree.visible_lines().any(func(l): return (l.get_child(2) as Button).visible and (l.get_child(2) as Button).text == "Body 1")
-	print("SMOKE ...under the Bodies and Planes folders (closed to start with), and the part's bodies inside the open Bodies folder: ", folders_first, " ", bodies_listed)
+	print("SMOKE ...under the Origin and Bodies folders (closed to start with; X11: the Origin folder is first), and the part's bodies inside the open Bodies folder: ", folders_first, " ", bodies_listed)
 	table.tree.show_tab("parts")
 	print("SMOKE the Parts tab is the assembly list as before (and Build comes back): ", not table.tree._build_mode() and table.tree._toolbar.visible and table.tree.scroll_target == table.tree._rows_scroll)
 	table.tree.show_tab("build")

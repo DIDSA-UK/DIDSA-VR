@@ -84,7 +84,8 @@ var _delete_used := 0 ## how many times the owner Part of a nested row is placed
 var _delete_mates := 0 ## how many Mates deleting it would take with it (read when it was armed)
 var _features: Dictionary = {} ## C9: owning row key -> {part_id, rows: [{id, label, type}], gen, failed}: the features read from GET /parts/{id}/features (spec section 7), once per row per generation
 var _features_gen := 0 ## bumped when what was read may be out of date (another document, a feature added or removed on the table): an open row reads its list again
-var _features_loading: Dictionary = {} ## owning row key -> "<key>|<Part>|<gen>": the read in flight (the same one is not asked for twice)
+var _part_edits: Dictionary = {} ## Part id -> how many times it was edited on the table since the document opened (C9-3): only the lists read for that Part are out of date
+var _features_loading: Dictionary = {} ## owning row key -> "<key>|<Part>|<gen>|<edits>": the read in flight (the same one is not asked for twice)
 var _feature_sel: Dictionary = {} ## the selected feature row: {key, owner_key, part_id, id, type, label}; {} = none (it and a selected occurrence row are never both set)
 var feature_fetches := 0 ## how many feature lists were asked for (tests read it)
 
@@ -1048,9 +1049,13 @@ func _on_line_arrow(line: HBoxContainer) -> void:
 		return
 	_open_touched = true
 	if str(d["kind"]) == "row":
-		var failed: Dictionary = _features.get(Model.path_key((d["row"] as Dictionary).get("path", [])), {})
+		var row_key := Model.path_key((d["row"] as Dictionary).get("path", []))
+		var failed: Dictionary = _features.get(row_key, {})
 		if bool(failed.get("failed", false)):
-			_features.erase(Model.path_key((d["row"] as Dictionary).get("path", []))) # (a list that could not be read is asked for again when the row is pressed)
+			_features.erase(row_key) # (a list that could not be read is asked for again when the row is pressed)
+			if bool((d["row"] as Dictionary).get("expanded", false)):
+				_rebuild_rows() # (C9-2: an open row whose read failed asks again and stays open: the press must not also close it)
+				return
 		await _expand_row(d["row"])
 	elif str(d["kind"]) == "group":
 		_toggle_group(str(d["srow"]["key"]))
@@ -1087,13 +1092,25 @@ func _forget_features() -> void:
 	## Another document (or none): nothing read for the old one is kept, and a read still out for it is dropped when it answers.
 	_features.clear()
 	_features_loading.clear()
+	_part_edits.clear()
 	_feature_sel = {}
 	_features_gen += 1
 
 
-func note_part_edited(_part_id: String = "") -> void:
-	## Features were added, changed or taken away (on the design table): what was read is out of date. The open rows read their lists again; the ones shown stay until then.
-	_features_gen += 1
+func _edit_gen(part_id: String) -> int:
+	return int(_part_edits.get(part_id, 0))
+
+
+func note_part_edited(part_id: String = "") -> void:
+	## Features were added, changed or taken away (on the design table): the lists read for THAT Part are out of date (C9-3: not every open row's). The open rows of it read their
+	## lists again; the ones shown stay until then. No Part named: every list is out of date.
+	if part_id == "":
+		_features_gen += 1
+	else:
+		_part_edits[part_id] = _edit_gen(part_id) + 1
+		var affected := _features.values().any(func(e): return str(e.get("part_id", "")) == part_id) or _features_loading.values().any(func(tag): return str(tag).split("|")[1] == part_id)
+		if not affected:
+			return # (nothing read or being read for it: the next open row reads it fresh)
 	if not _tree.is_empty():
 		_rebuild_rows()
 
@@ -1137,9 +1154,9 @@ func _request_features(spec_rows: Array, index: Dictionary) -> void:
 		if part_id == "":
 			continue
 		var entry: Dictionary = _features.get(key, {})
-		if not entry.is_empty() and str(entry["part_id"]) == part_id and int(entry["gen"]) == _features_gen:
+		if not entry.is_empty() and str(entry["part_id"]) == part_id and int(entry["gen"]) == _features_gen and int(entry.get("edits", 0)) == _edit_gen(part_id):
 			continue
-		var tag := "%s|%s|%d" % [key, part_id, _features_gen]
+		var tag := "%s|%s|%d|%d" % [key, part_id, _features_gen, _edit_gen(part_id)]
 		if str(_features_loading.get(key, "")) == tag:
 			continue
 		_features_loading[key] = tag
@@ -1149,11 +1166,12 @@ func _request_features(spec_rows: Array, index: Dictionary) -> void:
 func _fetch_features(key: String, part_id: String, tag: String) -> void:
 	var serial := _doc_serial
 	var gen := _features_gen
+	var edits := _edit_gen(part_id)
 	feature_fetches += 1
 	var result := await _get_json("/parts/%s/features" % part_id)
 	if not is_instance_valid(self):
 		return
-	if serial != _doc_serial or gen != _features_gen:
+	if serial != _doc_serial or gen != _features_gen or edits != _edit_gen(part_id):
 		return # (another document replaced this one, or the list is out of date again: a stale answer is dropped; the open row asks again under the new generation)
 	if str(_features_loading.get(key, "")) == tag:
 		_features_loading.erase(key)
@@ -1161,9 +1179,9 @@ func _fetch_features(key: String, part_id: String, tag: String) -> void:
 	if row.is_empty() or str(row.get("resolved_part_id", "")) != part_id:
 		return # (the row went while its list was read)
 	if result["ok"] and result["json"] is Array:
-		_features[key] = {"part_id": part_id, "rows": Model.feature_rows(result["json"]), "gen": gen, "failed": false}
+		_features[key] = {"part_id": part_id, "rows": Model.feature_rows(result["json"]), "gen": gen, "edits": edits, "failed": false}
 	else:
-		_features[key] = {"part_id": part_id, "rows": [], "gen": gen, "failed": true}
+		_features[key] = {"part_id": part_id, "rows": [], "gen": gen, "edits": edits, "failed": true}
 		_set_status("Couldn't load the features of %s: %s" % [str(row.get("name", "that part")), _reason(result)])
 	_rebuild_rows()
 
@@ -1309,6 +1327,8 @@ func _sync_query_row() -> void:
 		var words: Array = Model.query_words(_query)
 		if (words.has(":errors") or words.has(":warnings")) and not bool(_resp.get("status_included", false)):
 			hints.append("Constraint states are unavailable." if _status_unavailable or bool(_resp.get("status_failed", false)) else "Constraint states are still loading.")
+		if words.has(":sketches"):
+			hints.append(":sketches finds sketches on the BUILD tab only: the features read under a part have no type.") # (C9-4: spec 7 gives them none, so none can match)
 		hints.append("Part and assembly names, and the features of parts already opened.")
 	_query_hint.text = " ".join(hints)
 
@@ -1380,6 +1400,8 @@ func _store_open_keys() -> void:
 func note_document_changed(old_doc: String) -> void:
 	## The document got a new file key without being replaced (Save As): its remembered rows follow it. With the tree loaded and changed by the person, what is open now is
 	## stored under the new file; otherwise (the tree stale, never opened, or untouched) the old file's entry is copied as it is.
+	if not _tree.is_empty():
+		_rebuild_rows() # (the root row's name follows the file: a Save As relabels it)
 	var key := _document_key()
 	var old_key: String = scope.key_for_document(old_doc) # (C7-1: a room's tree remembers under `<file>#room:<Part>`, so the old name is the old file's)
 	if key == "" or key == old_key:
@@ -1429,13 +1451,14 @@ func _add_spec_rows() -> void:
 		for f in feats[owner_key]:
 			feature_info["%s#feature:%s" % [owner_key, f["id"]]] = {"owner_key": owner_key, "part_id": str(_features[owner_key]["part_id"]), "id": f["id"], "type": f["type"]}
 	var spec_rows: Array
+	var doc_name: String = scope.document_name(_main) # (spec 3, vectors v4: "Rover <Part 1>" for the World and Table trees; a room's tree keeps its Part's name)
 	if filtering:
-		var found := Model.filtered_rows(_resp, _query, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats)
+		var found := Model.filtered_rows(_resp, _query, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats, {}, {}, doc_name)
 		spec_rows = found["rows"]
 		_unknown_tokens = found["unknown"]
 		_match_count = spec_rows.filter(func(r): return bool(r["match"])).size()
 	else:
-		spec_rows = Model.visible_rows(_resp, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats)
+		spec_rows = Model.visible_rows(_resp, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats, {"document_name": doc_name})
 		_unknown_tokens = []
 		_request_features(spec_rows, index)
 	var first_desc := _descs.size()
@@ -1445,6 +1468,7 @@ func _add_spec_rows() -> void:
 		match str(srow["kind"]):
 			"root":
 				_tree[0]["state"] = srow["state"]
+				_tree[0]["name"] = srow["label"] # (the model's root name: the document's name and the Part's, spec 3; base_name stays the Part's own name)
 				_add_row_line(_tree[0], 0, false, null)
 			"group":
 				_descs.append({"kind": "group", "srow": srow, "inert": filtering, "dim": dim})
@@ -1869,7 +1893,7 @@ func _rebuild_feature_bar() -> void:
 			_bar_hint.text = scope.bar_prompt()
 			return
 		_feature_sel["label"] = str(current["label"]) # (a feature before it was taken back renumbers the ones after it)
-	var sel := _feature_sel.duplicate()
+	var sel := _feature_sel
 	var greyed: PackedStringArray = []
 	for action in scope.feature_actions(_main, owner):
 		var b := Button.new()
@@ -1881,13 +1905,21 @@ func _rebuild_feature_bar() -> void:
 		b.theme_type_variation = &"ButtonAccent"
 		if b.disabled:
 			greyed.append("%s: %s" % [action["label"], action["why"]])
-		b.pressed.connect(_on_feature_action.bind(str(action["id"]), sel))
+		b.pressed.connect(_press_feature_action.bind(str(action["id"])))
 		_bar_buttons.add_child(b)
 	_bar_row = {} # (not an occurrence row: _set_bar_hint and the placements count have nothing to say)
 	_bar_uses = ""
 	_bar_greyed = "; ".join(greyed)
 	var note := "read-only here: edit it on the design table" if scope.kind != Scope.TABLE else ""
 	_bar_hint.text = "%s  ·  of %s%s%s" % [str(sel["label"]), str(owner.get("name", "")), ("  ·  " + note) if note != "" else "", ("  ·  " + _bar_greyed) if _bar_greyed != "" else ""]
+
+
+func _press_feature_action(action_id: String) -> void:
+	## C9-4: the feature row selected NOW, not the one the bar was last built for: a press that comes after the selection moved (a refresh, another row) acts on the current one, or on
+	## nothing when none is selected.
+	if _feature_sel.is_empty():
+		return
+	_on_feature_action(action_id, _feature_sel.duplicate())
 
 
 func _on_feature_action(_action_id: String, _sel: Dictionary) -> void:

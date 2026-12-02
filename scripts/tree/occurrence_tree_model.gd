@@ -480,8 +480,11 @@ static func _collapsed_numbers(node: Dictionary, unsaved: Array) -> Array:
 	return [e, w, unsaved_below(node, unsaved)]
 
 
-static func occurrence_bubble(node: Dictionary, is_open: bool, unsaved: Array):
+static func occurrence_bubble(node: Dictionary, is_open: bool, unsaved: Array, folder_listed: bool = false):
+	## Spec 6 / 14: an open row whose Mates folder is listed shows no bubble (the folder carries its level's mates); an open row without the folder keeps its own level's.
 	if is_open:
+		if folder_listed:
+			return null
 		var m = node.get("mates")
 		return bubble_from(_n(m.get("broken")), _n(m.get("near")), 0) if m is Dictionary else null
 	var nums := _collapsed_numbers(node, unsaved)
@@ -547,27 +550,48 @@ static func node_key(path: Array) -> String:
 static func visible_rows(response: Dictionary, open, grouping: bool, unsaved_part_ids: Array, features: Dictionary = {}, opts: Dictionary = {}) -> Array:
 	## The flat list a client draws for a set of open row keys. Every row: key, kind, depth, label, state, bubble, expandable, open, count, path, hidden, suppressed.
 	## `opts` is for the filter and the restore (spec 11 and 12): "listed" (a Dictionary of keys: only those rows are emitted), "all" (every row that can open is open) and
-	## "trace" (a Dictionary the walk fills: key -> {"parent", "fixed"}); and, C8, "live" (spec 13: the live part's key, features, bodies, surfaces, curves and default planes).
+	## "trace" (a Dictionary the walk fills: key -> {"parent", "fixed"}); C8, "live" (spec 13: the live part's key, features, bodies, surfaces, curves and default planes); and, X11 (vectors v4),
+	## "items" (spec 14: the mate and pattern items fetched per folder key; an open folder whose items are not given lists nothing) and "document_name" (spec 3: the root row's name).
 	var open_set: Dictionary = open if open is Dictionary else {} # (a set: _is_open asks once per row)
 	if open is Array:
 		for k in open:
 			open_set[k] = true
 	var live = opts.get("live")
-	var ctx := {"open": open_set, "all": bool(opts.get("all", false)), "listed": opts.get("listed"), "trace": opts.get("trace"), "grouping": grouping, "unsaved": unsaved_part_ids, "features": features,
+	var ctx := {"open": open_set, "all": bool(opts.get("all", false)), "listed": opts.get("listed"), "trace": opts.get("trace"), "grouping": grouping, "unsaved": unsaved_part_ids, "features": features, "items": opts.get("items", {}),
 		"live": live if live is Dictionary and not (live as Dictionary).is_empty() else null}
 	var rows: Array = []
 	var root_unsaved := unsaved_part_ids.has(str(response.get("part_id", "")))
-	_emit(ctx, rows, _row("", "root", 0, str(response.get("part_name", "")), "unsaved" if root_unsaved else "none", null, false, true, null, [], false, false), null, false)
+	_emit(ctx, rows, _row("", "root", 0, root_label(response, str(opts.get("document_name", ""))), "unsaved" if root_unsaved else "none", null, false, true, null, [], false, false), null, false)
+	if live != null and not (live as Dictionary).is_empty() and str(live.get("key", "")) == "":
+		_add_origin("", 1, ctx, live, rows) # (spec 13, version 4: the Origin folder is the live row's first child)
 	_list_level(children_of(response), "", 1, ctx, rows)
-	if ctx["listed"] == null: # the Mates and Patterns folders are never listed while a filter is on
-		var mates = response.get("mates")
-		if mates is Dictionary and int(mates.get("count", 0)) > 0:
-			_emit(ctx, rows, _row("#mates", "mates_folder", 1, "Mates", "none", folder_bubble(mates), true, _is_open(ctx, "#mates"), int(mates["count"]), null, false, false), "", false)
-		var patterns = response.get("patterns")
-		if patterns is Dictionary and int(patterns.get("count", 0)) > 0:
-			_emit(ctx, rows, _row("#patterns", "patterns_folder", 1, "Patterns", "none", null, true, _is_open(ctx, "#patterns"), int(patterns["count"]), null, false, false), "", false)
+	_add_level_folders(response, "", 1, ctx, rows)
 	_add_tail("", 1, ctx, rows)
 	return rows
+
+
+static func _trim(text: String) -> String:
+	## Python's str.strip(): the same whitespace as the query split (_is_space).
+	var start := 0
+	var end := text.length()
+	while start < end and _is_space(text.unicode_at(start)):
+		start += 1
+	while end > start and _is_space(text.unicode_at(end - 1)):
+		end -= 1
+	return text.substr(start, end - start)
+
+
+static func root_label(response: Dictionary, document_name: String = "") -> String:
+	## Spec 3, "The root row's name" (version 4). `document_name` is passed only for a tree rooted at the document's root Part (never a room's tree). None (empty or only spaces): the
+	## Part's name as it is. Else the document's name alone when the Part's name looks generated or is the same (trimmed, ignoring case), else "Rover <Part 1>".
+	var part_name := str(response.get("part_name", ""))
+	var doc := _trim(document_name)
+	if doc == "":
+		return part_name
+	var part := _trim(part_name)
+	if looks_generated(part) or part.to_lower() == doc.to_lower():
+		return doc
+	return "%s <%s>" % [doc, part]
 
 
 static func _is_open(ctx: Dictionary, key: String) -> bool:
@@ -626,7 +650,7 @@ static func _occurrence_row(node: Dictionary, label: String, depth: int, ctx: Di
 	if not expandable and live != null and key == str(live["key"]) and str(node.get("kind", "")) != "missing":
 		expandable = true # (spec 13: the live row always opens: its Planes folder is always there)
 	var is_open := expandable and _is_open(ctx, key)
-	var bubble = occurrence_bubble(node, is_open, ctx["unsaved"]) if expandable else null
+	var bubble = occurrence_bubble(node, is_open, ctx["unsaved"], is_open and _mates_folder_listed(node, key, ctx)) if expandable else null
 	return _row(key, str(node.get("kind", "part")), depth, label, state_of(node, ctx["unsaved"]), bubble, expandable, is_open, null, node["path"], bool(node.get("hidden", false)), bool(node.get("suppressed", false)))
 
 
@@ -660,15 +684,116 @@ static func _list_node(node: Dictionary, label: String, depth: int, parent_key: 
 	var row := _occurrence_row(node, label, depth, ctx)
 	var shown := _emit(ctx, rows, row, parent_key, bool(node.get("fixed", false)))
 	if shown and bool(row["open"]):
-		_list_level(children_of(node), str(row["key"]), depth + 1, ctx, rows)
-		_add_tail(str(row["key"]), depth + 1, ctx, rows)
+		var key := str(row["key"])
+		var live = ctx["live"]
+		if live != null and key == str(live["key"]):
+			_add_origin(key, depth + 1, ctx, live, rows) # (spec 13, version 4: first, above the child occurrences)
+		_list_level(children_of(node), key, depth + 1, ctx, rows)
+		_add_level_folders(node, key, depth + 1, ctx, rows)
+		_add_tail(key, depth + 1, ctx, rows)
+
+
+# --- a folder per assembly level (spec section 14, X11) ------------------------------------------------------------------------------------------------------
+
+const ITEM_STATES := ["lost", "held", "broken", "near", "suppressed", "none"] ## the item state slot, most severe first
+const MATE_TYPE_LABELS := {"coincident": "Coincident", "concentric": "Concentric", "parallel": "Parallel", "distance": "Distance", "angle": "Angle", "gear": "Gear", "rack_pinion": "Rack and pinion",
+	"screw": "Screw", "limit_distance": "Limit distance", "limit_angle": "Limit angle"}
+const PATTERN_TYPE_LABELS := {"linear": "Linear", "circular": "Circular"}
+
+
+static func _mates_folder_listed(node: Dictionary, key: String, ctx: Dictionary) -> bool:
+	## Whether an open row's Mates folder is listed: its level has mates and no filter leaves the folder out (spec 14's bubble rule).
+	var mates = node.get("mates")
+	if not (mates is Dictionary) or _n(mates.get("count")) <= 0:
+		return false
+	var listed = ctx["listed"]
+	return listed == null or (listed as Dictionary).has(key + "#mates")
+
+
+static func item_state(item: Dictionary) -> String:
+	## One state for a mate or pattern item row, most severe first (ITEM_STATES): a lost mate, a held one (amber even when its listing says broken), broken, near, suppressed.
+	if bool(item.get("lost", false)):
+		return "lost"
+	if bool(item.get("held", false)):
+		return "held"
+	var status := str(item.get("status", "ok")) if item.get("status") != null else "ok"
+	if status == "broken":
+		return "broken"
+	if status == "near":
+		return "near"
+	return "suppressed" if bool(item.get("suppressed", false)) else "none"
+
+
+static func _add_level_folders(node: Dictionary, owner_key: String, depth: int, ctx: Dictionary, rows: Array) -> void:
+	## Under an open assembly row (or the root), after its children: its Mates folder, then its Patterns folder, each with the items the client fetched when it is open.
+	for def in [["mates", "mates_folder", "mate", "Mates"], ["patterns", "patterns_folder", "pattern", "Patterns"]]:
+		var counts = node.get(def[0])
+		if not (counts is Dictionary) or _n(counts.get("count")) <= 0:
+			continue
+		var fkey := "%s#%s" % [owner_key, def[0]]
+		var opened := _is_open(ctx, fkey)
+		var bubble = folder_bubble(counts) if def[0] == "mates" else null
+		if not _emit(ctx, rows, _row(fkey, str(def[1]), depth, str(def[3]), "none", bubble, true, opened, _n(counts.get("count")), null, false, false), owner_key, false) or not opened:
+			continue
+		for item in (ctx["items"] as Dictionary).get(fkey, []):
+			_emit(ctx, rows, _row("%s#item:%s" % [fkey, str(item["id"])], str(def[2]), depth + 1, str(item["label"]), item_state(item), null, false, false, null, null, false, bool(item.get("suppressed", false))), fkey, false)
+
+
+static func mate_names(mates: Array) -> Array:
+	## Spec 14: one level's `/mates` entries, in the listing's order -> their labels. A Symmetric mate (exactly two references, the first a mid-plane, the second not) is "Symmetric N", any
+	## other mate with a mid-plane reference "Width N", the rest the type's label and N: the count, up to and including this one, of the mates named the same way.
+	var out: Array = []
+	for i in mates.size():
+		var m: Dictionary = mates[i]
+		var n := 0
+		var label := ""
+		if _is_symmetric(m):
+			label = "Symmetric"
+			for j in i + 1:
+				n += 1 if _is_symmetric(mates[j]) else 0
+		elif _is_width(m):
+			label = "Width"
+			for j in i + 1:
+				n += 1 if _is_width(mates[j]) else 0
+		else:
+			label = str(MATE_TYPE_LABELS.get(str(m.get("type", "")), str(m.get("type", ""))))
+			for j in i + 1:
+				n += 1 if str(mates[j].get("type", "")) == str(m.get("type", "")) and not _is_width(mates[j]) and not _is_symmetric(mates[j]) else 0
+		out.append("%s %d" % [label, n])
+	return out
+
+
+static func _midplane(ref) -> bool:
+	return ref is Dictionary and ref.get("midplane") != null
+
+
+static func _is_symmetric(mate: Dictionary) -> bool:
+	var refs = mate.get("references")
+	return refs is Array and refs.size() == 2 and _midplane(refs[0]) and not _midplane(refs[1])
+
+
+static func _is_width(mate: Dictionary) -> bool:
+	var refs = mate.get("references")
+	return refs is Array and refs.any(func(r): return _midplane(r)) and not _is_symmetric(mate)
+
+
+static func pattern_names(patterns: Array) -> Array:
+	## Spec 14: one level's `/component-patterns` entries -> "Linear 1", "Circular 1", "Linear 2": the type's label (another type as written) and its count so far.
+	var out: Array = []
+	for i in patterns.size():
+		var type_ := str(patterns[i].get("pattern_type", ""))
+		var n := 0
+		for j in i + 1:
+			n += 1 if str(patterns[j].get("pattern_type", "")) == type_ else 0
+		out.append("%s %d" % [str(PATTERN_TYPE_LABELS.get(type_, type_)), n])
+	return out
 
 
 # --- the live part (spec section 13, C8) --------------------------------------------------------------------------------------------------------------------
 
 const FEATURE_STATES := ["lost_reference", "moved_reference", "pending_detail", "rolled_back", "hidden", "none"] ## section 13's state slot, most severe first
 const DEFAULT_PLANES := [["xy", "XY plane"], ["xz", "XZ plane"], ["yz", "YZ plane"]]
-const LIVE_FOLDERS := [["bodies", "Bodies", "body"], ["planes", "Planes", ""], ["surfaces", "Surfaces", "surface"], ["curves", "Curves", "curve"]] ## [name, label, the item kind]
+const LIVE_FOLDERS := [["bodies", "Bodies", "body"], ["planes", "Planes", ""], ["surfaces", "Surfaces", "surface"], ["curves", "Curves", "curve"]] ## [name, label, the item kind] (Origin is first and apart: _add_origin)
 
 
 static func feature_state(f: Dictionary) -> String:
@@ -701,24 +826,33 @@ static func _add_tail(owner_key: String, depth: int, ctx: Dictionary, rows: Arra
 		_add_features(owner_key, depth, ctx, rows)
 
 
+static func _add_origin(owner_key: String, depth: int, ctx: Dictionary, live: Dictionary, rows: Array) -> void:
+	## Spec 13, version 4: the Origin folder, always listed, the live row's FIRST child (above its child occurrences); it holds the three default planes. The Planes folder keeps only the
+	## plane features.
+	var fkey := "%s#origin" % owner_key
+	var opened := _is_open(ctx, fkey)
+	if not _emit(ctx, rows, _row(fkey, "origin_folder", depth, "Origin", "none", null, true, opened, DEFAULT_PLANES.size(), null, false, false), owner_key, false) or not opened:
+		return
+	var hidden: Dictionary = live.get("default_planes_hidden", {})
+	for p in DEFAULT_PLANES:
+		var h := bool(hidden.get(p[0], false))
+		_emit(ctx, rows, _row("%s#plane:%s" % [owner_key, p[0]], "default_plane", depth + 1, str(p[1]), "hidden" if h else "none", null, false, false, null, null, h, false), fkey, false)
+
+
 static func _add_live(owner_key: String, depth: int, ctx: Dictionary, live: Dictionary, rows: Array) -> void:
 	var feats: Array = live.get("features", [])
 	var contents := {"bodies": live.get("bodies", []), "surfaces": live.get("surfaces", []), "curves": live.get("curves", [])}
 	for def in LIVE_FOLDERS:
 		var name: String = def[0]
 		var plane_features: Array = feats.filter(func(f): return str(f.get("type", "")) == "create_plane")
-		var count: int = DEFAULT_PLANES.size() + plane_features.size() if name == "planes" else (contents[name] as Array).size()
-		if count == 0 and name != "planes":
-			continue
+		var count: int = plane_features.size() if name == "planes" else (contents[name] as Array).size()
+		if count == 0:
+			continue # (version 4: Planes is shown only when there are plane features, like Bodies)
 		var fkey := "%s#%s" % [owner_key, name]
 		var opened := _is_open(ctx, fkey)
 		if not _emit(ctx, rows, _row(fkey, "%s_folder" % name, depth, str(def[1]), "none", null, true, opened, count, null, false, false), owner_key, false) or not opened:
 			continue
 		if name == "planes":
-			var hidden: Dictionary = live.get("default_planes_hidden", {})
-			for p in DEFAULT_PLANES:
-				var h := bool(hidden.get(p[0], false))
-				_emit(ctx, rows, _row("%s#plane:%s" % [owner_key, p[0]], "default_plane", depth + 1, str(p[1]), "hidden" if h else "none", null, false, false, null, null, h, false), fkey, false)
 			for f in plane_features:
 				_emit(ctx, rows, _row(plane_feature_key(owner_key, str(f["id"])), "feature", depth + 1, str(f["label"]), feature_state(f), null, false, false, null, null, bool(f.get("hidden", false)), false), fkey, false, f.get("type"))
 		else:
@@ -764,7 +898,7 @@ static func build_actions(row: Dictionary, ctx: Dictionary) -> Array:
 			out.append(_act("hide", "Show" if hidden else "Hide", filters_ok, OLD_BACKEND_WHY)) # (it hides the feature that made it)
 		"default_plane":
 			out.append(_act("hide", "Show" if hidden else "Hide")) # (the three reference planes show and hide together)
-		"bodies_folder", "planes_folder", "surfaces_folder", "curves_folder":
+		"origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder":
 			var category := str(ctx.get("category", ""))
 			out.append(_act("hide", "Hide" if category == "all" else "Show", filters_ok and category != "", OLD_BACKEND_WHY if not filters_ok else "nothing of the kind to show or hide"))
 		"root":
@@ -888,10 +1022,10 @@ static func reveal_keys(response: Dictionary, path: Array, grouping: bool) -> Ar
 
 # --- filter (section 11) ---------------------------------------------------------------------------------------------------------------------------------------
 
-const ERROR_STATES := ["missing", "cycle", "broken", "over_constrained", "lost_reference"] ## the bubble's `error` set (lost_reference is the live part's, spec 13)
-const WARNING_STATES := ["near", "moved_reference"]
-const FILTER_TOKENS := [":missing", ":errors", ":warnings", ":unsaved", ":fixed", ":hidden", ":suppressed", ":parts", ":assemblies", ":features", ":sketches"]
-const NON_MATCHING_KINDS := ["root", "group", "mates_folder", "patterns_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
+const ERROR_STATES := ["missing", "cycle", "broken", "over_constrained", "lost_reference", "lost"] ## the red states (lost_reference is the live part's, spec 13; lost and broken also an item's, spec 14)
+const WARNING_STATES := ["near", "moved_reference", "held"] ## the amber states (held and near also an item's)
+const FILTER_TOKENS := [":missing", ":errors", ":warnings", ":unsaved", ":fixed", ":hidden", ":suppressed", ":parts", ":assemblies", ":features", ":sketches", ":mates"]
+const NON_MATCHING_KINDS := ["root", "group", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
 
 
 static func parse_query(query: String) -> Dictionary:
@@ -947,14 +1081,15 @@ static func _token_met(token: String, row: Dictionary, fixed: bool) -> bool:
 		":assemblies": return row["kind"] == "assembly"
 		":features": return row["kind"] == "feature"
 		":sketches": return row.get("type") == "sketch"
+		":mates": return row["kind"] == "mate"
 	return false
 
 
-static func filtered_rows(response: Dictionary, query: String, open: Array, grouping: bool, unsaved_part_ids: Array, features: Dictionary = {}, live: Dictionary = {}) -> Dictionary:
+static func filtered_rows(response: Dictionary, query: String, open: Array, grouping: bool, unsaved_part_ids: Array, features: Dictionary = {}, live: Dictionary = {}, items: Dictionary = {}, document_name: String = "") -> Dictionary:
 	## {"rows", "unknown"} (spec 11): section 7's rows narrowed to the root, the matches and their ancestors, every row with `match`. An empty query is no filter (the rows
 	## for `open`, every match false). The open keys are not changed: the caller keeps its own.
 	if _words(query).is_empty():
-		var plain: Array = visible_rows(response, open, grouping, unsaved_part_ids, features, {"live": live})
+		var plain: Array = visible_rows(response, open, grouping, unsaved_part_ids, features, {"live": live, "items": items, "document_name": document_name})
 		for r in plain:
 			r["match"] = false
 		return {"rows": plain, "unknown": []}
@@ -962,7 +1097,7 @@ static func filtered_rows(response: Dictionary, query: String, open: Array, grou
 	var terms: Array = parsed["terms"]
 	var tokens: Array = parsed["tokens"]
 	var trace := {}
-	var everything: Array = visible_rows(response, [], grouping, unsaved_part_ids, features, {"all": true, "trace": trace, "live": live})
+	var everything: Array = visible_rows(response, [], grouping, unsaved_part_ids, features, {"all": true, "trace": trace, "live": live, "items": items, "document_name": document_name})
 	var matches := {}
 	if not terms.is_empty() or not tokens.is_empty():
 		for r in everything:
@@ -981,7 +1116,7 @@ static func filtered_rows(response: Dictionary, query: String, open: Array, grou
 	for k in listed:
 		if k != "":
 			opened[trace[k]["parent"]] = true # a listed row is open when something below it is listed
-	var rows: Array = visible_rows(response, opened, grouping, unsaved_part_ids, features, {"listed": listed, "live": live})
+	var rows: Array = visible_rows(response, opened, grouping, unsaved_part_ids, features, {"listed": listed, "live": live, "items": items, "document_name": document_name})
 	for r in rows:
 		r["match"] = matches.has(r["key"])
 	return {"rows": rows, "unknown": parsed["unknown"]}
@@ -990,7 +1125,7 @@ static func filtered_rows(response: Dictionary, query: String, open: Array, grou
 # --- remembered open rows (section 12) -------------------------------------------------------------------------------------------------------------------------
 
 const MAX_STORED_KEYS := 2000
-const OPEN_KINDS := ["assembly", "part", "group", "mates_folder", "patterns_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
+const OPEN_KINDS := ["assembly", "part", "group", "mates_folder", "patterns_folder", "origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder"]
 
 
 static func restore_open_keys(response: Dictionary, stored: Array, limit: int = MAX_STORED_KEYS, live: Dictionary = {}) -> Array:

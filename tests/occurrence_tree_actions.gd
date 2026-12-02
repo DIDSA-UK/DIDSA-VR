@@ -547,7 +547,7 @@ func b7_checks() -> void:
 	await frames(3)
 	hold_tree = false
 	await settle()
-	check("B7: the answer for the document that was left is dropped: the tree is the new document's", window._resp.get("part_name", "") == "New" and window._tree[0]["name"] == "New")
+	check("B7: the answer for the document that was left is dropped: the tree is the new document's", window._resp.get("part_name", "") == "New" and str(window._tree[0]["name"]).contains("New"))
 	check("...the new document's rows are restored, not the old one's, and the old one's entry is untouched", bool(Model.find_row(window._tree, ["s1"])["expanded"]) and not bool(Model.find_row(window._tree, ["s2"])["expanded"]) and settings.tree_open_keys(doc_a) == ["s2"] and settings.tree_open_keys(doc_b) == ["s1"])
 
 	# --- the same with the window closed while the old answer is in flight (nothing starts a newer load until it is opened again)
@@ -564,7 +564,7 @@ func b7_checks() -> void:
 	tree_name = "Rig"
 	window.open()
 	await settle()
-	check("...and opening the window loads the new document, with its rows restored", window._tree[0]["name"] == "Rig" and bool(Model.find_row(window._tree, ["s2"])["expanded"]))
+	check("...and opening the window loads the new document, with its rows restored", str(window._tree[0]["name"]).contains("Rig") and bool(Model.find_row(window._tree, ["s2"])["expanded"]))
 	main._opened_native_path = doc_b
 
 	# --- rows the person changed before the first answer are not overwritten by a restore

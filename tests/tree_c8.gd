@@ -56,8 +56,9 @@ func _initialize() -> void:
 	check("review: a hidden fillet (it changes a body, it makes none) leaves no hidden Body row; a hidden cut neither", f_hidden["bodies"].size() == 2 and BuildTree.live_part([{"type": "extrude", "id": "c", "extrude_type": "cut"}], ["Extrude 1"], [], ["c"], [], false)["bodies"].is_empty())
 	var cuts := [{"type": "revolve", "id": "r", "mode": "cut"}, {"type": "loft", "id": "l", "mode": "cut"}, {"type": "sweep", "id": "w", "mode": "cut"}, {"type": "revolve", "id": "r2", "mode": "boss"}]
 	check("review: a hidden revolve, loft or sweep in cut mode leaves no Body row either (their flag is `mode`); a boss one does", BuildTree.live_part(cuts, BuildTree.names(cuts), [], ["r", "l", "w", "r2"], [], false)["bodies"].map(func(b): return b["id"]) == ["r2"])
-	var rows: Array = Model.visible_rows({"part_id": "P", "part_name": "Part", "kind": "part", "children": []}, ["#bodies", "#planes"], false, [], {}, {"live": live})
-	check("the model lists them: root, Bodies (3), Planes (3 + 1), then the six features", rows.map(func(r): return r["kind"]) == ["root", "bodies_folder", "body", "body", "body", "planes_folder", "default_plane", "default_plane", "default_plane", "feature", "feature", "feature", "feature", "feature", "feature", "feature"] and rows[5]["count"] == 4)
+	var rows: Array
+	rows = Model.visible_rows({"part_id": "P", "part_name": "Part", "kind": "part", "children": []}, ["#origin", "#bodies", "#planes"], false, [], {}, {"live": live})
+	check("the model lists them (X11, vectors v4): root, Origin (3 default planes) first, Bodies (3), Planes (the 1 plane feature only), then the six features", rows.map(func(r): return r["kind"]) == ["root", "origin_folder", "default_plane", "default_plane", "default_plane", "bodies_folder", "body", "body", "body", "planes_folder", "feature", "feature", "feature", "feature", "feature", "feature", "feature"] and rows[1]["count"] == 3 and rows[9]["count"] == 1 and rows[1]["key"] == "#origin")
 
 	# --- pure: the bar's actions
 	var feature_row := {"kind": "feature", "hidden": false}
@@ -97,8 +98,8 @@ func _initialize() -> void:
 	line_of(table, "Fillet 1").get_child(2).pressed.emit()
 	await rig.frames(3)
 	check("a moved reference reads amber in the bar", tree._bar_hint.get_theme_color("font_color") == tree.tokens.warn and tree._bar_hint.text.contains("may have moved") and bar_button(table, "Fix") != null)
-	# the Planes folder and a default plane
-	tree._build_open["#planes"] = true
+	# the Origin folder (the three default planes, X11) and a default plane
+	tree._build_open["#origin"] = true
 	tree._rebuild_rows()
 	await rig.frames(2)
 	line_of(table, "XY plane").get_child(2).pressed.emit()
@@ -109,12 +110,26 @@ func _initialize() -> void:
 	await rig.frames(4)
 	check("...pressing it shows the three reference planes and the bar then offers Hide", table.build.visibility.is_on(preload("res://scripts/design_table/visibility.gd").REFERENCE_PLANES) and bar_button(table, "Hide") != null)
 	# the selection follows a pick in 3D or the drawer (build.select) after a folder row was pressed
-	line_of(table, "Planes").get_child(2).pressed.emit()
+	line_of(table, "Origin").get_child(2).pressed.emit()
 	await rig.frames(3)
-	check("review: a folder row pressed is the selection (its Hide / Show in the bar)", bar_button(table, "Edit") == null and tree._bar_hint.text.begins_with("Planes"))
+	check("review: a folder row pressed is the selection (its Hide / Show in the bar)", bar_button(table, "Edit") == null and tree._bar_hint.text.begins_with("Origin"))
+	check("X11: the Origin folder's bar is the three reference planes' Hide (they are shown) and pressing it hides them; Planes is not listed (no plane feature)", bar_button(table, "Hide") != null and line_of(table, "Planes") == null)
+	bar_button(table, "Hide").pressed.emit()
+	await rig.frames(4)
+	check("...the planes are hidden and the bar offers Show", not table.build.visibility.is_on(preload("res://scripts/design_table/visibility.gd").REFERENCE_PLANES) and bar_button(table, "Show") != null)
 	table.build.select("ex_a")
 	await rig.frames(3)
-	check("...then a feature selected from outside the list (a 3D pick, the drawer) takes the bar back (Edit is there, the folder no longer reads selected)", bar_button(table, "Edit") != null and not line_of(table, "Planes").get_child(2).button_pressed)
+	check("...then a feature selected from outside the list (a 3D pick, the drawer) takes the bar back (Edit is there, the folder no longer reads selected)", bar_button(table, "Edit") != null and not line_of(table, "Origin").get_child(2).button_pressed)
+	# C8-3: a `changed` that is not a new selection keeps a folder pressed while a feature is still selected; a new selection clears it
+	tree._build_key = "#origin"
+	table.build.changed.emit()
+	await rig.frames(2)
+	check("X11, C8-3: any other change with the feature still selected keeps the pressed folder (%s)" % tree._build_key, tree._build_key == "#origin")
+	table.build.select("ch_a")
+	await rig.frames(2)
+	check("...a different feature selected clears it", tree._build_key == tree.NO_KEY)
+	table.build.select("ex_a")
+	await rig.frames(2)
 	# a body
 	tree._build_open["#bodies"] = true
 	tree._rebuild_rows()

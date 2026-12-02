@@ -93,6 +93,14 @@ func document_key(main) -> String:
 	return key_for_document(str(main.tree_document_key()) if main != null and main.has_method("tree_document_key") else "")
 
 
+func document_name(main) -> String:
+	## The `document_name` input of spec 3 (the root row's "Rover <Part 1>"): given only for a tree rooted at the document's root Part, so not for a room's tree (rooted at the
+	## room's Part, which keeps its own name). "" = none.
+	if kind == ROOM:
+		return ""
+	return str(main.tree_document_name()) if main != null and main.has_method("tree_document_name") else ""
+
+
 func key_for_document(doc: String) -> String:
 	## The key this scope's rows are remembered under for the document `doc` (a file path; "" = none).
 	if doc == "":
