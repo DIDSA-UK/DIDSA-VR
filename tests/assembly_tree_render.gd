@@ -100,7 +100,7 @@ func table_tree_rows() -> void:
 		await process_frame
 	var bar: Array = table.tree._bar_buttons.get_children()
 	var bar_cut := bar.filter(func(b): return clipped(b))
-	check("the design table's tree: the PARTS bar's buttons show their whole labels (%s; cut: %s)" % [", ".join(bar.map(func(b): return b.text)), ", ".join(bar_cut.map(func(b): return b.text))], bar.size() == 8 and bar_cut.is_empty())
+	check("the design table's tree: the PARTS bar's buttons show their whole labels (%s; cut: %s)" % [", ".join(bar.map(func(b): return b.text)), ", ".join(bar_cut.map(func(b): return b.text))], bar.size() == 9 and bar_cut.is_empty()) # (D8 added Frame)
 	table.close()
 
 

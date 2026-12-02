@@ -147,15 +147,16 @@ func _initialize() -> void:
 
 	# --- 4. folder bubble order, extras freed
 	win._resp = {}
-	win._descs.append({"kind": "folder", "srow": {"key": "#mates", "kind": "mates_folder", "label": "Mates", "count": 5, "depth": 1, "bubble": {"count": 2, "level": "error"}}})
+	win._descs.append({"kind": "folder", "srow": {"key": "#mates", "kind": "mates_folder", "label": "Mates", "count": 5, "depth": 1, "open": false, "bubble": {"count": 2, "level": "error"}}})
 	win._rows_scroll.scroll_vertical = int(win._rows_scroll.get_v_scroll_bar().max_value)
 	win._layout_pool(true)
 	await frames(1)
 	var folder_line = null
 	for l in win.visible_lines():
-		if (l.get_meta("folder") as Label).visible:
+		if str((l.get_meta("desc", {}) as Dictionary).get("kind", "")) == "folder":
 			folder_line = l
-	check("4. a Mates folder line wears its count after the label ([label, bubble])", folder_line != null and folder_line.get_child(3) == folder_line.get_meta("folder") and folder_line.get_child(4) == folder_line.get_meta("bubble") and (folder_line.get_meta("bubble") as Label).text == "2")
+	check("4. a Mates folder line (D8: a row that opens) wears its count in its name and its bubble after it ([arrow, name, bubble])", folder_line != null and (folder_line.get_child(2) as Button).text.begins_with("Mates (5)") and (folder_line.get_child(1) as Button).text == ">"
+		and (folder_line.get_meta("bubble") as Label).get_index() > 2 and (folder_line.get_meta("bubble") as Label).visible and (folder_line.get_meta("bubble") as Label).text == "2")
 	win._rebuild_rows()
 	win._rows_scroll.scroll_vertical = 0
 	await frames(2)
