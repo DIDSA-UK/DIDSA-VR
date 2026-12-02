@@ -150,9 +150,9 @@ func _initialize() -> void:
 		closed_rows[1]["bubble"] == {"level": "error", "count": 1} and open_rows[1]["bubble"] == null and open_rows[3]["kind"] == "mates_folder" and open_rows[3]["key"] == "sub#mates" and open_rows[3]["bubble"] == {"level": "error", "count": 1})
 	# C8-1 / C8-2
 	var feats := [{"type": "extrude", "id": "ex"}, {"type": "extrude", "id": "ey"}]
-	var made := BuildTree.live_part(feats, BuildTree.names(feats), ["ex#2", "ex#10", "ex", "ey"], [], [], false)["bodies"]
+	var made: Array = BuildTree.live_part(feats, BuildTree.names(feats), ["ex#2", "ex#10", "ex", "ey"], [], [], false)["bodies"]
 	check("C8-1: a feature's split bodies are ordered by their number (ex, ex#2, ex#10), not as text (%s)" % str(made.map(func(b): return b["id"])), made.map(func(b): return b["id"]) == ["ex", "ex#2", "ex#10", "ey"] and made.map(func(b): return b["label"]) == ["Body 1", "Body 2", "Body 3", "Body 4"])
-	var unlisted := BuildTree.live_part(feats, BuildTree.names(feats), ["zz", "aa#2", "ey", "aa#10", "ex"], [], [], false)["bodies"]
+	var unlisted: Array = BuildTree.live_part(feats, BuildTree.names(feats), ["zz", "aa#2", "ey", "aa#10", "ex"], [], [], false)["bodies"]
 	check("C8-2: bodies of a feature that is not listed come after the listed ones, in the order given (and a feature's own together), not by the text of their ids (%s)" % str(unlisted.map(func(b): return b["id"])),
 		unlisted.map(func(b): return b["id"]) == ["ex", "ey", "zz", "aa#2", "aa#10"])
 
