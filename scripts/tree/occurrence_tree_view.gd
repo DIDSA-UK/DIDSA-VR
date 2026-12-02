@@ -2727,10 +2727,30 @@ func _create_folder(owner: String, fname: String, ids: Array, from_id: String = 
 		func() -> void:
 			await _folder_call(HTTPClient.METHOD_DELETE, owner, id, null)
 			if from_id != "":
-				await _folder_call(HTTPClient.METHOD_PATCH, owner, from_id, {"occurrence_ids": from_ids}), # (it was in another folder: back there)
+				var now := _folder_members_now(from_id, from_ids) # (its members as the tree shows them now, not as they were: others may have been added since)
+				if not now.is_empty():
+					for o in ids:
+						if not now.has(o):
+							now.append(o)
+					await _folder_call(HTTPClient.METHOD_PATCH, owner, from_id, {"occurrence_ids": now}), # (it was in another folder: back there; a folder that is gone stays gone)
 		func() -> void:
 			await _make_folder(owner, fname, ids, id))
 	return id
+
+
+func _folder_members_now(id: String, fallback: Array, node: Dictionary = {}) -> Array:
+	## The member list the tree currently shows for folder `id` (looked for through the whole answer), [] if no level has it; `fallback` if the answer is not there to read.
+	if _tree.is_empty() or _resp.is_empty():
+		return fallback.duplicate()
+	var level: Dictionary = _resp if node.is_empty() else node
+	for f in Model.node_folders(level):
+		if _fid(str(f.get("id", ""))) == _fid(id):
+			return (f.get("occurrence_ids", []) as Array).duplicate()
+	for child in Model.children_of(level):
+		var found := _folder_members_now(id, [], child)
+		if not found.is_empty():
+			return found
+	return []
 
 
 func _rebuild_ufolder_bar() -> void:
