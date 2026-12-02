@@ -633,7 +633,7 @@ func _rebuild_rows() -> void:
 	_none_label.visible = _tree.is_empty() and not _build_mode()
 	_sync_query_row()
 	if _hover_mark != "" or _aimed_part() != null:
-		_hover_mark = _part_mark(_aimed_part()) if _laser_free() else "" # (D8: the rows changed under a resting laser: the band follows to the row listed now)
+		_hover_mark = _part_mark(_aimed_part()) if _laser_free() and is_open() else "" # (D8: the rows changed under a resting laser: the band follows to the row listed now)
 	_layout_pool(true)
 	_rebuild_bar()
 
@@ -1572,11 +1572,23 @@ func _on_line_hover(line: HBoxContainer, inside: bool) -> void:
 func _process(delta: float) -> void:
 	super(delta)
 	var on_panel: bool = surface != null and bool(surface.get("hovering")) and is_open()
-	if _laser_was_on_panel and not on_panel and (_hover_key != "" or str(_hover_want.get("row", "")) != ""):
-		hover_row("") # (the laser left the panel: no row will see it go)
-		for line in _pool:
-			line.set_meta("hover_id", "")
+	if _laser_was_on_panel and not on_panel:
+		_forget_row_hover()
+		if _hover_key != "" or str(_hover_want.get("row", "")) != "":
+			hover_row("") # (the laser left the panel: no row will see it go)
 	_laser_was_on_panel = on_panel
+
+
+func _forget_row_hover() -> void:
+	## The laser is off the panel: no line is under it, and the viewport is told so (a motion outside it), so the row it was on gets its exit and a return onto that same
+	## row its entry again (LaserSurface pushes motion only while the laser is on the panel).
+	for line in _pool:
+		line.set_meta("hover_id", "")
+	if _viewport != null and is_instance_valid(_viewport):
+		var away := InputEventMouseMotion.new()
+		away.position = Vector2(-10, -10)
+		away.global_position = away.position
+		_viewport.push_input(away)
 
 
 func hover_row(desc_id: String) -> void:
@@ -1713,7 +1725,12 @@ func _on_closed() -> void:
 	_hover_key = ""
 	_hover_want = {}
 	_hover_mark = ""
+	_forget_row_hover()
+	var had_item := not _item_sel.is_empty()
 	_clear_item_selection()
+	if had_item:
+		_layout_pool(true) # (the row drawn pressed is drawn plain again: it is not selected when the tree opens next)
+		_rebuild_bar()
 
 
 func _exit_tree() -> void:

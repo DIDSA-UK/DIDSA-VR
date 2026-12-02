@@ -360,12 +360,16 @@ func _initialize() -> void:
 	world.hover_row("")
 	await wait_ms(150)
 	# (review fixes)
-	world.hover_row("r:s1/occ_box")
+	for l in world._pool:
+		if world._desc_id(l.get_meta("desc", {})) == "r:s1/occ_box":
+			world._on_line_hover(l, true) # (the laser enters the row, as mouse_entered would)
 	await wait_ms(150)
+	check("7. (setup) entering a row through its line lights it", world.hover_lit() == [box])
 	world._laser_was_on_panel = true # (the laser was on the panel; the next frame finds it gone, as when it slides off the edge)
 	await frames(2)
 	await wait_ms(150)
 	check("7. the laser sliding off the panel's edge (no row sees it go) puts the light out", world.hover_lit().is_empty())
+	check("7. ...and no line still counts as under the laser (a return onto the same row is an entry again)", world._pool.all(func(l): return str(l.get_meta("hover_id", "")) == ""))
 	var line: HBoxContainer = null
 	var other := -1
 	for l in world._pool:
@@ -458,6 +462,13 @@ func _initialize() -> void:
 	world.close()
 	await frames(2)
 	check("10. closing this tree puts it out and ends the item selection", main._mates_tool.mate_highlight_entries().is_empty() and world._item_sel.is_empty())
+	var pressed_items := 0
+	for l in world._pool:
+		var dd: Dictionary = l.get_meta("desc", {})
+		if not dd.is_empty() and str(dd["kind"]) == "item" and (l.get_child(2) as Button).button_pressed:
+			pressed_items += 1
+	check("10. ...its row is drawn plain again (not pressed when the tree opens next)", pressed_items == 0 and not desc_of("s2#mates#item:m1").is_empty())
+	check("10. ...and no line keeps a hover from before the close", world._pool.all(func(l): return str(l.get_meta("hover_id", "")) == ""))
 
 	main.queue_free()
 	await frames(2)
