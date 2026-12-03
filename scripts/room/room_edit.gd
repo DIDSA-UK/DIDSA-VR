@@ -350,8 +350,9 @@ func mates_naming(owner_part_id: String, occurrence_id: String) -> int:
 	return count
 
 
-func delete_occurrence(owner_part_id: String, occurrence_id: String) -> Dictionary:
-	## Takes a placed part off its owner Part. {ok, error, snapshot (the occurrence as it was, for restore), mates_removed}.
+func delete_occurrence(owner_part_id: String, occurrence_id: String, placement: Dictionary = {}) -> Dictionary:
+	## Takes a placed part off its owner Part. {ok, error, snapshot (the occurrence as it was, for restore), mates_removed}. D9 (spec 15): `placement` ({folder_id, before}, from the tree)
+	## joins the snapshot, so the restore puts it back in its folder and its place.
 	var rows := await occurrences_of(owner_part_id, true)
 	var snapshot := {}
 	for row in rows:
@@ -359,6 +360,9 @@ func delete_occurrence(owner_part_id: String, occurrence_id: String) -> Dictiona
 			snapshot = (row as Dictionary).duplicate(true)
 	if snapshot.is_empty():
 		return {"ok": false, "error": "That part is not in the backend's assembly (already deleted?).", "snapshot": {}, "mates_removed": 0}
+	for k in ["folder_id", "before"]:
+		if str(placement.get(k, "")) != "":
+			snapshot[k] = str(placement[k])
 	var mates := await mates_naming(owner_part_id, occurrence_id)
 	var r: Dictionary = await api.request(HTTPClient.METHOD_DELETE, "/document/parts/%s/occurrences/%s" % [owner_part_id, occurrence_id], null)
 	forget(owner_part_id)
@@ -370,10 +374,14 @@ func delete_occurrence(owner_part_id: String, occurrence_id: String) -> Dictiona
 func restore_occurrence(owner_part_id: String, snapshot: Dictionary) -> Dictionary:
 	## Puts a deleted (or undone-added) occurrence back with its old id and everything it had. Mates the delete removed do not come back.
 	var body := {}
-	for key in ["id", "external_ref", "resolved_part_id", "name_override", "transform", "suppressed", "hidden", "fixed", "color"]:
+	for key in ["id", "external_ref", "resolved_part_id", "name_override", "transform", "suppressed", "hidden", "fixed", "color", "folder_id", "before"]:
 		if snapshot.has(key):
 			body[key] = snapshot[key]
 	var r: Dictionary = await api.request(HTTPClient.METHOD_POST, "/document/parts/%s/occurrences" % owner_part_id, body)
+	if not r["ok"] and (body.has("folder_id") or body.has("before")):
+		body.erase("folder_id") # (its folder or the sibling it sat before is gone: the part itself still comes back, loose and last)
+		body.erase("before")
+		r = await api.request(HTTPClient.METHOD_POST, "/document/parts/%s/occurrences" % owner_part_id, body)
 	forget(owner_part_id)
 	return {"ok": bool(r["ok"]), "error": "" if r["ok"] else "Couldn't put it back: %s" % str(r["error"])}
 

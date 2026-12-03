@@ -247,10 +247,11 @@ static func group_member_paths(resp: Dictionary, group_key: String) -> Array:
 			return []
 		node = next
 	var siblings := Model.children_of(node)
-	for entry in Model.plan_level(siblings, true):
-		var members: Array = entry["members"]
-		if bool(entry["group"]) and str(siblings[members[0]].get("occurrence_id", "")) == first:
-			return members.map(func(i) -> Array: return parent_path + [str(siblings[i]["occurrence_id"])])
+	for top in Model.level_plan(node, true):
+		for entry in (top["items"] if top.has("folder") else [top]): # (version 5: a group inside a user folder)
+			var members: Array = entry["members"]
+			if bool(entry["group"]) and str(siblings[members[0]].get("occurrence_id", "")) == first:
+				return members.map(func(i) -> Array: return parent_path + [str(siblings[i]["occurrence_id"])])
 	return []
 
 

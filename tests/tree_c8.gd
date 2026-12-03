@@ -58,7 +58,7 @@ func _initialize() -> void:
 	check("review: a hidden revolve, loft or sweep in cut mode leaves no Body row either (their flag is `mode`); a boss one does", BuildTree.live_part(cuts, BuildTree.names(cuts), [], ["r", "l", "w", "r2"], [], false)["bodies"].map(func(b): return b["id"]) == ["r2"])
 	var rows: Array
 	rows = Model.visible_rows({"part_id": "P", "part_name": "Part", "kind": "part", "children": []}, ["#origin", "#bodies", "#planes"], false, [], {}, {"live": live})
-	check("the model lists them (X11, vectors v4): root, Origin (3 default planes) first, Bodies (3), Planes (the 1 plane feature only), then the six features", rows.map(func(r): return r["kind"]) == ["root", "origin_folder", "default_plane", "default_plane", "default_plane", "bodies_folder", "body", "body", "body", "planes_folder", "feature", "feature", "feature", "feature", "feature", "feature", "feature"] and rows[1]["count"] == 3 and rows[9]["count"] == 1 and rows[1]["key"] == "#origin")
+	check("the model lists them (X11, vectors v4): root, Origin (3 default planes) first, Bodies (3), Planes (the 1 plane feature only), then the seven features, the rollback bar before the first rolled-back one (D9)", rows.map(func(r): return r["kind"]) == ["root", "origin_folder", "default_plane", "default_plane", "default_plane", "bodies_folder", "body", "body", "body", "planes_folder", "feature", "feature", "feature", "feature", "rollback_bar", "feature", "feature", "feature"] and rows[1]["count"] == 3 and rows[9]["count"] == 1 and rows[1]["key"] == "#origin")
 
 	# --- pure: the bar's actions
 	var feature_row := {"kind": "feature", "hidden": false}

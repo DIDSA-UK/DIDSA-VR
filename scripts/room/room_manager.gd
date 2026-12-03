@@ -287,7 +287,10 @@ func add_file_to_room(room: Node, path: String) -> bool:
 	return true
 
 
-func delete_occurrence(owner_part_id: String, occurrence_id: String, label: String) -> Dictionary:
+var folder_remap := Callable() ## the tree's old-to-new folder id map (D9), set by the view that deletes
+
+
+func delete_occurrence(owner_part_id: String, occurrence_id: String, label: String, placement: Dictionary = {}) -> Dictionary:
 	## Deletes a placed part from its owner Part (cascading its Mates, which the answer counts) and refreshes whatever shows it: the room for that Part, or
 	## the world. One undo step puts it back (not the Mates). Returns the editor's answer.
 	if _busy_edit:
@@ -298,7 +301,7 @@ func delete_occurrence(owner_part_id: String, occurrence_id: String, label: Stri
 		status.emit("Deleting needs the backend.")
 		return {"ok": false}
 	_busy_edit = true
-	var result: Dictionary = await e.delete_occurrence(owner_part_id, occurrence_id)
+	var result: Dictionary = await e.delete_occurrence(owner_part_id, occurrence_id, placement)
 	if not result["ok"]:
 		_busy_edit = false
 		status.emit(str(result["error"]))
@@ -561,6 +564,9 @@ func _replay(owner_part_id: String, occurrence_id: String, snapshot: Dictionary,
 	if e == null or snapshot.is_empty():
 		return
 	if put_back:
+		if folder_remap.is_valid() and snapshot.has("folder_id"):
+			snapshot = snapshot.duplicate()
+			snapshot["folder_id"] = str(folder_remap.call(str(snapshot["folder_id"]))) # (a folder deleted and un-deleted meanwhile has a new id)
 		var r: Dictionary = await e.restore_occurrence(owner_part_id, snapshot)
 		if not r["ok"]:
 			status.emit(str(r["error"]))

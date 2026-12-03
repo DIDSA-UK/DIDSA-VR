@@ -71,14 +71,14 @@ func run_robustness() -> void:
 	check("a local Fix writes the flag into the held answer and drops the old constraint", old["children"][0]["fixed"] and old["children"][0]["constraint"] == null and Model.state_of(old["children"][0], []) == "fixed")
 
 
-const SKIPPED_KINDS := [] ## kinds this model does not implement, skipped by name, never by default (X11: vectors v4; every kind runs, so nothing is skipped)
+const SKIPPED_KINDS := [] ## kinds this model does not implement, skipped by name, never by default (D9: vectors v5; every kind runs, so nothing is skipped)
 
 
 func run_vectors() -> void:
 	## tests/fixtures/assembly_tree_vectors.json: DIDSA-CAD's golden vectors for docs/assembly-tree/spec.md, copied unchanged (tests/fixtures/README.md).
 	var f := FileAccess.open("res://tests/fixtures/assembly_tree_vectors.json", FileAccess.READ)
 	var doc: Dictionary = JSON.parse_string(f.get_as_text())
-	check("the vectors file is the version this model implements, with the same state order", int(doc["version"]) == 4 and doc["states"] == Model.STATES)
+	check("the vectors file is the version this model implements, with the same state order", int(doc["version"]) == 5 and doc["states"] == Model.STATES)
 	var failed := 0
 	var ran := {}
 	var skipped := 0
@@ -95,6 +95,27 @@ func run_vectors() -> void:
 				var got: Array = Model.visible_rows(tree, c["open"], bool(c["grouping"]), c["unsaved_part_ids"], c["features"], {"document_name": str(c.get("document_name", ""))})
 				diff = first_difference(got, c["expected"])
 				ok = diff == ""
+			"user_folders":
+				var uf_opts := {"document_name": str(c.get("document_name", "")), "items": c.get("items", {})}
+				if c.get("live") != null:
+					uf_opts["live"] = c["live"]
+				var got_uf: Array = Model.visible_rows(tree, c["open"], bool(c["grouping"]), c["unsaved_part_ids"], c.get("features", {}), uf_opts)
+				diff = first_difference(got_uf, c["expected"])
+				ok = diff == ""
+			"user_folders_filter":
+				var uff: Dictionary = Model.filtered_rows(tree, c["query"], c["open"], bool(c["grouping"]), c["unsaved_part_ids"], c.get("features", {}), c.get("live", {}), c.get("items", {}), str(c.get("document_name", "")))
+				diff = first_difference(uff["rows"], c["expected"]["rows"])
+				if diff == "" and not same(uff["unknown"], c["expected"]["unknown"]):
+					diff = "unknown: got %s want %s" % [JSON.stringify(uff["unknown"]), JSON.stringify(c["expected"]["unknown"])]
+				ok = diff == ""
+			"user_folders_restore":
+				var uf_kept: Array = Model.restore_open_keys(tree, c["stored"], int(c["limit"]), c.get("live", {}))
+				ok = same(uf_kept, c["expected"])
+				diff = "got %s want %s" % [JSON.stringify(uf_kept), JSON.stringify(c["expected"])]
+			"user_folders_reveal":
+				var uf_keys: Array = Model.reveal_keys(tree, c["path"], bool(c["grouping"]))
+				ok = same(uf_keys, c["expected"])
+				diff = "got %s want %s" % [JSON.stringify(uf_keys), JSON.stringify(c["expected"])]
 			"live_part":
 				var live_got: Array = Model.visible_rows(tree, c["open"], bool(c["grouping"]), c["unsaved_part_ids"], c["features"], {"live": c["live"], "document_name": str(c.get("document_name", ""))})
 				diff = first_difference(live_got, c["expected"])
@@ -148,14 +169,14 @@ func run_vectors() -> void:
 			failed += 1
 			print("VECTOR FAILED ", c["name"], ": ", diff)
 		check("vector %s" % c["name"], ok)
-	var wanted := {"rows": 30, "reveal": 6, "filter": 33, "restore": 7, "live_part": 18, "live_part_filter": 17, "live_part_restore": 4, "level_folders": 7, "level_folders_filter": 11,
-		"level_folders_restore": 2, "root_name": 8, "mate_names": 1, "pattern_names": 1} ## the cases per kind in version 4: a kind that silently ran fewer fails here
+	var wanted := {"rows": 30, "reveal": 6, "filter": 33, "restore": 7, "live_part": 23, "live_part_filter": 19, "live_part_restore": 5, "level_folders": 7, "level_folders_filter": 11,
+		"level_folders_restore": 2, "root_name": 8, "mate_names": 1, "pattern_names": 1, "user_folders": 9, "user_folders_filter": 6, "user_folders_restore": 1, "user_folders_reveal": 4} ## the cases per kind in version 5: a kind that silently ran fewer fails here
 	var counts_ok := true
 	for kind in wanted:
 		if int(ran.get(kind, 0)) < int(wanted[kind]):
 			counts_ok = false
 			print("VECTOR KIND SHORT ", kind, ": ran ", ran.get(kind, 0), " want ", wanted[kind])
-	check("every one of the %d vector cases run passes (every v4 kind: rows, reveal, filter, restore, live_part x3, level_folders x3, root_name, mate_names, pattern_names; %d skipped by name)" % [doc["cases"].size() - skipped, skipped], failed == 0 and skipped == 0 and counts_ok)
+	check("every one of the %d vector cases run passes (every v5 kind: rows, reveal, filter, restore, live_part x3, level_folders x3, user_folders x4, root_name, mate_names, pattern_names; %d skipped by name)" % [doc["cases"].size() - skipped, skipped], failed == 0 and skipped == 0 and counts_ok)
 
 
 func _initialize() -> void:

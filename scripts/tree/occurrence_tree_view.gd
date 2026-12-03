@@ -100,6 +100,11 @@ var _items_gen := 0 ## bumped by every structure tree answer and another documen
 var _items_loading: Dictionary = {} ## "<Part id>|<what>" -> the read in flight's tag
 var item_fetches := 0 ## how many listings were asked for (tests read it)
 var _item_sel: Dictionary = {} ## the selected mate or pattern row: {key, folder_key, owner_key, part_id, what, id, label}; {} = none (never set with an occurrence or feature row)
+var _ufolder_sel: Dictionary = {} ## D9: the selected user folder (spec 15): {key, owner_key, part_id, id, name, count}; {} = none (never set with an occurrence, feature or item row)
+var _move_pick: Dictionary = {} ## D9: the bar is choosing a folder for this occurrence ("Move to folder"): {path, id, owner}; {} = not choosing
+var _folder_ids: Dictionary = {} ## D9: a folder's old id -> the id it has now (an undo that puts a deleted folder back makes a new one: the older steps still name the old id)
+var _folder_busy := false ## a folder call is out: another waits (one edit at a time, as the room manager's)
+var folder_calls := 0 ## how many folder calls were sent (tests read it)
 var _item_delete_armed := "" ## the mate row key whose Delete was pressed once
 var _item_delete_until_ms := 0
 var _cues: Node3D ## D8: occurrence_tree_cues.gd, what this tree draws in the world
@@ -429,7 +434,10 @@ func _reveal(path: Array, force: bool = false) -> void:
 	var serial := _doc_serial # (a document switch while a level is fetched ends this reveal: it must not touch the new document; a Refresh of the same one does not)
 	if _endpoint_active():
 		for key in Model.reveal_keys(_resp, path, _grouping()):
-			if str(key).contains("#group:") and not _open_groups.has(key):
+			if str(key).contains("#folder:") and not _open_folders.has(key):
+				_open_folders[key] = true # (a user folder holding the part opens too, or the row stays unlisted)
+				changed = true
+			elif str(key).contains("#group:") and not _open_groups.has(key):
 				_open_groups[key] = true # (the group a row sits in opens too; the ancestors open below. mark_stale() clears _open_groups, so a switch during the awaits drops these)
 				changed = true
 	for ancestor in Model.ancestors_paths(path):
@@ -996,6 +1004,23 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 			if bool(srow["suppressed"]) or bool(d.get("dim", false)):
 				nb.modulate = Color(1, 1, 1, 0.5)
 			_bind_bubble(line, null)
+		"ufolder":
+			var srow: Dictionary = d["srow"]
+			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
+			_show_arrow(arrow, bool(srow["expandable"]), bool(srow["open"]), bool(d.get("inert", false)))
+			folder.visible = false
+			nb.visible = true
+			nb.toggle_mode = true
+			nb.set_pressed_no_signal(str(_ufolder_sel.get("key", "")) == str(srow["key"]))
+			nb.icon = UiIcons.texture("files", 28)
+			nb.text = "%s (%d)" % [str(srow["label"]), int(srow["count"])]
+			var uhint := Model.state_hint_short(str(srow["state"]))
+			if uhint != "":
+				nb.text += "  · %s" % uhint
+			_tint_state(nb, {"state": srow["state"]})
+			if bool(srow["suppressed"]) or bool(srow["hidden"]) or bool(d.get("dim", false)):
+				nb.modulate = Color(1, 1, 1, 0.5)
+			_bind_bubble(line, srow["bubble"])
 		"group":
 			var srow: Dictionary = d["srow"]
 			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
@@ -1087,6 +1112,8 @@ static func _desc_id(d: Dictionary) -> String:
 			return "x:" + str(d["srow"]["key"])
 		"item":
 			return "i:" + str(d["srow"]["key"])
+		"ufolder":
+			return "u:" + str(d["srow"]["key"])
 	return "f:" + str(d["srow"]["key"])
 
 
@@ -1106,7 +1133,7 @@ func _press_is_stale(line: HBoxContainer) -> bool:
 		return false
 	var nb: Button = line.get_child(2)
 	if nb.toggle_mode:
-		nb.set_pressed_no_signal(not d.is_empty() and ((str(d["kind"]) == "row" and _has_selected and _selected == (d["row"] as Dictionary).get("path", [])) or (str(d["kind"]) == "build" and _build_row_selected(d["srow"])) or (str(d["kind"]) == "feature" and str(_feature_sel.get("key", "")) == str(d["srow"]["key"])) or (str(d["kind"]) == "item" and str(_item_sel.get("key", "")) == str(d["srow"]["key"]))))
+		nb.set_pressed_no_signal(not d.is_empty() and ((str(d["kind"]) == "row" and _has_selected and _selected == (d["row"] as Dictionary).get("path", [])) or (str(d["kind"]) == "build" and _build_row_selected(d["srow"])) or (str(d["kind"]) == "feature" and str(_feature_sel.get("key", "")) == str(d["srow"]["key"])) or (str(d["kind"]) == "item" and str(_item_sel.get("key", "")) == str(d["srow"]["key"])) or (str(d["kind"]) == "ufolder" and str(_ufolder_sel.get("key", "")) == str(d["srow"]["key"]))))
 	return true
 
 
@@ -1131,6 +1158,8 @@ func _on_line_arrow(line: HBoxContainer) -> void:
 		_toggle_group(str(d["srow"]["key"]))
 	elif str(d["kind"]) == "folder":
 		_toggle_folder(str(d["srow"]["key"]))
+	elif str(d["kind"]) == "ufolder":
+		_toggle_ufolder(str(d["srow"]["key"]))
 	_store_open_keys()
 
 
@@ -1147,6 +1176,8 @@ func _on_line_name(line: HBoxContainer) -> void:
 		_on_feature_pressed(d)
 	elif str(d["kind"]) == "item":
 		_on_item_pressed(d)
+	elif str(d["kind"]) == "ufolder":
+		_on_ufolder_pressed(d)
 	elif str(d["kind"]) == "group" and not _filtering():
 		_open_touched = true
 		_toggle_group(str(d["srow"]["key"])) # (a group's name opens it too: it is not a selection)
@@ -1325,7 +1356,7 @@ func _item_inputs(index: Dictionary, everywhere: bool) -> Dictionary:
 			for what in [Items.MATES, Items.PATTERNS]:
 				keys.append(Items.folder_key(str(owner_key), what))
 	else:
-		keys = _open_folders.keys()
+		keys = _open_folders.keys().filter(func(k) -> bool: return Items.folder_what(str(k)) != "") # (a user folder's key is not a level folder's)
 	for fkey in keys:
 		var part := _owner_part(Items.folder_owner(str(fkey)), index)
 		var entry: Dictionary = _items.get("%s|%s" % [part, Items.folder_what(str(fkey))], {})
@@ -1421,6 +1452,8 @@ func _item_nodes(sel: Dictionary) -> Array:
 
 
 func _clear_item_selection() -> void:
+	_ufolder_sel = {} # (D9: every place that ends a selection ends a folder's too; so does a pending Move to folder)
+	_move_pick = {}
 	if _item_sel.is_empty():
 		return
 	var key := str(_item_sel.get("key", ""))
@@ -1934,6 +1967,8 @@ func _restore_open_rows(resp: Dictionary, rows: Array) -> void:
 	for k in Model.restore_open_keys(resp, stored):
 		if str(k).contains("#group:"):
 			_open_groups[k] = true
+		elif str(k).contains("#folder:"):
+			_open_folders[k] = true # (D9: a user folder, spec 15: its key is an open key)
 		elif Items.folder_what(str(k)) != "":
 			_open_folders[k] = true # (D8: a Mates / Patterns folder, spec 14: folder keys are open keys)
 		elif index.has(k):
@@ -2031,6 +2066,10 @@ func _add_spec_rows() -> void:
 				_descs.append({"kind": "folder", "srow": srow, "inert": filtering, "dim": dim}) # (D8: they open; their items are read from the level's listing when they do)
 			"mate", "pattern":
 				_descs.append({"kind": "item", "srow": srow, "inert": filtering, "dim": dim})
+			"folder":
+				_descs.append({"kind": "ufolder", "srow": srow, "inert": filtering, "dim": dim}) # (D9, spec 15: a user folder)
+			"rollback_bar":
+				pass # (the BUILD tab's: _add_build_rows; the spec's World, Table and Room rows have no live part)
 			"feature":
 				var info: Dictionary = feature_info.get(str(srow["key"]), {})
 				if not info.is_empty():
@@ -2040,7 +2079,7 @@ func _add_spec_rows() -> void:
 				if row.is_empty():
 					continue
 				row["state"] = srow["state"] # (drawn from the latest unsaved set, not the one the row was built with)
-				var has_children := not (row["children"] as Array).is_empty() or int(row.get("feature_count", 0)) > 0 # (C9: a part with features opens to them)
+				var has_children := not (row["children"] as Array).is_empty() or int(row.get("feature_count", 0)) > 0 or bool(row.get("has_folders", false)) # (C9: a part with features opens to them; D9: a level with folders)
 				_add_row_line(row, depth, bool(srow["expandable"]) and has_children, srow["bubble"])
 				if filtering:
 					var d: Dictionary = _descs.back()
@@ -2065,6 +2104,8 @@ func _mark_room_rows(first_desc: int, inside: Dictionary, ways: Dictionary) -> v
 				key = str(d["srow"]["key"])
 			"feature":
 				key = str(d["info"]["owner_key"]) # (a part's features are in the room when the part is)
+			"ufolder":
+				key = str(d["srow"]["key"]) # (D9: lit when one of its members is the room's Part, as a group is)
 			_:
 				pass # (the Mates and Patterns folders belong to the assembly, not to a room)
 		var level_item := str(d["kind"]) == "folder" or str(d["kind"]) == "item"
@@ -2398,6 +2439,12 @@ func _rebuild_bar() -> void:
 	if row.is_empty() and not _feature_sel.is_empty():
 		_rebuild_feature_bar()
 		return
+	if row.is_empty() and not _ufolder_sel.is_empty():
+		_rebuild_ufolder_bar()
+		return
+	if not row.is_empty() and not _move_pick.is_empty() and _move_pick["path"] == row.get("path", []):
+		_rebuild_move_bar(row)
+		return
 	if row.is_empty():
 		_bar_row = {}
 		_bar_uses = ""
@@ -2415,6 +2462,10 @@ func _rebuild_bar() -> void:
 		extra_why = str(extras[0]["why"]) # (Table and Bring greyed for one reason: said once, "Table, Bring: ...", so the hint stays short on the PARTS tab's narrow bar)
 		greyed.append("%s: %s" % [", ".join(PackedStringArray(extras.map(func(a) -> String: return str(a["label"])))), extra_why])
 	var actions: Array = Model.actions_for(row, ctx)
+	var at_delete := actions.map(func(a) -> String: return str(a["id"])).find("delete")
+	for fa in _folder_row_actions(row): # (D9: before Delete, which stays the bar's last button)
+		actions.insert(at_delete if at_delete >= 0 else actions.size(), fa)
+		at_delete += 1 if at_delete >= 0 else 0
 	var at_isolate := actions.map(func(a) -> String: return str(a["id"])).find("isolate")
 	actions.insert(at_isolate + 1, {"id": "frame", "label": "Frame", "enabled": not nodes.is_empty(), "why": "" if not nodes.is_empty() else "nothing of it is on screen"}) # (D8, R3: after Isolate)
 	for action in extras + actions: # (C6: the scope's own first: the Table scope's Table and Bring)
@@ -2565,6 +2616,354 @@ func _on_item_action(action_id: String, room: Dictionary) -> void:
 			_rebuild_rows()
 
 
+# --- user folders (D9, spec 15): the bar's actions on D1's calls, one undo step each --------------------------------------------------------------------------------
+
+func _folders_ok() -> bool:
+	return _endpoint_active() and not _endpoint_missing
+
+
+func _folder_row_actions(row: Dictionary) -> Array:
+	## Move to folder on an occurrence row, New folder on the root and on an assembly row (the owner Part is the level's own).
+	var out: Array = []
+	if not _folders_ok():
+		return out # (the per-level fallback of an older backend has no folders: nothing is offered, so no greyed note either)
+	if str(row.get("id", "")) != "":
+		out.append({"id": "move_folder", "label": "Move to folder", "enabled": true, "why": ""})
+	if str(row.get("id", "")) == "" or str(row.get("node_kind", "")) == "assembly":
+		out.append({"id": "new_folder", "label": "New folder", "enabled": true, "why": ""})
+	return out
+
+
+func _level_owner(row: Dictionary) -> String:
+	## The Part whose level a row's own children are: the root's, or the row's resolved Part ("" = not known).
+	return _root_part_id if str(row.get("id", "")) == "" else str(row.get("resolved_part_id", ""))
+
+
+func _fid(id: String) -> String:
+	var guard := 0
+	while _folder_ids.has(id) and guard < 100:
+		id = str(_folder_ids[id])
+		guard += 1
+	return id
+
+
+func _folder_call(method: int, owner: String, folder_id: String, body) -> Dictionary:
+	## One of spec 15's calls on the level's Part; the answer is what a failure says. A success drops every tree answer read before it (a fresh read follows) and the
+	## listings that may now differ.
+	folder_calls += 1
+	var path := "/parts/%s/tree-folders" % owner + ("/" + _fid(folder_id) if folder_id != "" else "")
+	var result := await _request_json(method, path, body)
+	if not is_instance_valid(self):
+		return {"ok": false, "error": ""}
+	if result["ok"]:
+		_mutation_seq += 1
+		request_refresh()
+	else:
+		_set_status("Couldn't change the folder: %s" % (str(result.get("detail", "")) if str(result.get("detail", "")) != "" else str(result["error"])))
+	return result
+
+
+func _push_folder_undo(label: String, undo: Callable, redo: Callable) -> void:
+	var stack = _main.get("command_stack") if _main != null else null
+	if stack != null:
+		stack.push(label, undo, redo, true) # (the stack marks the document unsaved)
+	elif _main != null and _main.has_method("mark_dirty"):
+		_main.mark_dirty()
+
+
+func _clean_folder_name(text: String) -> String:
+	var t := Model._trim(text)
+	return t.left(80) if t.length() > 80 else t
+
+
+func _make_folder(owner: String, fname: String, ids: Array, old_id: String = "") -> String:
+	## Creates a folder; returns its id ("" on a failure). `old_id` (a redo or an undo of a delete): the folder it stands for is now this one.
+	var r := await _folder_call(HTTPClient.METHOD_POST, owner, "", {"name": fname, "occurrence_ids": ids})
+	if not r["ok"] or not (r["json"] is Dictionary):
+		return ""
+	var id := str(r["json"].get("id", ""))
+	if old_id != "" and id != "":
+		_folder_ids[old_id] = id
+	return id
+
+
+func _new_folder_from(row: Dictionary) -> void:
+	## New folder on the root / an assembly row: an empty folder in that level. New folder through Move to folder (below) makes it with the occurrence in it.
+	var owner := _level_owner(row)
+	if owner == "" or _main == null:
+		return
+	_ask_folder_name("Folder", "New folder", "Create", func(fname: String) -> void:
+		await _create_folder(owner, fname, []))
+
+
+var name_hook := Callable() ## tests only: (initial, title) -> the name typed, answered instead of the popup keyboard
+
+
+func _ask_folder_name(initial: String, title: String, confirm: String, on_name: Callable) -> void:
+	if name_hook.is_valid():
+		var typed := _clean_folder_name(str(name_hook.call(initial, title)))
+		if typed != "":
+			await on_name.call(typed)
+		return
+	_main.open_keyboard_for(initial, func(text: String) -> void:
+		var fname := _clean_folder_name(text)
+		if fname == "":
+			return
+		await on_name.call(fname),
+		{"mode": "full", "title": title, "confirm_label": confirm})
+
+
+func _create_folder(owner: String, fname: String, ids: Array, from_id: String = "", from_ids: Array = []) -> String:
+	if _folder_busy:
+		_set_status("Still working on the last folder change, try again in a moment.")
+		return ""
+	_folder_busy = true
+	var id := await _make_folder(owner, fname, ids)
+	_folder_busy = false
+	if id == "":
+		return ""
+	_set_status("Made folder %s." % fname)
+	_push_folder_undo("new folder %s" % fname,
+		func() -> void:
+			await _folder_call(HTTPClient.METHOD_DELETE, owner, id, null)
+			if from_id != "":
+				var now := _folder_members_now(from_id, from_ids) # (its members as the tree shows them now, not as they were: others may have been added since)
+				if not now.is_empty():
+					for o in ids:
+						if not now.has(o):
+							now.append(o)
+					await _folder_call(HTTPClient.METHOD_PATCH, owner, from_id, {"occurrence_ids": now}), # (it was in another folder: back there; a folder that is gone stays gone)
+		func() -> void:
+			await _make_folder(owner, fname, ids, id))
+	return id
+
+
+func _folder_members_now(id: String, fallback: Array, node: Dictionary = {}) -> Array:
+	## The member list the tree currently shows for folder `id` (looked for through the whole answer), [] if no level has it; `fallback` if the answer is not there to read.
+	if _tree.is_empty() or _resp.is_empty():
+		return fallback.duplicate()
+	var level: Dictionary = _resp if node.is_empty() else node
+	for f in Model.node_folders(level):
+		if _fid(str(f.get("id", ""))) == _fid(id):
+			return (f.get("occurrence_ids", []) as Array).duplicate()
+	for child in Model.children_of(level):
+		var found := _folder_members_now(id, [], child)
+		if not found.is_empty():
+			return found
+	return []
+
+
+func _rebuild_ufolder_bar() -> void:
+	## The bar of a selected user folder: Rename and Delete (its parts stay where they are).
+	var sel := _ufolder_sel
+	var node := Model.node_at(_resp, Items.owner_path(str(sel["owner_key"]))) if _folders_ok() else {}
+	var folder := {}
+	for f in Model.node_folders(node):
+		if _fid(str(f.get("id", ""))) == _fid(str(sel["id"])):
+			folder = f
+	if folder.is_empty():
+		_clear_item_selection() # (the folder went: a refresh without it, deleted, another document)
+		_bar_row = {}
+		_bar_hint.text = scope.bar_prompt()
+		return
+	sel["name"] = str(folder.get("name", ""))
+	sel["count"] = (Model.folder_members(node).filter(func(m): return m["folder"] == folder)[0]["members"] as Array).size()
+	for def in [["rename_folder", "Rename"], ["delete_folder", "Delete"]]:
+		var b := Button.new()
+		b.text = str(def[1])
+		b.custom_minimum_size = Vector2(0, ROW_HEIGHT * 0.9)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", tokens.font_small)
+		if str(def[0]) == "delete_folder":
+			b.theme_type_variation = &"ButtonDanger"
+		b.pressed.connect(_on_ufolder_action.bind(str(def[0])))
+		_bar_buttons.add_child(b)
+	_bar_row = {}
+	_bar_uses = ""
+	_bar_greyed = ""
+	var used := int(sel.get("placements", 1))
+	_bar_hint.text = "%s  ·  folder, %d part%s  ·  Delete keeps the parts%s" % [str(sel["name"]), int(sel["count"]), "" if int(sel["count"]) == 1 else "s", ("  ·  shown under all %d placements of its assembly" % used) if used > 1 else ""]
+
+
+func _on_ufolder_pressed(d: Dictionary) -> void:
+	## A folder's name selects it (the bar: Rename, Delete) and opens or closes it; pressing the selected one again clears the selection.
+	var key := str(d["srow"]["key"])
+	var was := str(_ufolder_sel.get("key", ""))
+	_clear_item_selection()
+	_feature_sel = {}
+	_has_selected = false
+	_selected = []
+	if was != key:
+		var at := key.rfind("#folder:")
+		var owner_key := key.left(at)
+		var index := Model.index_rows(_tree[0]["children"] as Array)
+		var owner_row: Dictionary = _tree[0] if owner_key == "" else index.get(owner_key, {})
+		_ufolder_sel = {"key": key, "owner_key": owner_key, "part_id": _owner_part(owner_key, index), "id": key.substr(at + "#folder:".length()), "name": str(d["srow"]["label"]), "count": int(d["srow"]["count"]),
+			"placements": maxi(1, int(owner_row.get("placements", 1)))}
+	if not _filtering():
+		_open_touched = true
+		_toggle_ufolder(key)
+		_store_open_keys()
+	else:
+		_rebuild_rows()
+
+
+func _toggle_ufolder(key: String) -> void:
+	if _open_folders.has(key):
+		_open_folders.erase(key)
+	else:
+		_open_folders[key] = true
+	_rebuild_rows()
+
+
+func _on_ufolder_action(action_id: String) -> void:
+	## The selected folder NOW (a press after the selection moved acts on the current one).
+	if _ufolder_sel.is_empty() or _folder_busy:
+		return
+	var sel := _ufolder_sel.duplicate()
+	var owner := str(sel["part_id"])
+	var id := str(sel["id"])
+	var fname := str(sel["name"])
+	if owner == "":
+		return
+	match action_id:
+		"rename_folder":
+			_ask_folder_name(fname, "Rename %s" % fname, "Rename", func(text: String) -> void:
+				if text == fname:
+					return
+				_folder_busy = true
+				var r := await _folder_call(HTTPClient.METHOD_PATCH, owner, id, {"name": text})
+				_folder_busy = false
+				if not r["ok"]:
+					return
+				_push_folder_undo("rename folder %s" % text,
+					func() -> void:
+						await _folder_call(HTTPClient.METHOD_PATCH, owner, id, {"name": fname}),
+					func() -> void:
+						await _folder_call(HTTPClient.METHOD_PATCH, owner, id, {"name": text})))
+		"delete_folder":
+			var node := Model.node_at(_resp, Items.owner_path(str(sel["owner_key"])))
+			var ids: Array = []
+			for f in Model.node_folders(node):
+				if _fid(str(f.get("id", ""))) == _fid(id):
+					ids = (f.get("occurrence_ids", []) as Array).duplicate()
+			_folder_busy = true
+			var r := await _folder_call(HTTPClient.METHOD_DELETE, owner, id, null)
+			_folder_busy = false
+			if not r["ok"]:
+				return
+			_clear_item_selection()
+			_open_folders.erase(str(sel["key"]))
+			_set_status("Deleted folder %s; its %d part%s stay%s where they are." % [fname, ids.size(), "" if ids.size() == 1 else "s", "s" if ids.size() == 1 else ""])
+			_push_folder_undo("delete folder %s" % fname,
+				func() -> void:
+					await _make_folder(owner, fname, ids, id),
+				func() -> void:
+					await _folder_call(HTTPClient.METHOD_DELETE, owner, id, null))
+			_rebuild_rows()
+
+
+func _rebuild_move_bar(row: Dictionary) -> void:
+	## "Move to folder": the bar lists this level's folders, New folder, No folder (when it is in one) and Cancel.
+	var path: Array = row.get("path", [])
+	var node := Model.node_at(_resp, path.slice(0, path.size() - 1))
+	var occ := str(row.get("id", ""))
+	var here := str(Model.folder_of(node, occ).get("id", ""))
+	var choices: Array = []
+	for f in Model.node_folders(node):
+		if str(f.get("id", "")) != here:
+			choices.append(["to:" + str(f.get("id", "")), str(f.get("name", ""))])
+	choices.append(["new", "New folder..."])
+	if here != "":
+		choices.append(["none", "No folder"])
+	choices.append(["cancel", "Cancel"])
+	for c in choices:
+		var b := Button.new()
+		b.text = str(c[1])
+		b.custom_minimum_size = Vector2(0, ROW_HEIGHT * 0.9)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", tokens.font_small)
+		b.pressed.connect(_on_move_choice.bind(str(c[0]), row))
+		_bar_buttons.add_child(b)
+	_bar_row = {}
+	_bar_uses = ""
+	_bar_greyed = ""
+	_bar_hint.text = "Move %s to a folder%s" % [str(row.get("name", "")), ("  ·  now in " + str(Model.folder_of(node, occ).get("name", ""))) if here != "" else ""]
+
+
+func _on_move_choice(choice: String, row: Dictionary) -> void:
+	if _move_pick.is_empty() or _move_pick["path"] != row.get("path", []) or _folder_busy:
+		return
+	var pick := _move_pick.duplicate()
+	_move_pick = {}
+	var owner := str(pick["owner"])
+	var occ := str(pick["id"])
+	var path: Array = pick["path"]
+	var node := Model.node_at(_resp, path.slice(0, path.size() - 1))
+	if choice == "cancel" or owner == "" or node.is_empty():
+		_rebuild_bar()
+		return
+	if choice == "new":
+		var src := Model.folder_of(node, occ)
+		var src_id := str(src.get("id", ""))
+		var src_ids: Array = (src.get("occurrence_ids", []) as Array).duplicate()
+		_ask_folder_name("Folder", "New folder for %s" % str(row.get("name", "")), "Create", func(fname: String) -> void:
+			await _create_folder(owner, fname, [occ], src_id, src_ids))
+		_rebuild_bar()
+		return
+	var from_f := Model.folder_of(node, occ)
+	var from_id := str(from_f.get("id", ""))
+	var from_ids: Array = (from_f.get("occurrence_ids", []) as Array).duplicate()
+	var to_id := choice.trim_prefix("to:") if choice.begins_with("to:") else ""
+	var to_ids: Array = []
+	for f in Model.node_folders(node):
+		if str(f.get("id", "")) == to_id:
+			to_ids = (f.get("occurrence_ids", []) as Array).duplicate()
+	if to_id == from_id:
+		_rebuild_bar()
+		return
+	var fname := str(row.get("name", "the part"))
+	var do_it := func() -> bool:
+		if to_id != "":
+			var added: Array = to_ids.duplicate()
+			added.append(occ) # (adding a member takes it out of any other folder: spec 15)
+			return bool((await _folder_call(HTTPClient.METHOD_PATCH, owner, to_id, {"occurrence_ids": added}))["ok"])
+		var kept := from_ids.filter(func(x) -> bool: return str(x) != occ)
+		return bool((await _folder_call(HTTPClient.METHOD_PATCH, owner, from_id, {"occurrence_ids": kept}))["ok"])
+	var undo_it := func() -> void:
+		if from_id != "":
+			await _folder_call(HTTPClient.METHOD_PATCH, owner, from_id, {"occurrence_ids": from_ids}) # (back in its old folder, so out of the other)
+		else:
+			await _folder_call(HTTPClient.METHOD_PATCH, owner, to_id, {"occurrence_ids": to_ids})
+	_folder_busy = true
+	var ok: bool = await do_it.call()
+	_folder_busy = false
+	if not ok:
+		_rebuild_bar()
+		return
+	_set_status("Moved %s %s." % [fname, "into a folder" if to_id != "" else "out of its folder"])
+	_push_folder_undo("move %s to a folder" % fname, undo_it, func() -> void: await do_it.call())
+	_rebuild_bar()
+
+
+func _occurrence_place(row: Dictionary) -> Dictionary:
+	## What a delete's undo needs to put the occurrence back where it was (spec 15): its folder and the sibling that followed it.
+	if not _endpoint_active():
+		return {}
+	var path: Array = row.get("path", [])
+	var node := Model.node_at(_resp, path.slice(0, maxi(0, path.size() - 1)))
+	var occ := str(row.get("id", ""))
+	var out := {}
+	var kids := Model.children_of(node)
+	for i in kids.size():
+		if str(kids[i].get("occurrence_id", "")) == occ and i + 1 < kids.size():
+			out["before"] = str(kids[i + 1].get("occurrence_id", ""))
+	var folder := Model.folder_of(node, occ)
+	if not folder.is_empty():
+		out["folder_id"] = str(folder.get("id", ""))
+	return out
+
+
 func _press_feature_action(action_id: String) -> void:
 	## C9-4: the feature row selected NOW, not the one the bar was last built for: a press that comes after the selection moved (a refresh, another row) acts on the current one, or on
 	## nothing when none is selected.
@@ -2658,6 +3057,11 @@ func _on_bar_action(action_id: String, row: Dictionary, room: Dictionary) -> voi
 				_main.room_manager.toggle_room(room["part_id"], room["label"], room["parent_part_id"], room["occurrence_id"])
 		"delete":
 			_on_delete_pressed(row)
+		"move_folder":
+			_move_pick = {"path": path, "id": occ, "owner": owner}
+			_rebuild_bar()
+		"new_folder":
+			_new_folder_from(row)
 		"frame":
 			frame_nodes(scope.row_nodes(_main, path), label)
 		_:
@@ -2845,7 +3249,8 @@ func _on_delete_pressed(row: Dictionary) -> void:
 		_delete_armed = ""
 		_delete_mates = 0
 		_delete_used = 0
-		await _main.room_manager.delete_occurrence(owner, occ, str(row.get("name", "that part")))
+		_main.room_manager.folder_remap = Callable(self, "_fid")
+		await _main.room_manager.delete_occurrence(owner, occ, str(row.get("name", "that part")), _occurrence_place(row)) # (D9: its folder and place go with the undo)
 		_has_selected = false
 		_selected = []
 		request_refresh()

@@ -28,10 +28,62 @@ var _serving := 0
 func configure(url: String, key: String) -> void:
 	backend_url = url
 	api_key = key
+	_insert_ok = -1 # (another backend may answer differently)
 
 
 func is_configured() -> bool:
 	return not backend_url.is_empty() and not api_key.is_empty()
+
+
+var insert_before_provider := Callable() ## D9 (spec 13, D3): () -> the first rolled-back feature's id, or "" when nothing is rolled back (the table's build tree sets it)
+var _insert_ok := -1 ## -1 = not asked yet, 0 = the backend's /health does not list feature.insert_before, 1 = it does
+
+
+static func creates_feature(method: int, path: String) -> bool:
+	## The calls spec 13 says take `insert_before`: every POST .../<kind>-features, its .../coarse-preview, .../features/sketch, ai-plan/validate, and the single feature DELETE
+	## (a client that previews by making and deleting sends it there too). The two gear job routes (.../jobs) refuse it, so they are not matched.
+	var p := path.split("?")[0]
+	if not p.begins_with("/document/parts/"):
+		return false
+	var rest := p.trim_prefix("/document/parts/")
+	var slash := rest.find("/")
+	if slash < 0:
+		return false
+	var tail := rest.substr(slash + 1)
+	if method == HTTPClient.METHOD_POST:
+		return tail.ends_with("-features") or tail.ends_with("-features/coarse-preview") or tail == "features/sketch" or tail == "ai-plan/validate"
+	if method == HTTPClient.METHOD_DELETE:
+		return tail.begins_with("features/") and tail.count("/") == 1 # (not .../cascade)
+	return false
+
+
+func supports_insert_before() -> bool:
+	## Does this backend's /health list `feature.insert_before` in `api_features` (DIDSA-CAD tree overhaul D3)? Asked once and remembered; an older one ignores the parameter and appends.
+	## If the question itself can't be answered (no network) the answer is "no" and is not remembered.
+	if _insert_ok >= 0:
+		return _insert_ok == 1
+	var r: Dictionary = await request(HTTPClient.METHOD_GET, "/health", null)
+	return _note_insert_before(r)
+
+
+func _insert_before_supported() -> bool:
+	## The same answer asked from inside a turn of `request` (it must not queue behind itself, so it sends directly).
+	if _insert_ok >= 0:
+		return _insert_ok == 1
+	return _note_insert_before(await _send(HTTPClient.METHOD_GET, "/health", null))
+
+
+func _note_insert_before(r: Dictionary) -> bool:
+	if not r["ok"] or not (r["json"] is Dictionary):
+		return false
+	var feats = r["json"].get("api_features")
+	var listed: bool = (feats is Array and (feats as Array).has("feature.insert_before")) or (feats is Dictionary and (feats as Dictionary).has("feature.insert_before"))
+	_insert_ok = 1 if listed else 0
+	return listed
+
+
+static func with_insert_before(path: String, feature_id: String) -> String:
+	return path + ("&" if path.contains("?") else "?") + "insert_before=" + feature_id.uri_encode()
 
 
 func request(method: int, path: String, body_dict = null) -> Dictionary:
@@ -39,6 +91,10 @@ func request(method: int, path: String, body_dict = null) -> Dictionary:
 	_next_ticket += 1
 	while _serving != ticket:
 		await _turn
+	if insert_before_provider.is_valid() and creates_feature(method, path):
+		var at := str(insert_before_provider.call())
+		if at != "" and await _insert_before_supported():
+			path = with_insert_before(path, at) # (rolled back: the new feature goes in at the bar, spec 13; asked inside this call's turn so the order of calls holds)
 	var result := await _send(method, path, body_dict)
 	_serving += 1
 	_turn.emit()

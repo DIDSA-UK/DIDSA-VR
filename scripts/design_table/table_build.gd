@@ -42,6 +42,8 @@ var _armed_until_ms := 0
 
 func setup(table) -> void:
 	_table = table
+	if table.api != null and "insert_before_provider" in table.api:
+		table.api.insert_before_provider = insert_point # (D9: a feature made while rolled back goes in at the bar)
 	table.editor.state_changed.connect(func(_state: String) -> void: _maybe_reload())
 	table.editor.geometry_changed.connect(reload)
 
@@ -119,9 +121,21 @@ func reload() -> void:
 	if not r["ok"]:
 		_table.set_status("Couldn't read the build tree: %s" % str(r["error"]))
 		return
+	var old_ids: Array = features.map(func(f) -> String: return str(f.get("id", "")))
 	features = r["features"]
 	names = BuildTree.names(features)
 	var first_time := loaded_part != pid
+	var bar_moved := false
+	if not first_time and rollback_to != "" and index_of(rollback_to) >= 0:
+		# D9 (spec 13): a feature made while rolled back sits just above the bar and the bar stays below it (the later features stay rolled back); an older backend appended it, which
+		# reads as rolling forward through it.
+		var last_new := -1
+		for i in range(index_of(rollback_to) + 1, features.size()):
+			if not old_ids.has(str(features[i].get("id", ""))):
+				last_new = i
+		if last_new >= 0:
+			rollback_to = str(features[last_new].get("id", ""))
+			bar_moved = true
 	loaded_part = pid
 	if index_of(selected_id) < 0:
 		selected_id = ""
@@ -130,6 +144,8 @@ func reload() -> void:
 	if delete_armed_id != "" and index_of(delete_armed_id) < 0:
 		delete_armed_id = ""
 	changed.emit()
+	if bar_moved:
+		await _table.editor.refresh_view() # (the mesh was fetched with the old bar: the new feature was left out of it)
 	_warn_references()
 	if not _table._main.visibility_ruled_parts.has(pid):
 		_table._main.visibility_ruled_parts.append(pid)
@@ -249,6 +265,13 @@ func rollback_excluded() -> Array:
 
 func is_rolled_back(feature_id: String) -> bool:
 	return rollback_excluded().has(feature_id)
+
+
+func insert_point() -> String:
+	## Spec 13: the first rolled-back feature (what a create sends as `insert_before`), "" when nothing is rolled back.
+	if not is_rolled_back_any():
+		return ""
+	return str(features[index_of(rollback_to) + 1].get("id", ""))
 
 
 func is_rolled_back_any() -> bool:

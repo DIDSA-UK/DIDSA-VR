@@ -104,7 +104,7 @@ func _initialize() -> void:
 	var widest := 0.0
 	for b in tree._bar_buttons.get_children():
 		widest = maxf(widest, (b as Button).position.x + (b as Button).size.x)
-	check("the bar's buttons fit the panel's width", widest <= tree._bar_buttons.size.x + 1.0 and tree._bar_buttons.get_child_count() == 6) # (D8 added Frame)
+	check("the bar's buttons fit the panel's width", widest <= tree._bar_buttons.size.x + 1.0 and tree._bar_buttons.get_child_count() == 7) # (D8 added Frame, D9 Move to folder)
 	await shoot("tree_c7_room_selected")
 	main.queue_free()
 	await process_frame
