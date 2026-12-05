@@ -21,7 +21,7 @@ var _world_button: Button
 var _push_button: Button
 var _fly_button: Button
 var _delete_button: Button
-var tree_window: Node3D ## C7: the room's docked tree (room_tree_window.gd), made on the first press of Tree; a child of this console, so it moves with it, until carried by its own handle (then the room's, H-5)
+var tree_window: Node3D ## C7: the room's docked tree (room_tree_window.gd), made on the first press of Tree; a child of this console, so it moves with it until carried by its own handle (H-5)
 var _refresh_left := 0.0
 var _pedestal: MeshInstance3D
 var _pedestal_ring: MeshInstance3D

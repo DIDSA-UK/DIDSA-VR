@@ -48,7 +48,7 @@ var _grid_scale := -1.0 ## the content scale the grid step was last worked out f
 var handles: Node3D ## room_handles.gd: the face handles and the move bar
 var start_buttons: Node3D ## start_buttons.gd: "New assembly" / "Open assembly..." while the room is empty (null until the manager makes it)
 var console: Node3D ## room_console.gd: this room's own controls (null until the manager makes it, and in tests with no headset nodes)
-var tree_window: Node3D ## room_tree_window.gd: this room's docked tree (C7), a child of the console (of this room once carried, H-5); made the first time its Tree button is pressed
+var tree_window: Node3D ## room_tree_window.gd: this room's docked tree (C7), a child of the console (in world space once carried, H-5); made the first time its Tree button is pressed
 var _bounds := AABB() ## the content's bounds in content_root's own (mm) frame
 
 
@@ -253,8 +253,8 @@ func minimise() -> bool:
 		handles.set_enabled(false)
 	if console != null:
 		console.close()
-	if tree_window != null and is_instance_valid(tree_window) and tree_window.get_parent() == self and tree_window.is_open():
-		tree_window.close() # a tree carried away from the console (H-5) is the room's own child: put away with the console, back on restore
+	if tree_window != null and is_instance_valid(tree_window) and tree_window.is_open():
+		tree_window.close() # put away with the console (docked or carried, H-5): not left open and grippable while hidden; back on restore
 		_restore["tree_open"] = true
 	if start_buttons != null:
 		start_buttons.put_away() # put away with the rest, file list included; update_start_buttons() brings it back if the room is still empty
@@ -306,9 +306,12 @@ func set_box(new_xform: Transform3D, new_half: Vector3) -> void:
 
 
 func move_box(new_xform: Transform3D) -> void:
-	## The whole room carried (the move bar): the box and its content go together.
+	## The whole room carried (the move bar): the box and its content go together, and a tree carried away from the console (H-5) with them.
+	var before := global_transform
 	volume.xform = new_xform
 	transform = Transform3D(volume.xform.basis, volume.xform.origin)
+	if tree_window != null and is_instance_valid(tree_window) and bool(tree_window.get("detached")):
+		tree_window.global_transform = global_transform * before.affine_inverse() * tree_window.global_transform
 	RoomRegistry.push()
 
 

@@ -1,7 +1,7 @@
 extends "res://scripts/tree/occurrence_tree_view.gd"
 ## A room's docked tree (Tree C7, docs/feature-tree-review-2026-11-11.md R6, section 4 of the assembly-tree scope): the one occurrence tree component
 ## (scripts/tree/occurrence_tree_view.gd) in the Room scope (occurrence_tree_scope.gd), beside the room's console in the room's colour. A child of the console, so it
-## moves with it until the person carries it by its own handle: then it is the room's child and stays where it was put (H-5); the console's Tree button opens and puts it away, and closing the room takes it away.
+## moves with it until the person carries it by its own handle: then it stays where it was put (H-5: `top_level`, still the console's child); the console's Tree button opens and puts it away, and closing the room takes it away.
 ##   * Rooted at the room's Part (room.part_id); its rows stand for the room's own parts (RoomRegistry.parts_in_room), never the world's hidden copy of them.
 ##   * Fix / Float, Rename and Delete write to the Part that owns the row (the room's Part for its top-level rows, as room_edit.gd and the room's mates do); Hide and
 ##     Isolate are view-only (owner, 11 Nov).
@@ -17,6 +17,7 @@ var _in_label: Label
 var _used_label: Label
 var _context_gen := 0 ## bumped by every read of the room's placements: an older answer is dropped
 var _context_read_gen := -1 ## the document generation (_uses_gen) the last read was made under: the placements are read fresh only when it has moved (C7-3)
+var detached := false ## H-5: carried by its handle at least once, so it no longer follows the console (room.gd's move_box still carries it with the room)
 var _docked := false ## the first open puts the tree at the console's left; a later one leaves it where the person carried it (C7-2)
 @export var dock_position := Vector3(-0.34, 0.06, 0.02) ## in the console's frame: at its left, the top edges level
 @export var dock_yaw_degrees: float = 18.0 ## turns the panel in towards the console
@@ -42,12 +43,14 @@ func setup_for_room(p_room: Node3D, p_manager: Node, main: Node, left: XRControl
 
 
 func _on_handle_grabbed(_hand: XRController3D) -> void:
-	## H-5 (device check, 3 Dec): once the person carries the tree, it no longer follows the console. It moves from the console to the room (the console's
-	## parent), keeping its place in the world, so closing the room still takes it away. Its Tree button still puts it away and brings it back where it was.
-	var console := get_parent()
-	if console == null or room == null or console == room or not is_instance_valid(room):
+	## H-5 (device check, 3 Dec): once the person carries the tree, moving the console no longer moves it. It stays the console's child (nothing leaves the
+	## scene tree, so its selection and armed actions are kept, and it is hidden with the console), but takes its pose in world space from here on.
+	if detached or not is_visible_in_tree():
 		return
-	reparent(room, true)
+	var at := global_transform
+	top_level = true
+	global_transform = at
+	detached = true
 
 
 func _build_content() -> Control:
