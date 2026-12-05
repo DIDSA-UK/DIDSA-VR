@@ -390,6 +390,35 @@ func _initialize() -> void:
 	t2.toggle()
 	t2.toggle()
 	check("7b. C7-2: put away and brought back, a tree carried elsewhere stays where it was put (%s)" % str(t2.position), t2.is_open() and t2.position.is_equal_approx(Vector3(1.0, 2.0, 3.0)))
+	# H-5 (device check, 3 Dec): carried by its handle, the tree no longer follows the console; a docked tree is put away by minimise too
+	room2.minimise()
+	check("7b. H-5: minimising the room closes a docked, open tree (not left open and grippable while hidden)", not t2.is_open())
+	room2.restore()
+	check("7b. H-5: restoring the room opens it again", t2.is_open())
+	check("7b. H-5: before it is carried the tree follows the console", not t2.detached and not t2.top_level and t2.get_parent() == room2.console)
+	t2._item_sel = {"key": "h5-probe"} # stands for a selected mate row: carrying the tree must not clear it
+	var carried_at: Vector3 = t2.global_position
+	t2.handle.grabbed.emit(main.get_node("XROrigin3D/RightController"))
+	check("7b. H-5: grabbed by its handle, the tree is detached in place, still the console's child, its selection kept (%s -> %s)" % [str(carried_at), str(t2.global_position)], t2.detached and t2.top_level and t2.get_parent() == room2.console and t2.global_position.is_equal_approx(carried_at) and t2._item_sel.get("key", "") == "h5-probe")
+	t2._item_sel = {}
+	room2.console.position += Vector3(0.5, 0.0, 0.0)
+	check("7b. H-5: moving the console now leaves the carried tree where it is", t2.global_position.is_equal_approx(carried_at))
+	room2.set_box(room2.volume.xform.translated(Vector3(0.5, 0.0, 0.0)), room2.volume.half + Vector3(0.5, 0.0, 0.0))
+	check("7b. H-5: a wall dragged (the box's centre moves) leaves the carried tree where it is", t2.global_position.is_equal_approx(carried_at))
+	room2.move_box(room2.volume.xform.translated(Vector3(0.0, 0.0, 1.0)))
+	check("7b. H-5: carrying the whole room carries the tree with it (%s)" % str(t2.global_position), t2.global_position.is_equal_approx(carried_at + Vector3(0.0, 0.0, 1.0)))
+	carried_at = t2.global_position
+	room2.console.button_named("Tree").pressed.emit()
+	room2.console.button_named("Tree").pressed.emit()
+	check("7b. H-5: the console's Tree button still puts it away and brings it back, in its place", t2.is_open() and t2.global_position.is_equal_approx(carried_at))
+	room2.minimise()
+	check("7b. H-5: minimising the room puts the carried tree away with the console", not t2.is_open())
+	room2.restore()
+	check("7b. H-5: restoring the room brings the carried tree back, in its place", t2.is_open() and t2.global_position.is_equal_approx(carried_at))
+	room2.minimise()
+	var home: Transform3D = room2._restore["xform"]
+	room2.bring_to(home.translated(Vector3(3.0, 0.0, 0.0))) # (3 m along, clear of the test's other room)
+	check("7b. H-5: Bring to me on a minimised room brings the carried tree with it, open (%s)" % str(t2.global_position), not room2.minimised and t2.is_open() and t2.global_position.is_equal_approx(carried_at + Vector3(3.0, 0.0, 0.0)))
 	# C7-3: the placements are read fresh only after the document changed
 	await t2.refresh_context()
 	var reads_before: int = fake.count(HTTPClient.METHOD_GET, "/occurrences")
