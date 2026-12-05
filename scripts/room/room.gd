@@ -237,6 +237,8 @@ func minimise() -> bool:
 	if minimised:
 		return false
 	_restore = {"xform": volume.xform, "half": volume.half, "content": content_root.global_transform, "interactive": interactive}
+	if tree_window != null and is_instance_valid(tree_window) and bool(tree_window.get("detached")):
+		_restore["tree_rel"] = global_transform.affine_inverse() * tree_window.global_transform # a carried tree's pose in the room (H-5): restore and Bring to me
 	var factor := MINI_SIZE_M / (2.0 * maxf(volume.half.x, maxf(volume.half.y, volume.half.z)))
 	var old_centre: Vector3 = volume.xform.origin
 	var new_half: Vector3 = volume.half * factor
@@ -279,6 +281,8 @@ func restore() -> bool:
 		handles.set_enabled(true)
 	if console != null:
 		console.open()
+	if _restore.has("tree_rel") and tree_window != null and is_instance_valid(tree_window):
+		tree_window.global_transform = global_transform * (_restore["tree_rel"] as Transform3D) # where the room is now (Bring to me may have moved it)
 	if bool(_restore.get("tree_open", false)) and tree_window != null and is_instance_valid(tree_window):
 		tree_window.open()
 	minimised = false

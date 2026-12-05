@@ -415,6 +415,10 @@ func _initialize() -> void:
 	check("7b. H-5: minimising the room puts the carried tree away with the console", not t2.is_open())
 	room2.restore()
 	check("7b. H-5: restoring the room brings the carried tree back, in its place", t2.is_open() and t2.global_position.is_equal_approx(carried_at))
+	room2.minimise()
+	var home: Transform3D = room2._restore["xform"]
+	room2.bring_to(home.translated(Vector3(3.0, 0.0, 0.0))) # (3 m along, clear of the test's other room)
+	check("7b. H-5: Bring to me on a minimised room brings the carried tree with it, open (%s)" % str(t2.global_position), not room2.minimised and t2.is_open() and t2.global_position.is_equal_approx(carried_at + Vector3(3.0, 0.0, 0.0)))
 	# C7-3: the placements are read fresh only after the document changed
 	await t2.refresh_context()
 	var reads_before: int = fake.count(HTTPClient.METHOD_GET, "/occurrences")
