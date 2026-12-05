@@ -1,7 +1,7 @@
 extends "res://scripts/tree/occurrence_tree_view.gd"
 ## A room's docked tree (Tree C7, docs/feature-tree-review-2026-11-11.md R6, section 4 of the assembly-tree scope): the one occurrence tree component
 ## (scripts/tree/occurrence_tree_view.gd) in the Room scope (occurrence_tree_scope.gd), beside the room's console in the room's colour. A child of the console, so it
-## moves with it (its own handle still moves it separately); the console's Tree button opens and puts it away, and closing the room takes it away.
+## moves with it until the person carries it by its own handle: then it is the room's child and stays where it was put (H-5); the console's Tree button opens and puts it away, and closing the room takes it away.
 ##   * Rooted at the room's Part (room.part_id); its rows stand for the room's own parts (RoomRegistry.parts_in_room), never the world's hidden copy of them.
 ##   * Fix / Float, Rename and Delete write to the Part that owns the row (the room's Part for its top-level rows, as room_edit.gd and the room's mates do); Hide and
 ##     Isolate are view-only (owner, 11 Nov).
@@ -35,8 +35,19 @@ func setup_for_room(p_room: Node3D, p_manager: Node, main: Node, left: XRControl
 	viewport_size = Vector2i(516, 688)
 	_apply_panel_size(panel_size, true)
 	_base_width = panel_size.x
+	if handle != null and not handle.grabbed.is_connected(_on_handle_grabbed):
+		handle.grabbed.connect(_on_handle_grabbed)
 	if manager != null and manager.has_method("backend_url"):
 		configure_backend(manager.backend_url(), manager.api_key())
+
+
+func _on_handle_grabbed(_hand: XRController3D) -> void:
+	## H-5 (device check, 3 Dec): once the person carries the tree, it no longer follows the console. It moves from the console to the room (the console's
+	## parent), keeping its place in the world, so closing the room still takes it away. Its Tree button still puts it away and brings it back where it was.
+	var console := get_parent()
+	if console == null or room == null or console == room or not is_instance_valid(room):
+		return
+	reparent(room, true)
 
 
 func _build_content() -> Control:
