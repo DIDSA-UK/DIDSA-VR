@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Tree E4, VR on vectors v6: file-first names and the Origin under every part row (DIDSA-CAD scope 15, answers 1 and 2; headless and Mesa, **not run on a headset**)
+
+- A row reads its file name first with the Part's name in round brackets when it differs (`bracket (Mount plate)`, placed twice `bracket (Mount plate) <1>` / `<2>`); the root of `Rover.didsa` reads `Rover (Part 1)`.
+- Every part row in the World, Table PARTS and Room trees opens to an Origin folder with XY, XZ and YZ plane (a part with no features opens to it alone). Read-only: a press on a plane selects nothing and the bar offers nothing. The BUILD tab's own planes are unchanged.
+- Vectors are version 6 (184 cases), copied unchanged. Tests: new `tree_e4`; `occurrence_tree_model`, `tree_c9`, `tree_x11` follow v6.
+
 ## Tree D9, VR on vectors v5: user folders and the rollback bar (2 Dec; DIDSA-CAD scope 14.6 D9; headless and Mesa, **not run on a headset**)
 
 - User folders (spec 15) in the World, Table PARTS and Room trees, with Move to folder, New folder, Rename (the popup keyboard), Delete, one undo step each; a deleted occurrence's undo puts it back in its folder and place.

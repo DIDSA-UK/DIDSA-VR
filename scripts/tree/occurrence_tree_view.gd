@@ -1004,6 +1004,32 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 			if bool(srow["suppressed"]) or bool(d.get("dim", false)):
 				nb.modulate = Color(1, 1, 1, 0.5)
 			_bind_bubble(line, null)
+		"origin":
+			var srow: Dictionary = d["srow"]
+			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
+			_show_arrow(arrow, true, bool(srow["open"]), bool(d.get("inert", false)))
+			folder.visible = false
+			nb.visible = true
+			nb.toggle_mode = false
+			nb.set_pressed_no_signal(false)
+			nb.icon = UiIcons.texture("feat_plane", 28)
+			nb.text = "%s (%d)" % [str(srow["label"]), int(srow["count"])]
+			if bool(d.get("dim", false)):
+				nb.modulate = Color(1, 1, 1, 0.5)
+			_bind_bubble(line, null)
+		"plane":
+			var srow: Dictionary = d["srow"]
+			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
+			_show_arrow(arrow, false, false)
+			folder.visible = false
+			nb.visible = true
+			nb.toggle_mode = false # (read-only: pressing it selects nothing and offers nothing)
+			nb.set_pressed_no_signal(false)
+			nb.icon = UiIcons.texture("feat_plane", 28)
+			nb.text = str(srow["label"])
+			if bool(d.get("dim", false)):
+				nb.modulate = Color(1, 1, 1, 0.5)
+			_bind_bubble(line, null)
 		"ufolder":
 			var srow: Dictionary = d["srow"]
 			(line.get_child(0) as Control).custom_minimum_size.x = int(srow["depth"]) * INDENT_PX
@@ -1114,6 +1140,10 @@ static func _desc_id(d: Dictionary) -> String:
 			return "i:" + str(d["srow"]["key"])
 		"ufolder":
 			return "u:" + str(d["srow"]["key"])
+		"origin":
+			return "o:" + str(d["srow"]["key"])
+		"plane":
+			return "p:" + str(d["srow"]["key"])
 	return "f:" + str(d["srow"]["key"])
 
 
@@ -1160,6 +1190,8 @@ func _on_line_arrow(line: HBoxContainer) -> void:
 		_toggle_folder(str(d["srow"]["key"]))
 	elif str(d["kind"]) == "ufolder":
 		_toggle_ufolder(str(d["srow"]["key"]))
+	elif str(d["kind"]) == "origin":
+		_toggle_ufolder(str(d["srow"]["key"])) # (E4: the Origin folder's key is an open key, kept with the folders')
 	_store_open_keys()
 
 
@@ -1185,6 +1217,10 @@ func _on_line_name(line: HBoxContainer) -> void:
 	elif str(d["kind"]) == "folder" and not _filtering():
 		_open_touched = true
 		_toggle_folder(str(d["srow"]["key"])) # (D8: as a group's: a folder's name opens it)
+		_store_open_keys()
+	elif str(d["kind"]) == "origin" and not _filtering():
+		_open_touched = true
+		_toggle_ufolder(str(d["srow"]["key"])) # (E4: the Origin's name opens it, as a folder's)
 		_store_open_keys()
 
 
@@ -1967,8 +2003,8 @@ func _restore_open_rows(resp: Dictionary, rows: Array) -> void:
 	for k in Model.restore_open_keys(resp, stored):
 		if str(k).contains("#group:"):
 			_open_groups[k] = true
-		elif str(k).contains("#folder:"):
-			_open_folders[k] = true # (D9: a user folder, spec 15: its key is an open key)
+		elif str(k).contains("#folder:") or str(k).ends_with("#origin"):
+			_open_folders[k] = true # (D9: a user folder, spec 15: its key is an open key; E4: so is a part row's Origin, spec 13 v6)
 		elif Items.folder_what(str(k)) != "":
 			_open_folders[k] = true # (D8: a Mates / Patterns folder, spec 14: folder keys are open keys)
 		elif index.has(k):
@@ -2039,7 +2075,7 @@ func _add_spec_rows() -> void:
 		for f in feats[owner_key]:
 			feature_info["%s#feature:%s" % [owner_key, f["id"]]] = {"owner_key": owner_key, "part_id": str(_features[owner_key]["part_id"]), "id": f["id"], "type": f["type"]}
 	var spec_rows: Array
-	var doc_name: String = scope.document_name(_main) # (spec 3, vectors v4: "Rover <Part 1>" for the World and Table trees; a room's tree keeps its Part's name)
+	var doc_name: String = scope.document_name(_main) # (spec 3, vectors v6: "Rover (Part 1)" for the World and Table trees; a room's tree keeps its Part's name)
 	var items := _item_inputs(index, filtering)
 	if filtering:
 		var found := Model.filtered_rows(_resp, _query, _spec_open_keys(), _grouping(), _unsaved_part_ids(), feats, {}, items, doc_name)
@@ -2070,6 +2106,10 @@ func _add_spec_rows() -> void:
 				_descs.append({"kind": "ufolder", "srow": srow, "inert": filtering, "dim": dim}) # (D9, spec 15: a user folder)
 			"rollback_bar":
 				pass # (the BUILD tab's: _add_build_rows; the spec's World, Table and Room rows have no live part)
+			"origin_folder":
+				_descs.append({"kind": "origin", "srow": srow, "inert": filtering, "dim": dim}) # (E4, spec 13 v6: every part row opens to its Origin folder, read-only)
+			"default_plane":
+				_descs.append({"kind": "plane", "srow": srow, "inert": filtering, "dim": dim}) # (E4: a default plane away from the live part: no actions, no eye)
 			"feature":
 				var info: Dictionary = feature_info.get(str(srow["key"]), {})
 				if not info.is_empty():
@@ -2079,7 +2119,7 @@ func _add_spec_rows() -> void:
 				if row.is_empty():
 					continue
 				row["state"] = srow["state"] # (drawn from the latest unsaved set, not the one the row was built with)
-				var has_children := not (row["children"] as Array).is_empty() or int(row.get("feature_count", 0)) > 0 or bool(row.get("has_folders", false)) # (C9: a part with features opens to them; D9: a level with folders)
+				var has_children := not (row["children"] as Array).is_empty() or int(row.get("feature_count", 0)) > 0 or bool(row.get("has_folders", false)) or str(srow["kind"]) == "part" # (C9: a part with features opens to them; D9: a level with folders; E4: a part always opens, to its Origin)
 				_add_row_line(row, depth, bool(srow["expandable"]) and has_children, srow["bubble"])
 				if filtering:
 					var d: Dictionary = _descs.back()
@@ -2104,6 +2144,8 @@ func _mark_room_rows(first_desc: int, inside: Dictionary, ways: Dictionary) -> v
 				key = str(d["srow"]["key"])
 			"feature":
 				key = str(d["info"]["owner_key"]) # (a part's features are in the room when the part is)
+			"origin", "plane":
+				key = str(d["srow"]["key"]).get_slice("#", 0) # (E4: a part's Origin and its planes are in the room when the part is)
 			"ufolder":
 				key = str(d["srow"]["key"]) # (D9: lit when one of its members is the room's Part, as a group is)
 			_:

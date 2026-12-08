@@ -94,7 +94,7 @@ func document_key(main) -> String:
 
 
 func document_name(main) -> String:
-	## The `document_name` input of spec 3 (the root row's "Rover <Part 1>"): given only for a tree rooted at the document's root Part, so not for a room's tree (rooted at the
+	## The `document_name` input of spec 3 (the root row's "Rover (Part 1)"): given only for a tree rooted at the document's root Part, so not for a room's tree (rooted at the
 	## room's Part, which keeps its own name). "" = none.
 	if kind == ROOM:
 		return ""
