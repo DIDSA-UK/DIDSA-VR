@@ -115,7 +115,9 @@ tools/start_backend.sh             # throwaway backend on 127.0.0.1:8000, writes
 
 Notes found while setting this up:
 - No Docker daemon in the cloud container, so the backend runs from the micromamba env, not the CI image. Same packages
-  (`backend/environment.yml`).
+  (`backend/environment.yml`), plus py-slvs: since 8 Dec (DIDSA-CAD plan `bug-report-2026-12-03-sketch-dof-plan.md`, section S) the
+  backend needs py-slvs `1.0.6+didsa.1`, built from source with DIDSA-CAD's patch (`backend/third_party/py-slvs/`). The script builds and
+  installs it (about 20 s; needs g++ and patch, installed with apt when missing) and replaces PyPI's 1.0.6 in an env made before that.
 - `micro.mamba.pm` is blocked by the sandbox proxy; the script uses the GitHub release of micromamba.
 - Flutter comes from the `master` channel, as CI does (`client-verify.yml` explains why).
 - `tools/motion_vectors/generate.py --check` must run under the **system** `python3` (numpy 2.x); it fails in the backend env even on

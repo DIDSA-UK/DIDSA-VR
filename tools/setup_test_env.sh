@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs everything the VR and CAD test suites need on a fresh Linux x86_64 box (a cloud session, a new laptop):
 #   Godot 4.7.2 (headless, CI's pinned version), Xvfb + Mesa software GL (render tests), micromamba and the DIDSA-CAD backend's
-#   conda environment (pythonocc-core, py-slvs, FastAPI: backend tests and the live backend for e2e), Flutter stable 3.47.9 (the flat app's tests).
+#   conda environment (pythonocc-core, FastAPI, and py-slvs 1.0.6+didsa.1 built from source with DIDSA-CAD's patch: backend tests and the live
+#   backend for e2e), Flutter stable 3.47.9 (the flat app's tests).
 # Idempotent: anything already in place is kept. Nothing is installed into either repo; secrets.cfg is not touched.
 #
 # Usage (from DIDSA-VR's root, DIDSA-CAD checked out next to it as ../DIDSA-CAD):
@@ -51,7 +52,23 @@ get_backend() {
     [ -f "$CAD_DIR/backend/environment.yml" ] || { echo "no $CAD_DIR/backend/environment.yml (set CAD_DIR)"; exit 1; }
     MAMBA_ROOT_PREFIX="$TOOLS_DIR/mamba" "$mm" create -y -q -p "$TOOLS_DIR/cad-env" -f "$CAD_DIR/backend/environment.yml"
   fi
-  "$TOOLS_DIR/cad-env/bin/python" -c "import OCC, py_slvs, fastapi; print('backend env ok, OCCT', OCC.VERSION)"
+  # py-slvs: DIDSA-CAD's patched build, not PyPI's 1.0.6 (backend/third_party/py-slvs/README.md: it keeps state between solves). An env made
+  # before the patch has the PyPI wheel; it is replaced here. Building needs a C/C++ compiler and patch.
+  local py="$TOOLS_DIR/cad-env/bin/python" slvs_version=1.0.6+didsa.1
+  if [ "$("$py" -c "import importlib.metadata as m; print(m.version('py_slvs'))" 2>/dev/null)" = "$slvs_version" ]; then
+    echo "py-slvs $slvs_version: present"
+  else
+    [ -x "$CAD_DIR/backend/third_party/py-slvs/build_wheel.sh" ] || { echo "no $CAD_DIR/backend/third_party/py-slvs (DIDSA-CAD too old? set CAD_DIR)"; exit 1; }
+    if ! command -v g++ >/dev/null || ! command -v patch >/dev/null; then
+      $SUDO apt-get update -q
+      $SUDO apt-get install -y -q --no-install-recommends g++ patch
+    fi
+    local wheels; wheels="$(mktemp -d)"
+    "$CAD_DIR/backend/third_party/py-slvs/build_wheel.sh" "$py" "$wheels"
+    "$py" -m pip install -q --no-deps --force-reinstall "$wheels"/py_slvs-$slvs_version-*.whl
+    rm -rf "$wheels"
+  fi
+  "$py" -c "import OCC, py_slvs, fastapi, importlib.metadata as m; print('backend env ok, OCCT', OCC.VERSION, 'py-slvs', m.version('py_slvs'))"
   # DIDSA-CAD tools/motion_vectors/generate.py --check passes under the SYSTEM python's numpy and fails in the backend env
   # (float rounding, docs/width-mate-plan.md "Environment note"), so the system python needs numpy too.
   python3 -c "import numpy" 2>/dev/null || python3 -m pip install -q numpy || python3 -m pip install -q --break-system-packages numpy
