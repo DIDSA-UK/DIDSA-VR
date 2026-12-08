@@ -423,7 +423,7 @@ func tree_document_key() -> String:
 
 
 func tree_document_name() -> String:
-	## Spec 3 (vectors v4): the file the document was opened from or saved as, without its extension, as the root row of the World and Table trees shows it ("Rover <Part 1>").
+	## Spec 3 (vectors v4; the form from v6): the file the document was opened from or saved as, without its extension, as the root row of the World and Table trees shows it ("Rover (Part 1)").
 	## "" when the session has no file (a new empty assembly, a bare .glb): the root row then reads the Part's own name.
 	return _opened_native_path.get_file().get_basename()
 
