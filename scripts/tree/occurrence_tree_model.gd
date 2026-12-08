@@ -285,8 +285,33 @@ static func instance_key(node: Dictionary) -> String:
 	return ""
 
 
+static func with_part_name(file_name: String, part_name) -> String:
+	## Spec 3, rule 1.2 (version 6): a file name with the Part's name after it in round brackets when that name is usable (not generated) and differs from the file's (both trimmed,
+	## ignoring case): "bracket (Mount plate)"; else the file name alone.
+	var p := _trim(str(part_name)) if part_name != null else ""
+	if p == "" or looks_generated(p) or p.to_lower() == _trim(file_name).to_lower():
+		return file_name
+	return "%s (%s)" % [file_name, p]
+
+
+static func base_name(node: Dictionary, sibling_index: int) -> String:
+	## Spec 3, rule 1 for a single node: the name override; else the file name (with the Part's name in round brackets when it differs); else the Part's name; else "Component N"
+	## (N = the node's 1-based place among its siblings). A file or Part name that looks generated is skipped. (Version 6: the file comes before the Part's name.)
+	if _has_text(node.get("name_override")):
+		return str(node["name_override"])
+	var file := file_stem(node.get("external_ref"))
+	if not looks_generated(file):
+		return with_part_name(file, node.get("part_name"))
+	var pn = node.get("part_name")
+	if pn != null and not looks_generated(str(pn)):
+		return str(pn)
+	return "Component %d" % (sibling_index + 1)
+
+
 static func sibling_names(siblings: Array) -> Array:
-	## One {label, base, key} per sibling, in order. `base` is the name before any "<n>"; `key` the instance key ("" = none).
+	## One {label, base, key} per sibling, in order. `base` is the name before any "<n>"; `key` the instance key ("" = none). Version 6: an instance group's base is the file name of its
+	## first member (in sibling order) whose file name does not look generated, with the Part's name in round brackets when it differs; else the first usable Part name of a group of a Part
+	## (not of a missing file). A group with neither has no key: each member is named alone (base_name). A group of two or more numbers its members after the bracket: "bracket (Mount plate) <2>".
 	var keys: Array = siblings.map(func(n): return instance_key(n))
 	var members := {} ## instance key -> indices
 	for i in siblings.size():
@@ -297,30 +322,29 @@ static func sibling_names(siblings: Array) -> Array:
 	var group_base := {}
 	for k in members:
 		var idx: Array = members[k]
-		var first: Dictionary = siblings[idx[0]]
 		var base := ""
-		var pn = first.get("part_name")
-		if pn != null and not looks_generated(str(pn)):
-			base = str(pn)
-		else:
+		for i in idx:
+			var stem := file_stem(siblings[i].get("external_ref"))
+			if not looks_generated(stem):
+				base = with_part_name(stem, siblings[i].get("part_name"))
+				break
+		if base == "" and str(k).begins_with("p:"):
 			for i in idx:
-				var stem := file_stem(siblings[i].get("external_ref"))
-				if not looks_generated(stem):
-					base = stem
+				var pn = siblings[i].get("part_name")
+				if pn != null and not looks_generated(str(pn)):
+					base = str(pn)
 					break
 		if base == "":
-			keys = keys.map(func(x): return "" if x == k else x) # neither a usable Part name nor file name: no instance key, each is "Component N"
+			keys = keys.map(func(x): return "" if x == k else x) # neither a usable file name nor Part name: no instance key, each is named alone
 		else:
 			group_base[k] = base
 	var out: Array = []
 	var counter := {}
 	for i in siblings.size():
-		var n: Dictionary = siblings[i]
 		var key: String = keys[i]
-		if _has_text(n.get("name_override")):
-			out.append({"label": str(n["name_override"]), "base": str(n["name_override"]), "key": ""})
-		elif key == "" or not group_base.has(key):
-			out.append({"label": "Component %d" % (i + 1), "base": "Component %d" % (i + 1), "key": ""})
+		if key == "" or not group_base.has(key):
+			var alone := base_name(siblings[i], i)
+			out.append({"label": alone, "base": alone, "key": ""})
 		else:
 			var base: String = group_base[key]
 			var size := (members[key] as Array).size()
@@ -686,7 +710,7 @@ static func _trim(text: String) -> String:
 
 static func root_label(response: Dictionary, document_name: String = "") -> String:
 	## Spec 3, "The root row's name" (version 4). `document_name` is passed only for a tree rooted at the document's root Part (never a room's tree). None (empty or only spaces): the
-	## Part's name as it is. Else the document's name alone when the Part's name looks generated or is the same (trimmed, ignoring case), else "Rover <Part 1>".
+	## Part's name as it is. Else the document's name alone when the Part's name looks generated or is the same (trimmed, ignoring case), else "Rover (Part 1)" (version 6; versions 4 and 5 had "Rover <Part 1>").
 	var part_name := str(response.get("part_name", ""))
 	var doc := _trim(document_name)
 	if doc == "":
@@ -694,7 +718,7 @@ static func root_label(response: Dictionary, document_name: String = "") -> Stri
 	var part := _trim(part_name)
 	if looks_generated(part) or part.to_lower() == doc.to_lower():
 		return doc
-	return "%s <%s>" % [doc, part]
+	return "%s (%s)" % [doc, part]
 
 
 static func _is_open(ctx: Dictionary, key: String) -> bool:
@@ -750,11 +774,17 @@ static func _occurrence_row(node: Dictionary, label: String, depth: int, ctx: Di
 	var key := node_key(node["path"])
 	var expandable := node_expandable(node)
 	var live = ctx["live"]
-	if not expandable and live != null and key == str(live["key"]) and str(node.get("kind", "")) != "missing":
-		expandable = true # (spec 13: the live row always opens: its Planes folder is always there)
+	if not expandable and has_origin(node, key, ctx):
+		expandable = true # (spec 13: the live row always opens: its Origin folder is always there; version 6: so does every part row, a new component with no features included)
 	var is_open := expandable and _is_open(ctx, key)
 	var bubble = occurrence_bubble(node, is_open, ctx["unsaved"], is_open and _mates_folder_listed(node, key, ctx)) if expandable else null
 	return _row(key, str(node.get("kind", "part")), depth, label, state_of(node, ctx["unsaved"]), bubble, expandable, is_open, null, node["path"], bool(node.get("hidden", false)), bool(node.get("suppressed", false)))
+
+
+static func has_origin(node: Dictionary, key: String, ctx: Dictionary) -> bool:
+	## Whether an occurrence row lists an Origin folder first when open (spec 13, version 6): every `part` row, live or not, and the live row (unless missing). An assembly row only while it is the live one.
+	var live = ctx["live"]
+	return str(node.get("kind", "")) == "part" or (live != null and key == str(live["key"]) and str(node.get("kind", "")) != "missing")
 
 
 static func _members_state(members: Array, unsaved: Array) -> String:
@@ -815,9 +845,8 @@ static func _list_node(node: Dictionary, label: String, depth: int, parent_key: 
 	var shown := _emit(ctx, rows, row, parent_key, bool(node.get("fixed", false)))
 	if shown and bool(row["open"]):
 		var key := str(row["key"])
-		var live = ctx["live"]
-		if live != null and key == str(live["key"]):
-			_add_origin(key, depth + 1, ctx, live, rows) # (spec 13, version 4: first, above the child occurrences)
+		if has_origin(node, key, ctx):
+			_add_origin(key, depth + 1, ctx, ctx["live"], rows) # (spec 13, version 4: the live row's first child, above the child occurrences; version 6: every open part row's)
 		_list_level(node, key, depth + 1, ctx, rows)
 		_add_level_folders(node, key, depth + 1, ctx, rows)
 		_add_tail(key, depth + 1, ctx, rows)
@@ -961,14 +990,14 @@ static func _add_tail(owner_key: String, depth: int, ctx: Dictionary, rows: Arra
 		_add_features(owner_key, depth, ctx, rows)
 
 
-static func _add_origin(owner_key: String, depth: int, ctx: Dictionary, live: Dictionary, rows: Array) -> void:
+static func _add_origin(owner_key: String, depth: int, ctx: Dictionary, live, rows: Array) -> void:
 	## Spec 13, version 4: the Origin folder, always listed, the live row's FIRST child (above its child occurrences); it holds the three default planes. The Planes folder keeps only the
-	## plane features.
+	## plane features. Version 6: every open part row has one (`live` is then the live part's inputs or null); away from the live part its planes are read-only (never hidden, state "none").
 	var fkey := "%s#origin" % owner_key
 	var opened := _is_open(ctx, fkey)
 	if not _emit(ctx, rows, _row(fkey, "origin_folder", depth, "Origin", "none", null, true, opened, DEFAULT_PLANES.size(), null, false, false), owner_key, false) or not opened:
 		return
-	var hidden: Dictionary = live.get("default_planes_hidden", {})
+	var hidden: Dictionary = live.get("default_planes_hidden", {}) if live != null and owner_key == str(live["key"]) else {}
 	for p in DEFAULT_PLANES:
 		var h := bool(hidden.get(p[0], false))
 		_emit(ctx, rows, _row("%s#plane:%s" % [owner_key, p[0]], "default_plane", depth + 1, str(p[1]), "hidden" if h else "none", null, false, false, null, null, h, false), fkey, false)

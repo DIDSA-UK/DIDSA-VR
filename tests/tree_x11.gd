@@ -3,7 +3,7 @@ extends SceneTree
 ##   1. pure: the Origin folder is the live row's FIRST child (above its child occurrences, also for a live row nested in an assembly), Planes lists only the plane features and is
 ##      absent without any; a level's Mates folder is listed under an open assembly row and moves the row's bubble to itself; C8-1 (`ex#10` after `ex#2`) and C8-2 (bodies of a
 ##      feature that is not listed come after the listed ones, in the order given) in BuildTree.live_part
-##   2. the root row's name: "Rover <Rig>" in the World and the Table PARTS trees for a document saved as Rover.didsa, the Part's own name without a file, relabelled by a Save As,
+##   2. the root row's name: "Rover (Rig)" in the World and the Table PARTS trees for a document saved as Rover.didsa, the Part's own name without a file, relabelled by a Save As,
 ##      kept while Find narrows the rows; a room's tree (scope) gets no document name
 ##   3. C9-2: a failed feature read of an OPEN row is asked for again by pressing its arrow, and the row stays open
 ##   4. C9-3: an edit of one Part re-reads only the lists read for that Part; one of a Part nothing was read for reads nothing; no Part named still re-reads every list
@@ -189,16 +189,16 @@ func _initialize() -> void:
 
 	# --- 2. the root row's name
 	check("2. (setup) the World tree has loaded", loaded)
-	check("2. a document saved as Rover.didsa: the World tree's root reads \"Rover <Rig>\" (%s)" % str(world._tree[0]["name"]), world._tree[0]["name"] == "Rover <Rig>" and root_text(world).begins_with("Rover <Rig>"))
+	check("2. a document saved as Rover.didsa: the World tree's root reads \"Rover (Rig)\" (%s)" % str(world._tree[0]["name"]), world._tree[0]["name"] == "Rover (Rig)" and root_text(world).begins_with("Rover (Rig)"))
 	check("2. ...base_name stays the Part's own name (it is what Rename starts from)", world._tree[0]["base_name"] == "Rig")
 	world.set_query("box")
 	await frames(2)
-	check("2. ...the root keeps its name while Find narrows the rows (%s)" % str(world._tree[0]["name"]), world._tree[0]["name"] == "Rover <Rig>")
+	check("2. ...the root keeps its name while Find narrows the rows (%s)" % str(world._tree[0]["name"]), world._tree[0]["name"] == "Rover (Rig)")
 	world.clear_query()
 	main._opened_native_path = "user://Other.didsa"
 	world.note_document_changed("user://Rover.didsa")
 	await frames(2)
-	check("2. a Save As relabels the root (%s)" % str(world._tree[0]["name"]), world._tree[0]["name"] == "Other <Rig>")
+	check("2. a Save As relabels the root (%s)" % str(world._tree[0]["name"]), world._tree[0]["name"] == "Other (Rig)")
 	main._opened_native_path = "user://rig.didsa"
 	world.note_document_changed("user://Other.didsa")
 	await frames(2)
@@ -216,7 +216,7 @@ func _initialize() -> void:
 	table.open()
 	await until(func() -> bool: return tree._endpoint_active())
 	await frames(2)
-	check("2. the table's PARTS tab reads the same (%s)" % str(tree._tree[0]["name"]), tree._tree[0]["name"] == "Rover <Rig>")
+	check("2. the table's PARTS tab reads the same (%s)" % str(tree._tree[0]["name"]), tree._tree[0]["name"] == "Rover (Rig)")
 
 	# --- 3. C9-2: a failed read of an open row, asked for again without closing it
 	box_features_fail = true

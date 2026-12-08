@@ -2,7 +2,7 @@ extends SceneTree
 ## Tree C9: a part row opens to its features (spec section 7, read-only) in the World, Room and Table trees, and Table from a feature row. Full scene (main.tscn, the
 ## design table) against a small fake backend (the tree call and GET /parts/{id}/features).
 ##   1. a part row with features opens: the features are read once, on the first open (not while it is closed, not again when it is closed and opened), and listed
-##      under it in build order with the client's names ("Sketch 1", "Extrude 1"); a part with no features does not open
+##      under it in build order with the client's names ("Sketch 1", "Extrude 1"); a part with no features opens to its Origin only (E4: spec 13 v6; tests/tree_e4.gd)
 ##   2. a stale answer is dropped: a list still out when another document replaces this one is never shown, and one still out when the part is edited on the table is
 ##      read again (the newer list stands); a failed read says so, shows nothing, and is asked for again when the row is pressed
 ##   3. a feature row can be selected (read-only): it clears an occurrence selection and is cleared by one; the World tree's bar has no action, it says read-only
@@ -175,7 +175,7 @@ func _initialize() -> void:
 	await frames(2)
 	check("1. a closed row reads nothing: Sub opened, Box and Cylinder closed, still no feature read", not calls.any(func(c): return str(c).contains("/features")) and world.feature_fetches == 0)
 	var box_row: Dictionary = Model.find_row(world._tree, ["s1", "occ_box"])
-	check("1. a part row with features and no children opens (it has an arrow), a part with none does not", int(box_row["feature_count"]) == 3 and world._descs.any(func(d): return str(d["kind"]) == "row" and (d["row"] as Dictionary).get("id", "") == "occ_box" and bool(d["expandable"])) and not world._descs.any(func(d): return str(d["kind"]) == "row" and (d["row"] as Dictionary).get("id", "") == "occ_bare" and bool(d["expandable"])))
+	check("1. a part row with features and no children opens (it has an arrow); so does a part with none (E4, spec 13 v6: to its Origin, no features to read)", int(box_row["feature_count"]) == 3 and world._descs.any(func(d): return str(d["kind"]) == "row" and (d["row"] as Dictionary).get("id", "") == "occ_box" and bool(d["expandable"])) and world._descs.any(func(d): return str(d["kind"]) == "row" and (d["row"] as Dictionary).get("id", "") == "occ_bare" and bool(d["expandable"])))
 	await open_row(world, ["s1", "occ_box"])
 	var listed: bool = await until(func() -> bool: return feature_labels(world).size() == 3)
 	check("1. opening Box reads its features once and lists them in build order with the client's names (%s)" % str(feature_labels(world)), listed and feature_labels(world) == ["Sketch 1", "Extrude 1", "Fillet 1"] and feature_count_in("/parts/PART_BOX/features") == 1 and world.feature_fetches == 1)
@@ -401,7 +401,7 @@ func _initialize() -> void:
 	var feats := {"s1/occ_box": Model.feature_rows(three)}
 	var rows := Model.visible_rows(resp, ["s1", "s1/occ_box"], false, [], feats)
 	var keys: Array = rows.map(func(r): return str(r["key"]))
-	check("5. visible_rows lists an open part's fetched features under it (%s)" % str(keys.filter(func(k): return k.contains("#feature:"))), keys.has("s1/occ_box#feature:f1") and keys.find("s1/occ_box#feature:f1") == keys.find("s1/occ_box") + 1)
+	check("5. visible_rows lists an open part's Origin folder, then its fetched features under it (%s)" % str(keys.filter(func(k): return k.contains("#feature:"))), keys.has("s1/occ_box#feature:f1") and keys[keys.find("s1/occ_box") + 1] == "s1/occ_box#origin" and keys.find("s1/occ_box#feature:f1") == keys.find("s1/occ_box") + 2) # (E4: the Origin folder comes first, spec 13 v6)
 	var closed_rows := Model.visible_rows(resp, ["s1"], false, [], feats)
 	check("5. ...and none while it is closed, or while its list is not fetched", not closed_rows.any(func(r): return str(r["key"]).contains("#feature:")) and not Model.visible_rows(resp, ["s1", "s1/occ_box"], false, []).any(func(r): return str(r["key"]).contains("#feature:")))
 	var found := Model.filtered_rows(resp, ":features", ["s1", "s1/occ_box"], false, [], feats)
