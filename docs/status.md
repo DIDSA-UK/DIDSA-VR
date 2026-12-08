@@ -372,3 +372,11 @@ Not verified: how the rows, bubbles and the switch look and feel in a headset; a
 
 Backend and flat client: `DIDSA-UK/DIDSA-CAD` (roadmap in its `docs/roadmap.md`). Mates, measure, occurrences, import-features and the
 browser relay are CAD-side; the endpoints this client uses are mapped in [`backend-api-notes.md`](backend-api-notes.md).
+
+## 2026-12-05: Tree device check H-5, a carried room tree stays put (DIDSA-CAD `docs/assembly-tree-overhaul-scope.md` section 15)
+
+- **Built:** a room's tree (`room/room_tree_window.gd`) follows its console until the person carries it by its handle; from then on it is `top_level`
+  (still the console's child, so its selection and armed actions are kept and it hides with the console) and stays where it was put: moving the
+  console or dragging a wall leaves it, carrying the whole room (`room.move_box`, Bring to me, also from minimised) takes it along. Minimise closes the tree, docked or
+  carried (it was left open while hidden), and restore reopens it.
+- **Verified:** headless only, `tests/tree_c7.gd` 7b (eleven H-5 checks). **Not verified:** the headset (owner check in the scope's 15.3).
