@@ -801,7 +801,7 @@ The colours and the drag gates are the backend's word, not a count of constraint
   asks whether something is grounded.
 - **Rules (the flat app's, the same here).** A point the last solve did not list is free (just drawn, a response in flight, an older backend): nothing is green on doubt. An entity (line, circle,
   arc, ellipse, elliptical arc, spline, text) is green when the last solve converged and none of its defining points is free. The padlock is `has_geometry and converged and dof == 0 and not
-  dof_is_lower_bound` (`SketchSession.is_fully_constrained`). Red is unchanged: `solver_reported_failed_constraint_ids` and the contradictory pairs (a line both horizontal and vertical, two lines both
+  dof_is_lower_bound`, and a solve has carried the set (`SketchSession.is_fully_constrained`). With a 0 that is not proven the status line says "Can't tell yet whether it is fully constrained." Red is unchanged: `solver_reported_failed_constraint_ids` and the contradictory pairs (a line both horizontal and vertical, two lines both
   parallel and perpendicular). A converged, redundant but consistent set is no longer "over".
 - **A response without `free_point_ids`, or with `null`, leaves the last answer unchanged** (`null` is what `"freedom": false` returns). A new set replaces the old one.
 - **`"freedom": false` is never sent by VR.** The flat app sends it on its throttled mid-drag solve; VR has none (the projector runs locally in `point_drag.gd` and only the drop sends one
@@ -810,5 +810,5 @@ The colours and the drag gates are the backend's word, not a count of constraint
   extra refusal and never lets a point move that the set pins. A circle, arc or polygon centre, and an arc end, gate the same way.
 - **The rectangle's centre is a point.** A rectangle drawn from the origin has four corners and a centre point; the corner on the origin is a point of its own held by a Coincident, so the free
   set of one drawn from the origin with its height dimensioned is the two right-hand corners and the centre (`tests/e2e_sketch_rigidity.gd`).
-- **Needs a backend with part 1 (DIDSA-CAD PR #454).** An older one sends none of this, so every point reads free and nothing is green; its `dof` is the old count (a floating shape can read 0 there).
+- **Needs a backend with part 1 (DIDSA-CAD PR #454).** An older one sends none of this, so every point reads free and nothing is green; its `dof` is the old count (a floating shape can read 0 there), so the padlock (`is_fully_constrained`) stays off until a solve has carried the set at least once.
   The Pi 5 server needs the patched py-slvs too (`backend/third_party/py-slvs/README.md`) for exact answers on redundant sketches.

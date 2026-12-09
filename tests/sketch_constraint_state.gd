@@ -60,12 +60,12 @@ func _initialize() -> void:
 	_state(s, 1, true)
 	s.dof_is_lower_bound = true
 	print("SMOKE a count that is only a lower bound says so: ", s.constraint_summary() == "At least 1 DOF left.", " ", s.constraint_summary())
-	_state(s, 0, true)
+	_state(s, 0, true, [], [], [])
 	s.dof_is_lower_bound = true
-	print("SMOKE ...and is never fully constrained, even at 0 (the analysis could not decide: no green on doubt): ", s.constraint_state() == "under" and not s.is_fully_constrained())
-	_state(s, 0, true)
+	print("SMOKE ...and is never fully constrained, even at 0 (the analysis could not decide: no green on doubt), and the phrase does not claim a freedom it was not told of: ", s.constraint_state() == "under" and not s.is_fully_constrained() and s.constraint_summary() == "Can't tell yet whether it is fully constrained.", " ", s.constraint_summary())
+	_state(s, 0, true, [], [], [])
 	print("SMOKE an exact 0 on the same geometry is the padlock (the backend's word, nothing else is asked): ", s.constraint_state() == "full" and s.is_fully_constrained())
-	_state(s, 0, false)
+	_state(s, 0, false, [], [], [])
 	print("SMOKE ...but not when the solve did not converge: ", not s.is_fully_constrained() and s.constraint_state() == "over")
 	s._ingest_entities({"entities": [
 		{"type": "line", "id": "L1", "start_point_id": "a", "end_point_id": "b"},
@@ -83,13 +83,13 @@ func _initialize() -> void:
 	fully_signals = 0
 	_state(s, 3, true, [], cons)
 	print("SMOKE the first state of a sketch never ticks: ", fully_signals == 0)
-	_state(s, 0, true, [], cons)
+	_state(s, 0, true, [], cons, [])
 	print("SMOKE DOF 0, converged and tied to the origin: fully constrained, with its phrase: ", s.constraint_state() == "full" and s.constraint_summary() == "Fully constrained.", " ", s.constraint_state())
 	print("SMOKE ...reaching it ticks once (the hand), staying there does not: ", fully_signals == 1)
-	_state(s, 0, true, [], cons)
+	_state(s, 0, true, [], cons, [])
 	print("SMOKE a second solve in the same state does not tick again: ", fully_signals == 1)
 	_state(s, 1, true, [], cons)
-	_state(s, 0, true, [], cons)
+	_state(s, 0, true, [], cons, [])
 	print("SMOKE leaving and reaching it again ticks again: ", fully_signals == 2)
 
 	# --- over constrained: the points of the failed constraints go red
@@ -99,7 +99,7 @@ func _initialize() -> void:
 	print("SMOKE the failed constraints' points are red (a line's ends, a circle's centre and rim from an Equal radius): ", red.has("a") and red.has("b") and red.has("O") and red.has("c") and red.has("r") and red.has("c2") and red.has("r2") and not red.has("f"), " ", red.keys())
 	var red_e: Dictionary = s.failed_entity_ids()
 	print("SMOKE ...and so are the entities built on them, not the others: ", red_e.has("L1") and red_e.has("L2") and red_e.has("C1") and red_e.has("C2") and not red_e.has("L3"), " ", red_e.keys())
-	_state(s, 0, true, [], cons)
+	_state(s, 0, true, [], cons, [])
 	print("SMOKE solved again, the red goes: ", s.failed_point_ids().is_empty())
 	_state(s, 0, false, ["gone"], cons)
 	print("SMOKE a failed id that no longer exists is ignored: ", s.failed_point_ids().is_empty() and s.constraint_state() == "over")

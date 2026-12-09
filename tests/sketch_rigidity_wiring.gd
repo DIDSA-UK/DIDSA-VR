@@ -145,6 +145,7 @@ func _initialize() -> void:
 	s = _sketch(_rect_constraints(true, true), 0, true)
 	st = _states(s)
 	_check(_rect_is(st, "free") and st["F"] == "free", "a backend that sends no set (older): every point is free, no line is green: %s" % str(st))
+	_check(not s.is_fully_constrained() and s.constraint_state() == "under", "...and its dof 0 is not the padlock (such a backend counts a floating rigid shape as 0 too): never green on doubt")
 	var pts_now: Array = []
 	for id in s.points:
 		pts_now.append({"id": id, "x": s.points[id].x, "y": s.points[id].y, "is_locked": false})
@@ -254,6 +255,9 @@ func _initialize() -> void:
 	s = _sketch(_rect_constraints(true, false), 5, true, [], [], HALF)
 	var first: Dictionary = s.entity_states()
 	_check(s.entity_states() == first and is_same(s.entity_states(), first), "entity_states: a second pass with nothing changed is the kept answer (a hover redraw does not recompute)")
+	s.note_freedom(["f", "g"], s.points.keys())
+	_check(_states(s)["bc"] == "fully" and first["line:bc"] == "free", "...but a new freedom answer taken without a new solve's state is read afresh, not answered from the kept result")
+	s.note_freedom(HALF, s.points.keys())
 	pts_now = []
 	for id in s.points:
 		pts_now.append({"id": id, "x": s.points[id].x, "y": s.points[id].y, "is_locked": false})

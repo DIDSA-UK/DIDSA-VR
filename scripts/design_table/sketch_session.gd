@@ -81,6 +81,7 @@ var profile_open_chain := false ## no closed profile but exactly one open chain 
 var dof := -1 ## the backend's exact DOF count (structural pins only: the origin, references and Fixed points; never the drag's anchors), -1 until a solve answered
 var dof_is_lower_bound := false ## the backend could not decide: `dof` is then at least this much, and the sketch is never "fully constrained"
 var free_point_ids := {} ## id -> true: the points the last solve that carried a set said can still move (`solve.free_point_ids`). Never counted here (DIDSA-CAD sketch DOF plan, part 3)
+var _freedom_seen := false ## a solve has carried a set (`free_point_ids`) at least once: only then is `dof` the backend's exact count with the pins in it (an older backend counts a floating shape as 0)
 var _freedom_known := {} ## id -> true: the points that solve listed (its response's points). Any other point is free: just drawn, a response in flight, an older backend
 var converged := true
 var failed_constraint_ids: Array = [] ## the backend's `solver_reported_failed_constraint_ids` of the last solve: only ever filled when the solve did not converge (a conflict that came later, or one the user kept)
@@ -3594,6 +3595,8 @@ func has_geometry() -> bool:
 func note_freedom(free_ids: Array, known_ids: Array) -> void:
 	## Takes the backend's freedom answer: `free_ids` can still move, `known_ids` are the points that solve listed (its response's points; a known point not in `free_ids` is pinned).
 	## A point in neither is free. Every solve that carries a set comes through here (`_ingest_state`).
+	_freedom_seen = true
+	_states_key = [] # the colours read this
 	free_point_ids = {}
 	for pid in free_ids:
 		free_point_ids[str(pid)] = true
@@ -3614,8 +3617,9 @@ func is_point_pinned(id: String) -> bool:
 
 func is_fully_constrained() -> bool:
 	## The whole-sketch padlock: something is drawn, the last solve converged and its exact count is 0. The count already means "tied down": the backend counts with the origin,
-	## the references and the Fixed points pinned, so a floating rigid shape reports its translation and rotation, not 0.
-	return has_geometry() and converged and dof == 0 and not dof_is_lower_bound
+	## the references and the Fixed points pinned, so a floating rigid shape reports its translation and rotation, not 0. Only once a solve has carried the freedom set: an older
+	## backend sends none and counts a floating shape as 0, so its 0 proves nothing (never green on doubt, as the colours).
+	return _freedom_seen and has_geometry() and converged and dof == 0 and not dof_is_lower_bound
 
 
 func constraint_state() -> String:
@@ -3637,7 +3641,9 @@ func constraint_summary() -> String:
 		"over":
 			return "Over-constrained: the red parts conflict."
 		"under":
-			return ("At least %d DOF left." if dof_is_lower_bound else "%d DOF left.") % maxi(dof, 1)
+			if dof > 0:
+				return ("At least %d DOF left." if dof_is_lower_bound else "%d DOF left.") % dof
+			return "Can't tell yet whether it is fully constrained."
 	return ""
 
 
