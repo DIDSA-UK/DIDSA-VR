@@ -126,8 +126,45 @@ func _initialize() -> void:
 		by_kind[kind][1] += 1 if problem == "" else 0
 		_check(problem == "", "shape case %s%s" % [c["id"], "" if problem == "" else " (" + problem + ")"])
 	_check(passed == cases.size(), "shape vectors: %d cases, %d frames (%d hybrid), %d passed; per family %s" % [cases.size(), n_frames, hybrid_frames, passed, by_kind])
+	_slot_chords(cases)
 	print("SMOKE ", "PASSED" if failures == 0 else "FAILED")
 	quit(0 if failures == 0 else 1)
+
+
+## DIDSA-CAD's DOF plan part 4d: a slot's record names two construction chords (a to b, c to d). They are its own lines: the slot is
+## intact only while both exist. A slot from a backend older than 4d names none and stays intact without them.
+func _slot_chords(cases: Array) -> void:
+	var inp: Dictionary = {}
+	for c: Dictionary in cases:
+		if str(c["id"]) == "slot-corner":
+			inp = c["input"]
+	var records: Dictionary = inp.get("shapes", {})
+	var sid := ""
+	for id in records:
+		if str(records[id].get("kind", "")) == "slot":
+			sid = str(id)
+	if sid == "":
+		_check(false, "slot chords: the slot-corner case has a slot")
+		return
+	var rec: Dictionary = records[sid]
+	var exists := {}
+	for lid in inp["lines"]:
+		exists[lid] = true
+	for k in ["arc1_id", "arc2_id"]:
+		exists[str(rec[k])] = true
+	var chords := [str(rec.get("chord1_id", "")), str(rec.get("chord2_id", ""))]
+	var whole := Shapes.intact("slot", rec, inp["points"], exists)
+	var without_chord := exists.duplicate()
+	without_chord.erase(chords[1])
+	var older: Dictionary = rec.duplicate()
+	older.erase("chord1_id")
+	older.erase("chord2_id")
+	var older_exists := exists.duplicate()
+	older_exists.erase(chords[0])
+	older_exists.erase(chords[1])
+	_check(chords[0] != "" and chords[1] != "" and exists.has(chords[0]) and exists.has(chords[1]), "slot chords: the slot names two chords and both are among the case's lines")
+	_check(whole and not Shapes.intact("slot", rec, inp["points"], without_chord), "slot chords: intact with both chords, not once one is gone")
+	_check(Shapes.intact("slot", older, inp["points"], older_exists), "slot chords: a slot with no chords (a backend before 4d) is intact without them")
 
 
 ## A {id: value} dictionary as {id: [value, 0]}, so same_points compares the sizes.
