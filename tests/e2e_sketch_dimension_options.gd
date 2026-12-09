@@ -3,7 +3,8 @@ extends SceneTree
 ## (S4 of docs/dimension-constraint-parity-plan.md; S2's e2e made them through the routes). A new part, a sketch on XY with two lines, a quarter arc, two circles and
 ## free points. With the Dimension tool: an arc's length, a line's angle to horizontal, three points' angle, the minimum and maximum distance from a point to a circle,
 ## between two circles, and from a line to a circle (the tangent and far sides) are each picked, offered with the catalogue's key and label, typed at the value they
-## already have and made by the backend as the right constraint (type, side), converged and drawn. Then the `pinned` block's part D kinds: a pinned arc, line, three
+## already have and made by the backend as the right constraint (type, side), converged and drawn; the line-to-circle far side, made last, is already defined by
+## the others (the circle's radius is set) and refused (DIDSA-CAD sketch DOF plan 4a). Then the `pinned` block's part D kinds: a pinned arc, line, three
 ## points, a point and a circle each offer their part D kind as a DRIVEN candidate, and keeping one stores a reference dimension of that kind (no constraint made).
 ## Run: "$GODOT" --headless --path . --script res://tests/e2e_sketch_dimension_options.gd
 ## Needs secrets.cfg to point at a running backend (a throwaway CAD_API_KEY, see docs/status.md "How this has been worked on").
@@ -161,13 +162,18 @@ func _initialize() -> void:
 	await pick([["line", lb], ["circle", c1]])
 	print("SMOKE a line and a circle that does not touch it offer Perpendicular from centre, Tangent distance and Far-side distance: ", keys() == ["perpendicular", "tangentDistance", "farDistance"], " ", keys())
 	var k_lc_min := await make([["line", lb], ["circle", c1]], "tangentDistance", "line_circle_distance", "min")
-	var k_lc_max := await make([["line", lb], ["circle", c1]], "farDistance", "line_circle_distance", "max")
-	print("SMOKE ...made as line_circle_distance, min (the tangent side, 20) and max (the far side, 40): ", not k_lc_min.is_empty() and not k_lc_max.is_empty() and absf(float(k_lc_min["distance"]) - 20.0) < 0.05 and absf(float(k_lc_max["distance"]) - 40.0) < 0.05 and s.converged, " ", k_lc_min, " ", k_lc_max)
+	# The far side is offered but, made last, it is already defined: the circle and point distances above set this circle's radius, and the far side
+	# is the tangent side plus the diameter, so the backend refuses it (DIDSA-CAD sketch DOF plan 4a) and nothing is added.
+	await pick([["line", lb], ["circle", c1]])
+	var far: Dictionary = s.ghost("farDistance")
+	var far_made: Dictionary = await s.confirm_ghost("farDistance", float(far.get("value", 0.0))) if not far.is_empty() else {"ok": true, "message": ""}
+	var k_lc_max := {}
+	print("SMOKE ...made as line_circle_distance, min (the tangent side, 20); the far side (40) is refused as already defined (4a: the radius is already set): ", not k_lc_min.is_empty() and absf(float(k_lc_min["distance"]) - 20.0) < 0.05 and absf(float(far.get("value", 0.0)) - 40.0) < 0.05 and not far_made["ok"] and far_made["message"] == "Already defined by other dimensions or relations" and s.converged, " ", k_lc_min, " ", far_made)
 	var drawn := 0
 	for item in s.dimension_items():
 		if str(item["id"]) in [k_arc.get("id"), k_hang.get("id"), k_pang.get("id"), k_pc_min.get("id"), k_pc_max.get("id"), k_cc_min.get("id"), k_cc_max.get("id"), k_lc_min.get("id"), k_lc_max.get("id")]:
 			drawn += 1
-	print("SMOKE all nine are read back and drawn as dimensions: ", drawn == 9, " ", drawn)
+	print("SMOKE all eight made are read back and drawn as dimensions: ", drawn == 8, " ", drawn)
 
 	# --- the pinned block's part D kinds, as reference dimensions
 	var a2: String = ""

@@ -58,6 +58,7 @@ var split_trim_fails := false ## POST .../split-trim answers 422 (the client the
 var trim_fails := false ## POST .../trim (and a circle / arc trim) answers 422
 var view_filters := true ## whether the (fake) backend's OpenAPI lists the glb's hidden / rollback parameters
 var filtered_mesh_bytes := PackedByteArray() ## what a glb fetch WITH hidden_feature_ids / rollback_excluded_feature_ids answers
+var redundant: Callable = Callable() ## Callable(create body) -> "dimension" / "relation" / "": a constraint POST (one with no `number`) the backend refuses as already implied, 422 `redundant_constraint` (DIDSA-CAD plan part 4a)
 var auto_origin: Variant = null ## an Array [x, y, z]: where POST .../features/sketch with "origin": "auto" says the sketch's origin landed (the flat app's face default); null = the backend's answer is "no origin" (resolved_origin null)
 
 
@@ -383,6 +384,10 @@ func handle(method: int, path: String, body) -> Dictionary:
 		entities.append({"type": "polygon", "id": id, "center_point_id": body["center_point_id"], "vertex_point_ids": [body["first_vertex_point_id"]]})
 		return _ok({"id": id})
 	if path.ends_with("/constraints") and verb == "POST":
+		var refused: String = str(redundant.call(body)) if redundant.is_valid() and (body as Dictionary).get("number") == null else ""
+		if refused != "":
+			var words := "Already defined by other dimensions or relations" if refused == "dimension" else "Already implied"
+			return {"ok": false, "code": 422, "json": {"detail": {"type": "redundant_constraint", "kind": refused, "message": words}}, "error": "redundant_constraint"}
 		var id := next_id("k")
 		var c: Dictionary = body.duplicate()
 		c["id"] = id
