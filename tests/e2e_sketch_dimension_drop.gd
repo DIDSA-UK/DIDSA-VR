@@ -172,11 +172,12 @@ func _initialize() -> void:
 	var albl: Variant = await backend_label(str(a.get("id", "")))
 	print("SMOKE ...its placement saved (radius, along) and the label drawn at the drop point: ", same_place(albl, g["place"]) and (albl as Dictionary).has("radius") and drawn_at(str(a["id"])) != null and (drawn_at(str(a["id"])) as Vector2).distance_to(behind) < 0.05)
 
-	# --- the angle to horizontal, from the line's end
-	await pick([["line", free_line]])
+	# --- the angle to horizontal, from the line's end (on lb: free_line's length and horizontal length already fix its angle, so the
+	# backend refuses a third dimension restating it; lb's angle to the horizontal is still free, only its angle to la is set)
+	await pick([["line", lb]])
 	ed.dim_flow.choose(s, "horizontalAngle")
-	var end_uv: Vector2 = s.points[s._line_points(free_line)[1]]
-	g = await drop_and_type(end_uv + Vector2(-8, 4), str(snappedf(rad_to_deg(atan2(end_uv.y - s.points[s._line_points(free_line)[0]].y, end_uv.x - s.points[s._line_points(free_line)[0]].x)), 0.01)))
+	var end_uv: Vector2 = s.points[s._line_points(lb)[1]]
+	g = await drop_and_type(end_uv + Vector2(-8, 4), str(snappedf(rad_to_deg(atan2(end_uv.y - s.points[s._line_points(lb)[0]].y, end_uv.x - s.points[s._line_points(lb)[0]].x)), 0.01)))
 	var ha := newest("horizontal_angle")
 	print("SMOKE Angle to horizontal dropped near the line's end, left of it: quadrant 3 on the backend, its placement saved: ", int(g.get("quadrant", -1)) == 3 and not ha.is_empty() and int(ha.get("quadrant", -1)) == 3 and same_place(await backend_label(str(ha.get("id", ""))), g["place"]))
 
