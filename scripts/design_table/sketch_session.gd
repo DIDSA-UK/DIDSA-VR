@@ -781,6 +781,25 @@ func _post(path: String, body) -> Dictionary:
 	return await api.call(HTTPClient.METHOD_POST, path, body)
 
 
+static func redundant_kind(r: Dictionary) -> String:
+	## Part 4a of DIDSA-CAD docs/bug-report-2026-12-03-sketch-dof-plan.md: "dimension" or "relation" when the backend refused a new constraint because the
+	## sketch already implies it (422 `redundant_constraint`), else "". Nothing was made: it is not a conflict, so nothing is taken back.
+	if bool(r.get("ok", false)) or int(r.get("code", 0)) != 422:
+		return ""
+	var parsed: Variant = r.get("json")
+	if not (parsed is Dictionary) or not ((parsed as Dictionary).get("detail") is Dictionary):
+		return ""
+	var detail: Dictionary = parsed["detail"]
+	if str(detail.get("type", "")) != "redundant_constraint":
+		return ""
+	return "dimension" if str(detail.get("kind", "")) == "dimension" else "relation"
+
+
+static func redundant_message(kind: String) -> String:
+	## What the user is told for a refused one (the flat app's words).
+	return "Already defined by other dimensions or relations" if kind == "dimension" else "Already implied"
+
+
 func _point(pick: Dictionary, created: Array, hold_on_curve: bool = true) -> String:
 	## The id of a pick's point: the existing one it snapped to, the pinned reference point of a part vertex it snapped to (made now, if it is
 	## the first time), else a new one at its position. Three snaps make a point that is HELD by a constraint, as the flat app does:
@@ -819,11 +838,12 @@ func _pick_position(pick: Dictionary) -> Vector2:
 
 
 func _hold(constraint: Dictionary) -> bool:
-	## Makes one holding constraint for the shape being made. False if the backend refused it.
+	## Makes one holding constraint for the shape being made. False if the backend refused it; one it refused as already implied (part 4b) is
+	## dropped without a word and counts as held: the sketch already says it.
 	var c := await _post(SKETCH + sketch_id + "/constraints", constraint)
 	if c["ok"]:
 		_pending_holds.append(str(c["json"]["id"]))
-	return bool(c["ok"])
+	return bool(c["ok"]) or redundant_kind(c) != ""
 
 
 func _point_at_origin(origin: String, created: Array) -> String:
@@ -950,7 +970,8 @@ func _finish_inferred(label: String, calls: Array, body: Dictionary, infer: Dict
 	var done := await _finish(label, calls)
 	var what := str(infer.get("kind", "")).replace("_", " ")
 	if not made["ok"]:
-		status.emit("Couldn't keep it %s: %s" % [what, str(made["error"])])
+		if redundant_kind(made) == "": # part 4b: one the sketch already implies is dropped silently (no message for inference)
+			status.emit("Couldn't keep it %s: %s" % [what, str(made["error"])])
 	elif _taken_back(was_converged, [str(made["json"]["id"])]):
 		await api.call(int(undo_call[0]), str(undo_call[1]), null)
 		(_undo.back()["calls"] as Array).erase(undo_call)
@@ -1107,6 +1128,8 @@ func _make_circle_through(taps: Array) -> Dictionary:
 		if pid == rim:
 			continue
 		var k := await _post(SKETCH + sketch_id + "/constraints", {"type": "point_on_circle", "point_id": pid, "circle_or_arc_id": circle_id})
+		if not k["ok"] and redundant_kind(k) != "":
+			continue # already on the circle by what the sketch says (part 4b): nothing to hold
 		if not k["ok"]:
 			for entry in calls:
 				await api.call(int(entry[0]), str(entry[1]), null)
@@ -1699,6 +1722,9 @@ func _apply_constraint(tool_id: String, picked: Array) -> Dictionary:
 	var was_converged := converged
 	var r := await _post(SKETCH + sketch_id + "/constraints", body)
 	if not r["ok"]:
+		var kind := redundant_kind(r)
+		if kind != "":
+			return {"ok": false, "message": redundant_message(kind)} # nothing was made: not a conflict, nothing to take back
 		return {"ok": false, "message": "Couldn't add that constraint: %s" % str(r["error"])}
 	var calls: Array = [[HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + str(r["json"]["id"])]]
 	await _finish(tool_id, calls, false)
@@ -2002,7 +2028,8 @@ func _constrain_selection(label: String, bodies: Array) -> Dictionary:
 			for entry in calls: # take back the ones already made: a half-applied menu choice is worse than none
 				await api.call(int(entry[0]), str(entry[1]), null)
 			busy = false
-			var message := "Couldn't add that constraint: %s" % str(r["error"])
+			var kind := redundant_kind(r)
+			var message := redundant_message(kind) if kind != "" else "Couldn't add that constraint: %s" % str(r["error"])
 			status.emit(message)
 			return {"ok": false, "message": message}
 		calls.append([HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + str(r["json"]["id"])])
@@ -4282,6 +4309,7 @@ func confirm_ghost(key: String, value: float, dropped: Dictionary = {}) -> Dicti
 	var stored: float = value * float(apply.get("factor", 1.0))
 	var r: Dictionary
 	var calls: Array = []
+	var companion := "" # the line-to-line distance's Parallel, when one was made (4c)
 	if apply.has("patch_id"):
 		var patch: Dictionary = {"value": stored}
 		var q: Variant = (apply.get("create", {}) as Dictionary).get("quadrant")
@@ -4297,13 +4325,35 @@ func confirm_ghost(key: String, value: float, dropped: Dictionary = {}) -> Dicti
 			calls.append([HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + str(r["json"]["id"])])
 	if not r["ok"]:
 		busy = false
+		var kind := redundant_kind(r)
+		if kind != "":
+			# Part 4a: refused as already implied. Nothing was made, so nothing is taken back (not a conflict); the candidate is cancelled (no
+			# ghost, so the Dimension tool's drop goes back to picking) and the selection is kept.
+			ghosts.clear()
+			changed.emit()
+			status.emit(redundant_message(kind))
+			return {"ok": false, "message": redundant_message(kind)}
 		var message := "Couldn't set that dimension: %s" % str(r["error"])
 		status.emit(message)
 		return {"ok": false, "message": message}
+	if not calls.is_empty() and str(apply["create"].get("type", "")) == "line_distance":
+		# Part 4c, as the flat app does (confirmGhostValue's lineDistance branch): a line-to-line distance alone lets the lines turn, so a Parallel goes
+		# with it, in the same undo step, unless the backend refuses it as already implied (both lines Horizontal, say): then it is not made.
+		var parallel := await _post(SKETCH + sketch_id + "/constraints",
+			{"type": "parallel", "line1_id": str(apply["create"]["line1_id"]), "line2_id": str(apply["create"]["line2_id"])})
+		if parallel["ok"]:
+			calls.push_front([HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + str(parallel["json"]["id"])])
+			companion = str(parallel["json"]["id"])
 	if not calls.is_empty():
 		_undo.append({"label": "dimension", "calls": calls})
 	await refresh(false)
 	var made_id := str(r["json"]["id"]) if r["json"] is Dictionary and (r["json"] as Dictionary).has("id") else ""
+	if companion != "" and not converged:
+		# The companion Parallel is what the solve could not take (the dimension alone may still be fine): it goes back out first, as the flat app
+		# drops it, and the dimension is judged on its own.
+		await api.call(HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + companion, null)
+		(_undo.back()["calls"] as Array).pop_front()
+		await refresh(false)
 	var kept := not (not calls.is_empty() and _taken_back(was_converged, [made_id]))
 	if not kept:
 		busy = false

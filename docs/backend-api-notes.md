@@ -812,3 +812,21 @@ The colours and the drag gates are the backend's word, not a count of constraint
   set of one drawn from the origin with its height dimensioned is the two right-hand corners and the centre (`tests/e2e_sketch_rigidity.gd`).
 - **Needs a backend with part 1 (DIDSA-CAD PR #454).** An older one sends none of this, so every point reads free and nothing is green; its `dof` is the old count (a floating shape can read 0 there), so the padlock (`is_fully_constrained`) stays off while the solve that gave `dof` carried no set.
   The Pi 5 server needs the patched py-slvs too (`backend/third_party/py-slvs/README.md`) for exact answers on redundant sketches.
+
+## Redundant constraints are refused: `422 redundant_constraint` (DIDSA-CAD `docs/bug-report-2026-12-03-sketch-dof-plan.md`, part 4a-4c; 9 Dec 2026)
+
+- **`POST /sketch/sketches/{id}/constraints`** solves the sketch before and after the new constraint (on copies). When both converge, both freedom counts are exact and
+  the count did not drop, the constraint is not added: `422 {"detail": {"type": "redundant_constraint", "kind": "dimension" | "relation", "message": ...}}`. `kind` is
+  `dimension` for a measured one (distance, angle, line distance, point-line distance, arc length, horizontal angle, the circle distances, point angle) and `relation` for
+  the rest. Owner decision: dimensions are refused too, never turned into a reference dimension.
+- **Not checked** (created as before): a provisional distance; a create that carries `number` (an undo re-making what the user deleted); a sketch that does not solve before;
+  a constraint after which the sketch does not solve (a conflict: today's take-back); either count a lower bound (doubt). Editing a dimension's value is not a create.
+- **Doubt is real for some restatements.** A second Horizontal on the bottom edge of a rectangle that already has a line-to-line distance: py-slvs answers that system with code 1
+  from any nudge, so its count is a lower bound and the Horizontal is created as before. A second Vertical, or a length that restates the others, reads exact and is refused.
+  A sketch holding a constraint the backend's residual check does not cover (a rectangle tool's centre `at_midpoint`, `point_on_circle`, ...) can read a consistent
+  restatement as not converging: that is still the old conflict path (take-back), not a 422.
+- **The client (`sketch_session.gd`).** `Session.redundant_kind(r)` reads the 422; `redundant_message(kind)` gives "Already defined by other dimensions or relations" for a
+  dimension and "Already implied" for a relation. A refused relation or dimension is never taken back as a conflict (nothing was added). A refused dimension clears its
+  candidates and keeps the selection, so the Flow goes back to picking. A refused inferred relation (line tool) is dropped silently. A line-to-line distance now makes its
+  companion Parallel too (as the flat app does), only when not refused, in the same undo step, and deletes it again when the sketch does not solve with it.
+  A multi-pick relation (Equal on three lines, Fix) is all or none: when one is refused, those already made are taken back.

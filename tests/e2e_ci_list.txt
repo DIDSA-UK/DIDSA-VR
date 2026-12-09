@@ -70,3 +70,4 @@ e2e_sketch_point_drag
 e2e_sketch_rigidity
 e2e_sketch_shape_drag
 e2e_assembly_tree
+e2e_sketch_redundancy
