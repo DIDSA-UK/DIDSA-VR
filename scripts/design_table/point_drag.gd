@@ -79,21 +79,19 @@ static func shape_of(session, point_id: String) -> Dictionary:
 
 
 static func refusal_for(session, point_ids: Array, shape: Dictionary = {}) -> String:
-	## The pre-grab rule (spec 13.5): "" or the sentence that says why this grab does nothing. Over-constrained = the rigidity count (`session.point_rigidity`, F7), the solve's
-	## failed list or a contradictory line; immobile = the mobility oracle of 13.6 says 0 (when it has no answer, the rule's own fallback: the whole sketch is fully constrained,
-	## or the count says fully constrained or pinned).
+	## The pre-grab rule (spec 13.5): "" or the sentence that says why this grab does nothing. Over-constrained = the solve's failed list or a contradictory line. Immobile = the
+	## backend's `free_point_ids` does not name the point (`session.is_point_pinned`: an unlisted point is free), or the mobility oracle of 13.6 says 0 (an extra refusal: it can
+	## catch a point an edit has just pinned that the last solve has not seen yet, and it never lets a point move that the backend's set pins).
 	var pinned := pinned_ids(session)
 	for id in point_ids:
 		if id in pinned:
 			return "That point is held in place (the origin, the part, or a Fix): it does not move."
 	var failed: Dictionary = session.failed_point_ids()
-	var whole_sketch_pinned: bool = session.dof == 0 and session.converged and session.points.size() > 1 and session.sketch_grounded()
 	for id in point_ids:
-		var state: String = session.point_rigidity(str(id))
-		var fully := whole_sketch_pinned or state == "fully" or state == "pinned"
-		var over: bool = state == "over" or failed.has(id) or session.on_contradictory_line(str(id))
-		var mobility: int = SketchProjector.mobility(_exact_points(session), session.constraints.values(), session.lines, str(id), pinned)
-		var immobile: bool = (mobility == 0) if mobility >= 0 else fully
+		var over: bool = failed.has(id) or session.on_contradictory_line(str(id))
+		var immobile: bool = session.is_point_pinned(str(id))
+		if not immobile:
+			immobile = SketchProjector.mobility(_exact_points(session), session.constraints.values(), session.lines, str(id), pinned) == 0
 		if shape.is_empty():
 			if over:
 				return "That point is over-constrained: it does not move."
@@ -103,8 +101,7 @@ static func refusal_for(session, point_ids: Array, shape: Dictionary = {}) -> St
 		var rec: Dictionary = shape["rec"]
 		var role: Dictionary = shape["role"]
 		var centre_id := str(rec.get("center_point_id", rec.get("center1_point_id", "")))
-		var centre_state: String = session.point_rigidity(centre_id)
-		var centre_pinned := whole_sketch_pinned or centre_state == "fully" or centre_state == "pinned"
+		var centre_pinned: bool = session.is_point_pinned(centre_id)
 		var kind: String = shape["kind"]
 		var r: String = role["r"]
 		var why: String = Shapes.grab_refusal(shape, session.constraints.values(), session.shape_records)
@@ -114,7 +111,7 @@ static func refusal_for(session, point_ids: Array, shape: Dictionary = {}) -> St
 			return "That shape's centre is fully constrained: it does not move."
 		if kind in ["circle", "arc"] and r in ["rim", "end"] and Shapes.size_of(shape, "radius", session.constraints.values(), session.shape_records) != null and centre_pinned:
 			return "That shape's centre is fixed and its size is dimensioned: this point does not move."
-		if kind == "arc" and r == "end" and (state == "fully" or state == "pinned"):
+		if kind == "arc" and r == "end" and session.is_point_pinned(str(id)):
 			return "That point is fully constrained: it does not move."
 		if (over or immobile) and Shapes.is_hybrid(shape, session.constraints.values(), session.shape_records):
 			return "That point is over-constrained or fully constrained: it does not move." # 13.5 step 4: a clamped drag has nothing to clamp to

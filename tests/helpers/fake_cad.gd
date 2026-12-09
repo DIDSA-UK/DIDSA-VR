@@ -16,6 +16,10 @@ var last_solve_body: Variant = null ## the body of the last solve-and-refresh (a
 var n := 0
 var fail := "" ## a path fragment whose POST should fail with a 422
 var converge := true
+var dof_answer := 2 ## the `dof` every solve-and-refresh answers with
+var dof_is_lower_bound := false ## `dof_is_lower_bound` the solves answer with
+var free_ids: Variant = null ## the `free_point_ids` the solves answer with (an Array of point ids), or null = the simple default: every point free except the origin and the locked ones (as the real backend, which never lists a pinned point)
+var send_freedom := true ## false: the solves leave `free_point_ids` out altogether (an older backend)
 var failed_ids: Array = [] ## `solver_reported_failed_constraint_ids` the solves answer with (only meaningful with converge off, as the real backend)
 var occurrences := {}
 var plane_for: Callable = Callable()
@@ -424,7 +428,20 @@ func handle(method: int, path: String, body) -> Dictionary:
 		for id in points:
 			plist.append({"id": id, "x": points[id].x, "y": points[id].y, "is_locked": pinned.has(id), "is_reference": reference_ids.has(id)})
 		var has_loop := entities.any(func(e): return e["type"] in ["rectangle", "circle", "polygon", "slot"])
-		return _ok({"solve": {"converged": converge, "dof": 2, "solver_reported_failed_constraint_ids": failed_ids}, "points": plist, "constraints": cons.values(), "profile": {"status": "closed_loop" if has_loop else "no_loop", "open_chain": profile_open_chain and not has_loop}, "reference_dimensions": _reference_dimension_rows()})
+		var solve := {"converged": converge, "dof": dof_answer, "solver_reported_failed_constraint_ids": failed_ids}
+		if send_freedom:
+			solve["dof_is_lower_bound"] = dof_is_lower_bound
+			if body is Dictionary and (body as Dictionary).get("freedom", true) == false:
+				solve["free_point_ids"] = null # the real backend: an opted-out solve answers no set (the client keeps its last one)
+			elif free_ids is Array:
+				solve["free_point_ids"] = free_ids
+			else:
+				var free_default: Array = []
+				for id in points:
+					if str(id) != origin_id and not pinned.has(id):
+						free_default.append(id)
+				solve["free_point_ids"] = free_default
+		return _ok({"solve": solve, "points": plist, "constraints": cons.values(), "profile": {"status": "closed_loop" if has_loop else "no_loop", "open_chain": profile_open_chain and not has_loop}, "reference_dimensions": _reference_dimension_rows()})
 	if path.ends_with("/export"):
 		return _ok({"entities": entities, "reference_ids": reference_ids.keys(), "reference_dimensions": _reference_dimension_rows()})
 	if path.ends_with("/reference-dimensions") and verb == "POST":

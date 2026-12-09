@@ -789,3 +789,26 @@ For live sessions the backend mints a **read-only view token** that lets an obse
 - **A sketch with a slot and a rectangle reports `converged: false` with nothing failed** (seen while writing `tests/e2e_sketch_shape_drag.gd`: a slot alone, a rectangle alone, a
   slot with a circle or a hexagon all solve; a rectangle added to a sketch with a slot, or the reverse, does not). A backend question, not looked into: the e2e test draws the slot in a
   sketch of its own.
+
+## Sketch freedom: `free_point_ids` (DIDSA-CAD `docs/bug-report-2026-12-03-sketch-dof-plan.md`, parts 1 to 3; this client: part 3, 9 Dec 2026)
+
+The colours and the drag gates are the backend's word, not a count of constraints (a redundant constraint cancels a real freedom in a count, so the count showed green with freedom left).
+`SketchSession` keeps what the last solve said; `sketch_rigidity.gd` reads it; `point_drag.gd` gates on it.
+
+- **`solve` of `POST /sketch/sketches/{id}/solve-and-refresh`** (and `/solve`) carries `dof` (exact, counted with the structural pins only: the origin, external references and Fixed points,
+  never the request's `anchor_point_ids`), `dof_is_lower_bound` (true: not exact, `dof` is then at least this and every point that might move is listed free), `free_point_ids` (every point that can
+  still move; a pinned point is never in it) and `converged`. A floating rigid shape reports its translation and rotation (3), so a DOF of 0 already means "tied down": the client no longer
+  asks whether something is grounded.
+- **Rules (the flat app's, the same here).** A point the last solve did not list is free (just drawn, a response in flight, an older backend): nothing is green on doubt. An entity (line, circle,
+  arc, ellipse, elliptical arc, spline, text) is green when the last solve converged and none of its defining points is free. The padlock is `has_geometry and converged and dof == 0 and not
+  dof_is_lower_bound`, and a solve has carried the set (`SketchSession.is_fully_constrained`). With a 0 that is not proven the status line says "Can't tell whether it is fully constrained." Red is unchanged: `solver_reported_failed_constraint_ids` and the contradictory pairs (a line both horizontal and vertical, two lines both
+  parallel and perpendicular). A converged, redundant but consistent set is no longer "over".
+- **A response without `free_point_ids`, or with `null`, leaves the last answer unchanged** (`null` is what `"freedom": false` returns). A new set replaces the old one.
+- **`"freedom": false` is never sent by VR.** The flat app sends it on its throttled mid-drag solve; VR has none (the projector runs locally in `point_drag.gd` and only the drop sends one
+  `solve-and-refresh`, with the anchors), so a drop always asks for the analysis and the colours refresh. A drag in progress asks the backend nothing and keeps the colours.
+- **Drag gates** (`PointDrag.refusal_for`): a point is immobile when the set pins it (`SketchSession.is_point_pinned`: listed and not free); the mobility oracle (projector spec 13.6) is only an
+  extra refusal and never lets a point move that the set pins. A circle, arc or polygon centre, and an arc end, gate the same way.
+- **The rectangle's centre is a point.** A rectangle drawn from the origin has four corners and a centre point; the corner on the origin is a point of its own held by a Coincident, so the free
+  set of one drawn from the origin with its height dimensioned is the two right-hand corners and the centre (`tests/e2e_sketch_rigidity.gd`).
+- **Needs a backend with part 1 (DIDSA-CAD PR #454).** An older one sends none of this, so every point reads free and nothing is green; its `dof` is the old count (a floating shape can read 0 there), so the padlock (`is_fully_constrained`) stays off while the solve that gave `dof` carried no set.
+  The Pi 5 server needs the patched py-slvs too (`backend/third_party/py-slvs/README.md`) for exact answers on redundant sketches.

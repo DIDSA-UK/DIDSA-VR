@@ -290,6 +290,11 @@ In a half-done VR sketch nothing says which line still needs a dimension. **Reco
 writes a short spec and exported vectors from `dof_analysis.dart`'s tests (S-M), VR writes `scripts/design_table/sketch_rigidity.gd` from the
 spec and colours per entity (M). A backend answer would be one implementation but a round trip per edit, and the flat app already has its own.
 
+**Superseded (9 Dec 2026).** The count this section describes gave green with freedom left (a redundant constraint cancels a real freedom in a count), so both clients now colour
+from the backend's own answer instead: `solve.free_point_ids` (DIDSA-CAD `docs/bug-report-2026-12-03-sketch-dof-plan.md`, parts 1 to 3). VR's `sketch_rigidity.gd` reads that set;
+`docs/sketch-rigidity-spec.md`, its vectors file and VR's `sketch_rigidity_vectors` test are deleted. What this section and the F6 / F7 rows below say about the spec, the vectors and
+`dof_analysis.dart` is history. Current behaviour: [`backend-api-notes.md`](backend-api-notes.md) ("Sketch freedom") and [`status.md`](status.md).
+
 ### C7. The `hand` hit sizes are guesses
 
 **Confirmed.** `input_source.gd:9-12` (hand = ~1.7x pick, 1.5x ghost); `set_input_source` (`table_editor.gd:445`) is called only by
