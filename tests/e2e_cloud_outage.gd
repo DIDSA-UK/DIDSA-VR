@@ -17,12 +17,13 @@ const CloudProject := preload("res://scripts/cloud/cloud_project.gd")
 const CloudState := preload("res://scripts/cloud/cloud_state.gd")
 const CloudFiles := preload("res://scripts/cloud/cloud_files.gd")
 
-const PORT := 8291
+var port := 8291 ## a fresh one each run (see _initialize): a store left over from an earlier run can then never answer for this one
 const KEY := "outage-test-key"
 const MB := 1048576
 
 var transport
-var url := "http://127.0.0.1:%d" % PORT
+var gate: Gate ## what the devices talk through; `transport` is the straight one the probes use
+var url := ""
 var store_dir := ""
 var python := ""
 var data_root := ""
@@ -42,6 +43,33 @@ class Device:
 		return mirror.path_join(path)
 
 
+## Sits between a device's store client and the real transport. Armed, it lets chunk number N of an upload through, then kills the store and waits until it is really
+## down BEFORE the answer to that chunk goes back to the client: so the client's next request finds nothing, every time. (This replaces polling the store for "1 MB received"
+## and killing it from outside, which raced the upload: on a fast run the other chunks and the commit were in before the kill landed.)
+class Gate:
+	extends RefCounted
+	var inner
+	var kill_after_chunks := 0 ## 0 = pass everything through
+	var kill: Callable
+	var fired := false
+	var chunks_seen := 0
+
+	func arm(chunks: int) -> void:
+		kill_after_chunks = chunks
+		chunks_seen = 0
+		fired = false
+
+	func request(method: String, url: String, headers: Dictionary, body: PackedByteArray) -> Dictionary:
+		var answer: Dictionary = await inner.request(method, url, headers, body)
+		if kill_after_chunks > 0 and method == "PUT" and "/uploads/" in url and "offset=" in url and int(answer.get("status", 0)) < 300:
+			chunks_seen += 1
+			if chunks_seen >= kill_after_chunks:
+				kill_after_chunks = 0
+				fired = true
+				await kill.call()
+		return answer
+
+
 func _check(ok: bool, label: String) -> void:
 	print("SMOKE ", label, ": ", ok)
 
@@ -53,13 +81,19 @@ func _initialize() -> void:
 		print("SMOKE SKIPPED: needs DIDSA_STORE_PROJECT_DIR and DIDSA_STORE_PYTHON (tests/ci_e2e.sh sets them)")
 		quit()
 		return
+	randomize()
+	port = randi_range(8400, 8999) # (not the store 8200, the hub 8300 or the backend 8000 that ci_e2e.sh starts)
+	url = "http://127.0.0.1:%d" % port
 	data_root = ProjectSettings.globalize_path("user://cloud_test/outage_store")
 	Rig.wipe(data_root)
 	DirAccess.make_dir_recursive_absolute(data_root)
 	transport = CloudHttpTransport.new()
 	root.add_child(transport)
 	await process_frame
-	project_name = "Outage-%d" % Time.get_ticks_msec()
+	gate = Gate.new()
+	gate.inner = transport
+	gate.kill = _kill_and_wait
+	project_name = "Outage-%d-%d" % [Time.get_unix_time_from_system(), randi() % 100000]
 	if not await _start_store():
 		print("SMOKE SKIPPED: the throwaway store did not start (DIDSA_STORE_PROJECT_DIR=%s)" % store_dir)
 		quit()
@@ -70,13 +104,17 @@ func _initialize() -> void:
 
 
 func _start_store() -> bool:
-	var command := "cd '%s' && PROJECT_STORE_API_KEY='%s' PROJECT_STORE_ROOT='%s' exec '%s' -m uvicorn app.main:app --host 127.0.0.1 --port %d" % [store_dir, KEY, data_root, python, PORT]
+	for i in 50: # (a store still dying on the port would answer the health probe below, and the new one would fail to bind)
+		if await _store_down():
+			break
+		await create_timer(0.1).timeout
+	var command := "cd '%s' && PROJECT_STORE_API_KEY='%s' PROJECT_STORE_ROOT='%s' exec '%s' -m uvicorn app.main:app --host 127.0.0.1 --port %d" % [store_dir, KEY, data_root, python, port]
 	pid = OS.create_process("bash", ["-c", command])
 	var probe := CloudStoreClient.new(transport, url, KEY, "Probe")
 	for i in 40:
 		await create_timer(0.5).timeout
 		var health: Dictionary = await probe.health()
-		if health["ok"]:
+		if health["ok"] and OS.is_process_running(pid): # (the one WE started is the one answering)
 			return true
 	return false
 
@@ -85,6 +123,14 @@ func _stop_store() -> void:
 	if pid > 0:
 		OS.kill(pid)
 		pid = -1
+
+
+func _kill_and_wait() -> void:
+	_stop_store()
+	for i in 100:
+		if await _store_down():
+			return
+		await create_timer(0.1).timeout
 
 
 func _store_down() -> bool:
@@ -101,7 +147,7 @@ func _device(device_name: String) -> Device:
 	d.mirror = base + "/mirror"
 	d.state_dir = base + "/state"
 	DirAccess.make_dir_recursive_absolute(d.mirror)
-	d.client = CloudStoreClient.new(transport, url, KEY, device_name)
+	d.client = CloudStoreClient.new(gate, url, KEY, device_name)
 	_open(d)
 	return d
 
@@ -142,34 +188,23 @@ func _run() -> void:
 	var a := _device("Quest 3")
 	var big := _blob(3, 3 * MB)
 	_write(a, "Big.didsa", big)
-	var done_sync := [false]
-	var report_holder := [{}]
-	var runner := func() -> void:
-		report_holder[0] = await a.project.sync()
-		done_sync[0] = true
-	runner.call()
-	# let the first chunk land, then kill the store
-	for i in 400:
-		await create_timer(0.02).timeout
-		var sessions: Dictionary = await _store_json("/projects/%s/uploads/%s" % [project_name, str(a.project.state.uploads.get("Big.didsa", {}).get("id", "none"))])
-		if sessions["ok"] and int(sessions["json"].get("received", 0)) >= MB:
-			break
-	_stop_store()
-	while not done_sync[0]:
-		await create_timer(0.1).timeout
-	var report: Dictionary = report_holder[0]
+	gate.arm(1) # the store is killed right after chunk 1 is stored, before the client can send chunk 2
+	var report: Dictionary = await a.project.sync()
+	_check(gate.fired, "the store was killed after the first chunk, before the second")
 	_check(not report["reachable"] and a.project.state.queue.has("Big.didsa") and a.project.state.uploads.has("Big.didsa"), "the real store killed mid-upload: the save is queued and the upload session remembered")
 	var session_id := str(a.project.state.uploads["Big.didsa"]["id"])
 	_check(await _store_down(), "...the store is really off")
 	_check(await _start_store(), "the store is started again on the same folder")
 	var status: Dictionary = await _store_json("/projects/%s/uploads/%s" % [project_name, session_id])
 	var had := int(status["json"].get("received", -1)) if status["ok"] else -1
-	# (The kill lands after the first chunk is seen, but on a fast run the other chunks are in before it does: the store then holds all 3 MB and only the commit was lost. Both are
-	# "kept what it had"; the upload resuming byte for byte, next line, is what proves the rest. Was `had < 3 * MB`, which failed on those runs: docs/parity-followups-investigation.md D1.)
-	_check(status["ok"] and had >= MB and had <= 3 * MB, "...it kept the chunks it had (%d of %d bytes) across the restart" % [had, 3 * MB])
+	# (Exactly one chunk: the gate kills the store after chunk 1 is stored and before the answer reaches the client. It used to be killed from outside once 1 MB showed on the store, which
+	# on a fast run lost the race with the other chunks and the commit: docs/parity-followups-investigation.md D1.)
+	_check(status["ok"] and had == MB, "...it kept the chunk it had (%d of %d bytes) across the restart" % [had, 3 * MB])
 	report = await a.project.sync()
 	var got: Dictionary = await probe.get_file(project_name, "Big.didsa")
 	_check(report["sent"] == ["Big.didsa"] and got["ok"] and CloudFiles.hash_bytes(got["body"]) == CloudFiles.hash_bytes(big) and got["version"] == 1, "the upload resumed and the store has the file byte for byte, as version 1")
+	if not (report["sent"] == ["Big.didsa"] and got["ok"] and got.get("version") == 1):
+		print("DIAG resume: report=", report, " get ok=", got["ok"], " version=", got.get("version"), " tree=", (await probe.tree(project_name)).get("json"))
 	var tree: Dictionary = await probe.tree(project_name)
 	_check(tree["ok"] and tree["json"]["files"].size() == 1, "...and nothing else (no duplicate file)")
 
@@ -202,25 +237,17 @@ func _run() -> void:
 	await b.project.resolve({"Small.didsa": CloudProject.KEEP_MINE})
 	await b.project.sync(true)
 	current = await probe.get_file(project_name, "Small.didsa")
+	if current.get("version") != 3:
+		print("DIAG keep mine: version=", current.get("version"), " tree=", (await probe.tree(project_name)).get("json"))
 	_check(current["body"].get_string_from_utf8() == "from the Phone" and current["version"] == 3, "Keep mine lands the Phone's file as the next version (the Quest's stays in the store's history)")
 
 	# --- the app closed and opened again between the kill and the restart
 	var c := _device("Tablet")
 	var big2 := _blob(7, 3 * MB)
 	_write(c, "Big2.didsa", big2)
-	done_sync[0] = false
-	runner = func() -> void:
-		report_holder[0] = await c.project.sync()
-		done_sync[0] = true
-	runner.call()
-	for i in 400:
-		await create_timer(0.02).timeout
-		var s2: Dictionary = await _store_json("/projects/%s/uploads/%s" % [project_name, str(c.project.state.uploads.get("Big2.didsa", {}).get("id", "none"))])
-		if s2["ok"] and int(s2["json"].get("received", 0)) >= MB:
-			break
-	_stop_store()
-	while not done_sync[0]:
-		await create_timer(0.1).timeout
+	gate.arm(1)
+	await c.project.sync()
+	_check(gate.fired, "the store was killed after the tablet's first chunk")
 	_open(c) # the app is closed and opened again: a new CloudProject over the same private state
 	_check(c.project.state.uploads.has("Big2.didsa"), "the half-sent upload is in the private state on disk")
 	_check(await _start_store(), "...store on again")
