@@ -108,18 +108,20 @@ the current solve started from (§3.3.4). Hinge and slider are not new types (co
 From VR's root, with DIDSA-CAD at `../DIDSA-CAD`:
 
 ```
-tools/setup_test_env.sh            # Godot 4.7.2, Xvfb + Mesa, micromamba + the backend conda env, Flutter master; idempotent
+tools/setup_test_env.sh            # Godot 4.7.2, Xvfb + Mesa, micromamba + the backend conda env, Flutter stable 3.47.9; idempotent
 source /opt/tools/env.sh           # GODOT, CAD_PY, flutter on PATH (TOOLS_DIR=/opt/tools by default)
 tools/start_backend.sh             # throwaway backend on 127.0.0.1:8000, writes secrets.cfg if missing; `restart` after BE edits
 ```
 
 Notes found while setting this up:
 - No Docker daemon in the cloud container, so the backend runs from the micromamba env, not the CI image. Same packages
-  (`backend/environment.yml`), plus py-slvs: since 8 Dec (DIDSA-CAD plan `bug-report-2026-12-03-sketch-dof-plan.md`, section S) the
+  (`backend/environment.yml`), plus py-slvs: since 2026-12-08 (DIDSA-CAD plan `bug-report-2026-12-03-sketch-dof-plan.md`, section S) the
   backend needs py-slvs `1.0.6+didsa.1`, built from source with DIDSA-CAD's patch (`backend/third_party/py-slvs/`). The script builds and
-  installs it (about 20 s; needs g++ and patch, installed with apt when missing) and replaces PyPI's 1.0.6 in an env made before that.
+  installs it (about 20 s; needs a C/C++ compiler and patch, installed with apt when missing, and HTTPS to PyPI for the sdist and the pinned
+  scikit-build, CMake, Ninja and SWIG) and replaces PyPI's 1.0.6 in an env made before that. The version it wants is read from DIDSA-CAD's patch;
+  a DIDSA-CAD checkout from before the patch keeps the env's py-slvs, with a warning.
 - `micro.mamba.pm` is blocked by the sandbox proxy; the script uses the GitHub release of micromamba.
-- Flutter comes from the `master` channel, as CI does (`client-verify.yml` explains why).
+- Flutter is stable 3.47.9, the version CI pins (`client-verify.yml`); an SDK of another version is replaced.
 - `tools/motion_vectors/generate.py --check` must run under the **system** `python3` (numpy 2.x); it fails in the backend env even on
   untouched `main` (known float rounding, `docs/width-mate-plan.md` "Environment note").
 - The backend keeps documents in memory per session. **Restart it after every backend code change** before VR e2e tests.

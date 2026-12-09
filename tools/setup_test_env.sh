@@ -53,20 +53,29 @@ get_backend() {
     MAMBA_ROOT_PREFIX="$TOOLS_DIR/mamba" "$mm" create -y -q -p "$TOOLS_DIR/cad-env" -f "$CAD_DIR/backend/environment.yml"
   fi
   # py-slvs: DIDSA-CAD's patched build, not PyPI's 1.0.6 (backend/third_party/py-slvs/README.md: it keeps state between solves). An env made
-  # before the patch has the PyPI wheel; it is replaced here. Building needs a C/C++ compiler and patch.
-  local py="$TOOLS_DIR/cad-env/bin/python" slvs_version=1.0.6+didsa.1
-  if [ "$("$py" -c "import importlib.metadata as m; print(m.version('py_slvs'))" 2>/dev/null)" = "$slvs_version" ]; then
-    echo "py-slvs $slvs_version: present"
+  # before the patch has the PyPI wheel; it is replaced here. The version wanted is the one DIDSA-CAD's patch writes into setup.py. Building needs
+  # a C/C++ compiler, patch and PyPI (the sdist and the build tools). A DIDSA-CAD checkout from before the patch keeps PyPI's py-slvs.
+  local py="$TOOLS_DIR/cad-env/bin/python" slvs_dir="$CAD_DIR/backend/third_party/py-slvs" slvs_version
+  if [ ! -x "$slvs_dir/build_wheel.sh" ]; then
+    "$py" -c "import py_slvs" || { echo "no py-slvs in the backend env, and no $slvs_dir to build it from (set CAD_DIR)"; exit 1; }
+    echo "WARNING: $CAD_DIR has no backend/third_party/py-slvs (from before 2026-12-08): keeping the env's py-slvs as it is"
   else
-    [ -x "$CAD_DIR/backend/third_party/py-slvs/build_wheel.sh" ] || { echo "no $CAD_DIR/backend/third_party/py-slvs (DIDSA-CAD too old? set CAD_DIR)"; exit 1; }
-    if ! command -v g++ >/dev/null || ! command -v patch >/dev/null; then
-      $SUDO apt-get update -q
-      $SUDO apt-get install -y -q --no-install-recommends g++ patch
+    slvs_version="$(sed -n "s/^+ *version='\([^']*\)'.*/\1/p" "$slvs_dir"/py-slvs-*.patch | head -n 1)"
+    [ -n "$slvs_version" ] || { echo "cannot read the py-slvs version from $slvs_dir"; exit 1; }
+    if [ "$("$py" -c "import importlib.metadata as m; print(m.version('py_slvs'))" 2>/dev/null)" = "$slvs_version" ]; then
+      echo "py-slvs $slvs_version: present"
+    else
+      if ! command -v "${CC:-cc}" >/dev/null || ! command -v "${CXX:-c++}" >/dev/null || ! command -v patch >/dev/null; then
+        $SUDO apt-get update -q
+        $SUDO apt-get install -y -q --no-install-recommends gcc g++ patch
+      fi
+      local wheels="$TOOLS_DIR/py-slvs-wheels"  # a fixed folder, emptied first, so a failed build leaves nothing new behind
+      rm -rf "$wheels"
+      "$slvs_dir/build_wheel.sh" "$py" "$wheels"
+      "$py" -m pip install -q --no-deps --force-reinstall "$wheels"/py_slvs-*.whl
+      rm -rf "$wheels"
+      [ "$("$py" -c "import importlib.metadata as m; print(m.version('py_slvs'))")" = "$slvs_version" ] || { echo "py-slvs is not $slvs_version after the build"; exit 1; }
     fi
-    local wheels; wheels="$(mktemp -d)"
-    "$CAD_DIR/backend/third_party/py-slvs/build_wheel.sh" "$py" "$wheels"
-    "$py" -m pip install -q --no-deps --force-reinstall "$wheels"/py_slvs-$slvs_version-*.whl
-    rm -rf "$wheels"
   fi
   "$py" -c "import OCC, py_slvs, fastapi, importlib.metadata as m; print('backend env ok, OCCT', OCC.VERSION, 'py-slvs', m.version('py_slvs'))"
   # DIDSA-CAD tools/motion_vectors/generate.py --check passes under the SYSTEM python's numpy and fails in the backend env
