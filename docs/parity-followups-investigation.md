@@ -336,6 +336,22 @@ named a Horizontal on an unrelated line too, so both apps took back every new co
 `solver.py`: the failed list keeps only constraints whose own independent group of geometry cannot be solved. The single culprit on amd64 was the exception: CAD's Stage 2b had already recorded
 that py-slvs's failed list names every constraint of an inconsistent system.
 
+### C9. Undo and re-made constraints (added 9 Dec 2026; pre-existing)
+
+Found by DIDSA-CAD's sketch DOF plan 4a-4c (DIDSA-CAD #461, this repo #119), whose "Found by 4a-4c: where each issue goes" points here. **Not
+fixed; no session assigned.** Both apps' undo steps hold constraint ids. A step that makes a constraint again gets a new id from the backend
+(it keeps its name: the re-make carries `number`), so an earlier step that deletes the old id deletes nothing. The steps that re-make: Undo of
+Delete and Undo of Unfix in both apps; in the flat app also a horizontal / vertical distance putting the linear one back after a refusal or
+failure. In VR, `undo()` (`sketch_session.gd`) sends a step's stored calls as they are and does not report a 404. Example: make a dimension,
+delete it, Undo (made again under a new id), Undo again (the first step deletes the old id: nothing happens and the dimension stays). Read in
+the code (VR) and found by #461's review (the flat app's Unfix undo); not run in either app.
+
+Second, since 4a: a re-make without a number (a constraint the backend never numbered, `number_of` 0) is checked like a new create, so when the
+sketch already implies it the backend refuses it (`422 redundant_constraint`) and VR's undo says nothing. Numbered re-makes are not checked.
+
+**Recommendation (S-M, both apps, the same way):** resolve undo targets by `number` when the undo runs (the number survives a re-make), or
+remap later steps' ids when a re-make returns its id; report a step that changed nothing.
+
 ## D. Test health and repo hygiene
 
 ### D1. CI on `main` after the merge
