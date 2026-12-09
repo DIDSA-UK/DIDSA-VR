@@ -4339,9 +4339,10 @@ func confirm_ghost(key: String, value: float, dropped: Dictionary = {}) -> Dicti
 		busy = false
 		var kind := redundant_kind(r)
 		if kind != "":
-			# Part 4a: refused as already implied. Nothing was made, so nothing is taken back (not a conflict); the candidate is cancelled (no
-			# ghost, so the Dimension tool's drop goes back to picking) and the selection is kept.
-			ghosts.clear()
+			# Part 4a: refused as already implied. Nothing was made, so nothing is taken back (not a conflict); that candidate is cancelled and the
+			# selection kept, with its other candidates still offered (the Dimension tool's drop steps back to them; with none left it goes back
+			# to picking).
+			ghosts = _build_ghosts().filter(func(g): return str(g.get("key", "")) != key)
 			changed.emit()
 			status.emit(redundant_message(kind))
 			return {"ok": false, "message": redundant_message(kind)}
@@ -4356,13 +4357,16 @@ func confirm_ghost(key: String, value: float, dropped: Dictionary = {}) -> Dicti
 		if parallel["ok"]:
 			calls.push_front([HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + str(parallel["json"]["id"])])
 			companion = str(parallel["json"]["id"])
+		elif redundant_kind(parallel) == "":
+			status.emit("Couldn't keep the lines parallel: %s" % str(parallel["error"])) # the distance stays; the lines can still turn
 	if not calls.is_empty():
 		_undo.append({"label": "dimension", "calls": calls})
 	await refresh(false)
 	var made_id := str(r["json"]["id"]) if r["json"] is Dictionary and (r["json"] as Dictionary).has("id") else ""
-	if companion != "" and not converged:
+	if companion != "" and _taken_back(was_converged, [companion]):
 		# The companion Parallel is what the solve could not take (the dimension alone may still be fine): it goes back out first, as the flat app
-		# drops it, and the dimension is judged on its own.
+		# drops it, and the dimension is judged on its own. By the take-back rule: in a sketch already not solving (a conflict kept earlier) it
+		# stays unless the solve names it.
 		await api.call(HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + companion, null)
 		(_undo.back()["calls"] as Array).pop_front()
 		await refresh(false)

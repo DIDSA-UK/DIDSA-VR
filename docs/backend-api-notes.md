@@ -826,9 +826,10 @@ The colours and the drag gates are the backend's word, not a count of constraint
   A sketch holding a constraint the backend's residual check does not cover (a rectangle tool's centre `at_midpoint`, `point_on_circle`, ...) can read a consistent
   restatement as not converging: that is still the old conflict path (take-back), not a 422.
 - **The client (`sketch_session.gd`).** `Session.redundant_kind(r)` reads the 422; `redundant_message(kind)` gives "Already defined by other dimensions or relations" for a
-  dimension and "Already implied" for a relation. A refused relation or dimension is never taken back as a conflict (nothing was added). A refused dimension clears its
-  candidates and keeps the selection, so the Flow goes back to picking. A refused inferred relation (line tool) is dropped silently. A line-to-line distance now makes its
-  companion Parallel too (as the flat app does), only when not refused, in the same undo step, and deletes it again when the sketch does not solve with it.
+  dimension and "Already implied" for a relation. A refused relation or dimension is never taken back as a conflict (nothing was added). A refused dimension cancels that
+  candidate and keeps the selection with its other candidates (the Dimension tool's drop steps back to them; with none left, back to picking). A refused inferred relation (line tool) is dropped silently. A line-to-line distance now makes its
+  companion Parallel too (as the flat app does), only when not refused, in the same undo step, and deletes it again when the take-back rule says the
+  solve could not take it; a Parallel that fails for another reason is said on the status line, the distance kept.
   A menu choice that makes several constraints (Fix on several picks, Equal on three lines) skips one refused as implied (often implied by one made
   earlier in the same choice) and keeps the others; it says "Already implied" only when every one is refused. Any other failure still takes back the
   ones made. Unfix's undo makes each Fix again with the old number, so the backend does not check them.

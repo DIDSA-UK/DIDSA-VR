@@ -5,7 +5,7 @@ extends SceneTree
 ##   * report 1 (4c): a rectangle from the origin and one line-to-line distance; the distance's companion Parallel is refused (both lines are already
 ##     Horizontal), so no Parallel is kept, the sketch solves with result code 0 and its count is exactly 1;
 ##   * 4a: Vertical on the (already Vertical) right edge from the menu says "Already implied" and is not taken back as a conflict; after the width, a
-##     length on the top edge says "Already defined by other dimensions or relations", cancels its candidate and keeps the selection; nothing is added;
+##     length on the top edge says "Already defined by other dimensions or relations", cancels that candidate and keeps the selection; nothing is added;
 ##   * report 2 (4b): a circle on the origin and a line from its west to its east quadrant point with an inferred Horizontal: the Horizontal is refused and
 ##     dropped silently, the line stays, the sketch solves with result code 0.
 ## Not used here: Horizontal again on the bottom edge. With the line-to-line distance its "after" count comes back as a lower bound (py-slvs cannot solve
@@ -141,7 +141,7 @@ func _initialize() -> void:
 	await s.select({"kind": "line", "id": top})
 	refused = await s.confirm_ghost("length", 60.0)
 	_check(not refused["ok"] and refused["message"] == "Already defined by other dimensions or relations", "4a: a length on the top edge says \"Already defined by other dimensions or relations\": %s" % str(refused))
-	_check(s.constraints.size() == count and s.ghosts.is_empty() and s.selection.size() == 1 and s.converged and s.dof == 0, "...nothing added, the candidate cancelled, the selection kept, not a conflict")
+	_check(s.constraints.size() == count and s.ghost("length").is_empty() and s.selection.size() == 1 and s.converged and s.dof == 0, "...nothing added, that candidate cancelled, the selection kept, not a conflict")
 	_check(s.undo_label() == "dimension", "...and the undo still holds the width, the last thing made")
 
 	# --- report 2: a circle and a line across it with an inferred Horizontal (beside the rectangle, which stays)

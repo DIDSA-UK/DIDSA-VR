@@ -105,6 +105,27 @@ func _companion_parallel() -> void:
 	_check(made["ok"] and _of_type(fake, "line_distance").size() == 1 and _of_type(fake, "parallel").is_empty(), "4c: a Parallel the solve cannot take goes back out and the distance is kept")
 	_check(s.undo_label() == "dimension" and await s.undo() and fake.cons.is_empty(), "...and the Undo step holds only the distance")
 
+	fake = Fake.new()
+	fake.converge = false # a conflict kept earlier: the sketch does not solve, before or after, and the solve names neither new one
+	s = await _two_lines_picked(fake)
+	await s.refresh(false)
+	made = await s.confirm_ghost("lineDistance", 20.0)
+	_check(made["ok"] and _of_type(fake, "line_distance").size() == 1 and _of_type(fake, "parallel").size() == 1,
+		"4c: in a sketch already not solving, the Parallel stays unless the solve names it (the take-back rule)")
+
+	fake = Fake.new()
+	s = await _two_lines_picked(fake)
+	said = []
+	s.status.connect(func(t): said.append(t))
+	var handle := Callable(fake, "handle")
+	s.api = func(method: int, path: String, body = null) -> Dictionary:
+		if method == HTTPClient.METHOD_POST and body is Dictionary and str((body as Dictionary).get("type", "")) == "parallel":
+			return {"ok": false, "code": 500, "json": null, "error": "server error"}
+		return handle.call(method, path, body)
+	made = await s.confirm_ghost("lineDistance", 20.0)
+	_check(made["ok"] and _of_type(fake, "line_distance").size() == 1 and said.any(func(t): return str(t).begins_with("Couldn't keep the lines parallel")),
+		"4c: a Parallel that fails for another reason is said, the distance kept")
+
 
 func _refused_dimension() -> void:
 	var fake := Fake.new()
@@ -127,9 +148,11 @@ func _refused_dimension() -> void:
 	_check(not r["ok"] and r["message"] == "Already defined by other dimensions or relations", "4a: a refused dimension says so in the flat app's words")
 	_check(said.has("Already defined by other dimensions or relations") and not said.any(func(t): return str(t).contains("conflicts")), "...on the status line, not as a conflict")
 	_check(_count(fake, "DELETE") == 0 and s._undo.size() == undo_before and fake.cons.is_empty(), "...nothing is deleted, no undo step is added or taken, nothing made")
-	_check(s.ghosts.is_empty() and s.selection.size() == 1, "...the candidate is cancelled and the selection kept")
+	_check(s.ghost("length").is_empty() and not s.ghosts.is_empty() and s.selection.size() == 1, "...that candidate is cancelled, the selection kept with its other candidates")
 	flow.sync(s)
-	_check(flow.stage == "picking" and flow.frozen.is_empty(), "...so the Dimension tool's drop goes back to picking")
+	if flow.stage == "pad":
+		flow.step_back(s) # what table_editor.dimension_typed does after a refused drop
+	_check(flow.stage == "preview" and flow.chosen == "", "...so the Dimension tool's drop steps back to the other candidates")
 
 
 func _refused_relation() -> void:
