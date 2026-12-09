@@ -4322,6 +4322,7 @@ func confirm_ghost(key: String, value: float, dropped: Dictionary = {}) -> Dicti
 	var r: Dictionary
 	var calls: Array = []
 	var companion := "" # the line-to-line distance's Parallel, when one was made (4c)
+	var warning := "" # said with a kept dimension (4c: its Parallel could not be made)
 	if apply.has("patch_id"):
 		var patch: Dictionary = {"value": stored}
 		var q: Variant = (apply.get("create", {}) as Dictionary).get("quadrant")
@@ -4342,7 +4343,7 @@ func confirm_ghost(key: String, value: float, dropped: Dictionary = {}) -> Dicti
 			# Part 4a: refused as already implied. Nothing was made, so nothing is taken back (not a conflict); that candidate is cancelled and the
 			# selection kept, with its other candidates still offered (the Dimension tool's drop steps back to them; with none left it goes back
 			# to picking).
-			ghosts = _build_ghosts().filter(func(g): return str(g.get("key", "")) != key)
+			ghosts = ghosts.filter(func(c): return str(c.get("key", "")) != key)
 			changed.emit()
 			status.emit(redundant_message(kind))
 			return {"ok": false, "message": redundant_message(kind)}
@@ -4358,7 +4359,8 @@ func confirm_ghost(key: String, value: float, dropped: Dictionary = {}) -> Dicti
 			calls.push_front([HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + str(parallel["json"]["id"])])
 			companion = str(parallel["json"]["id"])
 		elif redundant_kind(parallel) == "":
-			status.emit("Couldn't keep the lines parallel: %s" % str(parallel["error"])) # the distance stays; the lines can still turn
+			warning = "Couldn't keep the lines parallel: %s" % str(parallel["error"]) # the distance stays; the lines can still turn
+			status.emit(warning)
 	if not calls.is_empty():
 		_undo.append({"label": "dimension", "calls": calls})
 	await refresh(false)
@@ -4391,7 +4393,7 @@ func confirm_ghost(key: String, value: float, dropped: Dictionary = {}) -> Dicti
 	ghosts.clear()
 	busy = false
 	changed.emit()
-	return {"ok": kept, "message": "" if kept else "That size conflicts with the other constraints, so it wasn't added."}
+	return {"ok": kept, "message": warning if kept else "That size conflicts with the other constraints, so it wasn't added."}
 
 
 # --- Undo --------------------------------------------------------------------------------

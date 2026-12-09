@@ -125,6 +125,7 @@ func _companion_parallel() -> void:
 	made = await s.confirm_ghost("lineDistance", 20.0)
 	_check(made["ok"] and _of_type(fake, "line_distance").size() == 1 and said.any(func(t): return str(t).begins_with("Couldn't keep the lines parallel")),
 		"4c: a Parallel that fails for another reason is said, the distance kept")
+	_check(str(made["message"]).begins_with("Couldn't keep the lines parallel"), "...and returned with the kept dimension, so the editor shows it instead of \"Dimension set.\"")
 
 
 func _refused_dimension() -> void:

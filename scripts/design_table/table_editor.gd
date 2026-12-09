@@ -2389,12 +2389,14 @@ func dimension_typed(ghost_key: String, text: String, dropped: Dictionary = {}) 
 	if not dropped.is_empty():
 		dim_flow.sync(session)
 		if dim_flow.stage == "pad":
-			dim_flow.step_back(session) # refused: the candidate is still there to drop again
+			# refused: back to the preview. A plain refusal (a bad value, a conflict) keeps the candidate to drop again; one refused as already
+			# implied (part 4a) is no longer offered, so this steps back to the selection's other candidates (or to picking with none left).
+			dim_flow.step_back(session)
 		_dim_last_uv = null
 		_update_dimension_preview(_hover_uv)
 	if bool(result["ok"]):
 		UiFeedback.haptic(table._right, "confirm")
-		table.set_status("Dimension set.")
+		table.set_status(str(result["message"]) if str(result["message"]) != "" else "Dimension set.") # (a kept dimension's warning, 4c)
 
 
 # --- S5: the Dimension tool's preview at the laser, the kind on the stick or the options row, the drop, B one step back -------------------
