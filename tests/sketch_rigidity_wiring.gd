@@ -153,6 +153,8 @@ func _initialize() -> void:
 	_check(_rect_is(_states(s), "fully"), "...and the first answer that carries one is taken at once")
 	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 2, "converged": true, "solver_reported_failed_constraint_ids": []}})
 	_check(_rect_is(_states(s), "fully") and s.is_point_pinned("C"), "a response without the field leaves the last answer unchanged (an older backend)")
+	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 0, "converged": true, "solver_reported_failed_constraint_ids": []}})
+	_check(not s.is_fully_constrained(), "...but its dof is not trusted for the padlock: the solve that gave it carried no set (an earlier solve's set does not vouch for it)")
 	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 2, "converged": true, "free_point_ids": null, "solver_reported_failed_constraint_ids": []}})
 	_check(_rect_is(_states(s), "fully") and s.is_point_pinned("C"), "...and so does `null` (a solve that opted out of the analysis: the last colours stay)")
 	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 3, "converged": true, "free_point_ids": ["C", "f", "g"], "solver_reported_failed_constraint_ids": []}})

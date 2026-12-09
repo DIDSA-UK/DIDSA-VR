@@ -62,7 +62,7 @@ func _initialize() -> void:
 	print("SMOKE a count that is only a lower bound says so: ", s.constraint_summary() == "At least 1 DOF left.", " ", s.constraint_summary())
 	_state(s, 0, true, [], [], [])
 	s.dof_is_lower_bound = true
-	print("SMOKE ...and is never fully constrained, even at 0 (the analysis could not decide: no green on doubt), and the phrase does not claim a freedom it was not told of: ", s.constraint_state() == "under" and not s.is_fully_constrained() and s.constraint_summary() == "Can't tell yet whether it is fully constrained.", " ", s.constraint_summary())
+	print("SMOKE ...and is never fully constrained, even at 0 (the analysis could not decide: no green on doubt), and the phrase does not claim a freedom it was not told of: ", s.constraint_state() == "under" and not s.is_fully_constrained() and s.constraint_summary() == "Can't tell whether it is fully constrained.", " ", s.constraint_summary())
 	_state(s, 0, true, [], [], [])
 	print("SMOKE an exact 0 on the same geometry is the padlock (the backend's word, nothing else is asked): ", s.constraint_state() == "full" and s.is_fully_constrained())
 	_state(s, 0, false, [], [], [])
