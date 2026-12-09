@@ -78,7 +78,10 @@ var shape_records := {} ## id -> the backend's whole entity dictionary plus "kin
 var constraints := {} ## id -> the backend's constraint dictionary
 var profile_status := ""
 var profile_open_chain := false ## no closed profile but exactly one open chain of lines / arcs (the backend's `open_chain`): a thin Revolve can use it
-var dof := -1
+var dof := -1 ## the backend's exact DOF count (structural pins only: the origin, references and Fixed points; never the drag's anchors), -1 until a solve answered
+var dof_is_lower_bound := false ## the backend could not decide: `dof` is then at least this much, and the sketch is never "fully constrained"
+var free_point_ids := {} ## id -> true: the points the last solve that carried a set said can still move (`solve.free_point_ids`). Never counted here (DIDSA-CAD sketch DOF plan, part 3)
+var _freedom_known := {} ## id -> true: the points that solve listed (its response's points). Any other point is free: just drawn, a response in flight, an older backend
 var converged := true
 var failed_constraint_ids: Array = [] ## the backend's `solver_reported_failed_constraint_ids` of the last solve: only ever filled when the solve did not converge (a conflict that came later, or one the user kept)
 var label_override: Dictionary = {} ## constraint id -> a placement being dragged (S6): drawn instead of the saved one until the drop saves it (or the drag is let go)
@@ -344,7 +347,11 @@ func _ingest_state(json: Dictionary) -> void:
 		_note_number(str((d as Dictionary).get("id", "")), (d as Dictionary).get("number"))
 	var solve: Dictionary = json.get("solve", {})
 	dof = int(solve.get("dof", -1))
+	dof_is_lower_bound = bool(solve.get("dof_is_lower_bound", false))
 	converged = bool(solve.get("converged", true))
+	var free: Variant = solve.get("free_point_ids")
+	if free is Array: # no set (an older backend, or a solve that opted out of the analysis) leaves the last answer as it was
+		note_freedom(free, points.keys())
 	failed_constraint_ids = _strings(solve.get("solver_reported_failed_constraint_ids", []))
 	profile_status = str(json.get("profile", {}).get("status", ""))
 	profile_open_chain = bool(json.get("profile", {}).get("open_chain", false))
@@ -3584,66 +3591,40 @@ func has_geometry() -> bool:
 	return not (lines.is_empty() and circles.is_empty() and arcs.is_empty() and ellipses.is_empty() and ellipse_arcs.is_empty() and splines.is_empty() and texts.is_empty())
 
 
-func is_grounded() -> bool:
-	## True when some drawn geometry is tied (through entities and constraints) to the origin, a fixed point or a point of the part. A fully dimensioned
-	## shape floating free has a DOF of 0 too (the solver counts a whole-body move as no freedom), so the DOF alone must not say "fully constrained".
-	var parent := {}
-	var find := func(x: String) -> String:
-		var r := x
-		while parent.get(r, r) != r:
-			r = parent[r]
-		var c := x
-		while parent.get(c, c) != r: # compress
-			var nxt: String = parent[c]
-			parent[c] = r
-			c = nxt
-		return r
-	var link := func(ids: Array) -> void:
-		var first := ""
-		for id in ids:
-			var sid := str(id)
-			if sid == "":
-				continue
-			if first == "":
-				first = sid
-			else:
-				parent[find.call(sid)] = find.call(first)
-	for kind in ["line", "circle", "arc", "ellipse", "ellipse_arc", "spline", "text"]:
-		var dict := _entity_dict(kind)
-		for id in dict:
-			link.call(_entity_point_ids(kind, dict[id]))
-	for id in shapes:
-		link.call(shapes[id].get("own_point_ids", []))
-	for cid in constraints:
-		link.call(constraint_point_ids(constraints[cid]))
-	var seeds: Array = []
-	if origin_id != "":
-		seeds.append(origin_id)
-	for pid in point_locked:
-		if point_locked[pid]:
-			seeds.append(pid)
-	for pid in reference_ids:
-		if points.has(pid):
-			seeds.append(pid)
-	var grounded := {}
-	for pid in seeds:
-		grounded[find.call(str(pid))] = true
-	for kind in ["line", "circle", "arc", "ellipse", "ellipse_arc", "spline", "text"]:
-		var dict := _entity_dict(kind)
-		for id in dict:
-			for pid in _entity_point_ids(kind, dict[id]):
-				if str(pid) != "" and not seeds.has(str(pid)) and grounded.has(find.call(str(pid))):
-					return true
-	return false
+func note_freedom(free_ids: Array, known_ids: Array) -> void:
+	## Takes the backend's freedom answer: `free_ids` can still move, `known_ids` are the points that solve listed (its response's points; a known point not in `free_ids` is pinned).
+	## A point in neither is free. Every solve that carries a set comes through here (`_ingest_state`).
+	free_point_ids = {}
+	for pid in free_ids:
+		free_point_ids[str(pid)] = true
+	_freedom_known = {}
+	for pid in known_ids:
+		_freedom_known[str(pid)] = true
+
+
+func is_point_free(id: String) -> bool:
+	## Whether the last solve that carried an answer said the point can still move. A point that solve did not list is free (never green on doubt).
+	return not _freedom_known.has(id) or free_point_ids.has(id)
+
+
+func is_point_pinned(id: String) -> bool:
+	## The point cannot move: the backend listed it and did not name it free. Says nothing about convergence (the drag gates ask this; the colours ask `rigidity()`).
+	return not is_point_free(id)
+
+
+func is_fully_constrained() -> bool:
+	## The whole-sketch padlock: something is drawn, the last solve converged and its exact count is 0. The count already means "tied down": the backend counts with the origin,
+	## the references and the Fixed points pinned, so a floating rigid shape reports its translation and rotation, not 0.
+	return has_geometry() and converged and dof == 0 and not dof_is_lower_bound
 
 
 func constraint_state() -> String:
-	## "" (unknown, or nothing drawn yet) | "over" (the solve did not converge) | "full" (nothing left to move, and tied to the origin) | "under".
+	## "" (unknown, or nothing drawn yet) | "over" (the solve did not converge) | "full" (the exact count is 0) | "under".
 	if dof < 0 or not has_geometry():
 		return ""
 	if not converged:
 		return "over"
-	if dof <= 0 and is_grounded():
+	if is_fully_constrained():
 		return "full"
 	return "under"
 
@@ -3656,7 +3637,7 @@ func constraint_summary() -> String:
 		"over":
 			return "Over-constrained: the red parts conflict."
 		"under":
-			return "%d DOF left." % maxi(dof, 1) if dof > 0 else "Not tied to the origin yet."
+			return ("At least %d DOF left." if dof_is_lower_bound else "%d DOF left.") % maxi(dof, 1)
 	return ""
 
 
@@ -4119,35 +4100,8 @@ func load_shape_structure(point_id: String) -> void:
 
 
 func rigidity() -> RefCounted:
-	## The topological rigidity count (sketch_rigidity.gd, F7) of the sketch as it is. Fixed = the origin, the locked points and the points of a Fix; trust = the last solve
-	## converged with dof >= 0 (so a redundant but consistent set is not called over-constrained). No geometry is read; recomputed per call (a refresh or a press makes a few).
-	var fixed := {}
-	if origin_id != "":
-		fixed[origin_id] = true
-	for id in point_locked:
-		if bool(point_locked[id]):
-			fixed[str(id)] = true
-	for cid in constraints:
-		var c: Dictionary = constraints[cid]
-		if str(c.get("type", "")) == "fixed":
-			for pid in constraint_point_ids(c):
-				fixed[str(pid)] = true
-	return SketchRigidity.analyse(points.keys(), fixed.keys(), lines, constraints.values(), converged and dof >= 0)
-
-
-func point_rigidity(id: String) -> String:
-	## What the rigidity count says of a point: "over", "pinned" (tied to a fixed point by coincident / concentric links), "fully" (fully constrained) or "free".
-	var r: RefCounted = rigidity()
-	if r.is_over(id):
-		return "over"
-	if r.is_pinned(id):
-		return "pinned"
-	return "fully" if r.is_fully(id) else "free"
-
-
-func sketch_grounded() -> bool:
-	## The rigidity count grounds at least one point (the pre-grab rule's whole-sketch case).
-	return (rigidity() as RefCounted).any_grounded
+	## The backend's freedom answer as the colour rules read it (sketch_rigidity.gd): fully constrained = the last solve converged and the point is not in `free_point_ids`.
+	return SketchRigidity.from_freedom(_freedom_known, free_point_ids, converged)
 
 
 func pinned_point_ids() -> Array:
@@ -4169,32 +4123,9 @@ func pinned_point_ids() -> Array:
 	return out.keys()
 
 
-func point_mobility() -> Dictionary:
-	## id -> 0 / 1 / 2 / -1: how many directions each point can still move at first order (SketchProjector.mobility_map, projector spec 13.6), -1 = no answer.
-	var exact := {}
-	for id in points:
-		var here: Vector2 = points[id]
-		var kept: Variant = point_xy.get(id)
-		exact[str(id)] = [float(kept[0]), float(kept[1])] if kept is Array and absf(float(kept[0]) - here.x) < 1e-3 and absf(float(kept[1]) - here.y) < 1e-3 else [float(here.x), float(here.y)]
-	return (load("res://scripts/motion/sketch_projector.gd") as GDScript).mobility_map(exact, constraints.values(), lines, pinned_point_ids())
-
-
-func _exact_state(ids: Array, mobility: Dictionary, counted: String) -> String:
-	## The exact colour of one entity (an opt-in refinement of the count's verdict `counted`): fully when none of its defining points can move, free when one can; an
-	## entity with a point the oracle had no answer for keeps the count's verdict.
-	var all_still := true
-	for pid in ids:
-		var m := int(mobility.get(str(pid), -1))
-		if m < 0:
-			return counted
-		if m > 0:
-			all_still = false
-	return "fully" if all_still else "free"
-
-
 func contradictory_points() -> Dictionary:
 	## id -> true: the endpoints of a line that is both horizontal and vertical, or of either of two lines that are both parallel and perpendicular (forced over-constrained,
-	## rigidity spec 4 and projector spec 13.5).
+	## projector spec 13.5).
 	var kinds := {} ## line id -> {type: true}; "a|b" -> {type: true} for a pair of lines
 	var by_ends := {} ## "start|end" -> line id (a Horizontal / Vertical made between two points names no line; the line they end is the one meant)
 	for lid in lines:
@@ -4233,24 +4164,20 @@ func on_contradictory_line(point_id: String) -> bool:
 	return contradictory_points().has(point_id)
 
 
-var exact_colours := false ## F7 (opt-in): colour a line by whether ITS OWN points can still move (the mobility oracle) instead of by its whole connected structure (the flat app's count)
-var _states_key: Array = [] ## what entity_states() last answered for (revision, counts of what the count reads) and the answer; a solve (`revision`) or an added entity invalidates it
+var _states_key: Array = [] ## what entity_states() last answered for (revision, counts of what it reads) and the answer; a solve (`revision`) or an added entity invalidates it
 var _states_cache := {}
 
 
 func entity_states() -> Dictionary:
-	## "kind:id" -> "over" | "fully" | "free" for every line, circle, arc, ellipse, elliptical arc, spline and text (F7, rigidity spec 4). Forced-over points = the points of
-	## a constraint the last solve reported failed, plus the endpoints of a line both horizontal and vertical or of two lines both parallel and perpendicular. Then the pair
-	## rule (over when a defining pair is over by the count or a defining point is forced; fully when every pair is fully constrained), then the whole-sketch override: a
-	## sketch fully constrained as a whole (converged, dof <= 0, geometry, something grounded) makes every entity that is not over fully constrained. Colours are the view's.
-	var key := [exact_colours, revision, dof, converged, points.size(), constraints.size(), lines.size(), circles.size(), arcs.size(), ellipses.size(), ellipse_arcs.size(), splines.size(), texts.size(), failed_constraint_ids.size()]
+	## "kind:id" -> "over" | "fully" | "free" for every line, circle, arc, ellipse, elliptical arc, spline and text. Over: a defining point is one of the points of a constraint the
+	## last solve reported failed, or of a line both horizontal and vertical or of two lines both parallel and perpendicular. Fully: the last solve converged and none of the
+	## entity's defining points is in the backend's `free_point_ids` (an unlisted point is free). Else free. Nothing is counted here. Colours are the view's.
+	var key := [revision, dof, converged, points.size(), constraints.size(), lines.size(), circles.size(), arcs.size(), ellipses.size(), ellipse_arcs.size(), splines.size(), texts.size(), failed_constraint_ids.size()]
 	if key == _states_key:
-		return _states_cache # nothing the count reads has changed since the last pass (a hover or a pick redraws without a solve): not recomputed
+		return _states_cache # nothing this reads has changed since the last pass (a hover or a pick redraws without a solve): not recomputed
 	var r: RefCounted = rigidity()
-	var whole: bool = has_geometry() and converged and dof <= 0 and r.any_grounded
 	var forced := failed_point_ids()
 	forced.merge(contradictory_points())
-	var mobility: Dictionary = point_mobility() if exact_colours else {}
 	var out := {}
 	for kind in ["line", "circle", "arc", "ellipse", "ellipse_arc", "spline", "text"]:
 		var source: Dictionary = _entity_dict(kind)
@@ -4275,15 +4202,11 @@ func entity_states() -> Dictionary:
 			var ids: Array = pts.map(func(v: Variant) -> String: return str(v)).filter(func(v: String) -> bool: return v != "")
 			var state := "free"
 			if ids.size() >= (1 if kind == "text" else 2):
-				state = r.entity_state(SketchRigidity.pairs_of(kind, ids))
-				if exact_colours and state != "over":
-					state = _exact_state(ids, mobility, state)
+				state = r.entity_state(ids)
 				for pid in ids:
 					if forced.has(pid):
 						state = "over"
 						break
-				if whole and state != "over":
-					state = "fully"
 			out["%s:%s" % [kind, id]] = state
 	_states_key = key
 	_states_cache = out

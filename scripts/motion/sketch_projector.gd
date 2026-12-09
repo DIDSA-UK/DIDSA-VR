@@ -17,7 +17,7 @@ extends RefCounted
 ## Returns {unsupported, converged, points (the group's only: id -> [x, y]), residual_inf,
 ## variable_points, rows, exit, walks, rejected_steps, iterations}.
 ##
-## `SketchProjector.mobility(points, constraints, lines, point_id, pinned)` is the mobility oracle of spec 13.6 (F7: the pre-grab rule's "can this point move at all"): 0, 1 or 2, or -1 with no answer.
+## `SketchProjector.mobility(points, constraints, lines, point_id, pinned)` is the mobility oracle of spec 13.6 (the pre-grab rule's extra refusal beside the backend's `free_point_ids`: "can this point move at all"): 0, 1 or 2, or -1 with no answer.
 ##
 ## Plain 64-bit floats throughout (Vector2 is 32-bit in a standard build); the
 ## Jacobian comes from forward-mode duals (a PackedFloat64Array [value, d/dq0..])
@@ -108,39 +108,6 @@ static func mobility(points: Dictionary, constraints: Array, lines: Dictionary, 
 	if bool(r.get("unsupported", false)):
 		return -1
 	return int(p._mobility_of.get(point_id, 2))
-
-
-static func mobility_map(points: Dictionary, constraints: Array, lines: Dictionary, pinned: Array = []) -> Dictionary:
-	## Every point's mobility (0 / 1 / 2, or -1 with no answer) in one pass: a pinned point 0, a point no constraint reaches 2, and each connected group solved ONCE for all of
-	## its points (`mobility` asks for one point of the same system). F7's exact colours read this.
-	var out := {}
-	var named := {}
-	for c in constraints:
-		if c is Dictionary:
-			var list = _point_list(c, lines)
-			if list != null:
-				for id in list:
-					named[str(id)] = true
-	for id in pinned:
-		out[str(id)] = 0
-	for key in points:
-		var id := str(key)
-		if out.has(id):
-			continue
-		if not named.has(id):
-			out[id] = 2
-			continue
-		var p = (load("res://scripts/motion/sketch_projector.gd") as GDScript).new()
-		p._mobility_only = true
-		var r: Dictionary = p._project(points, constraints, lines, [id], pinned, [], {}, {})
-		if bool(r.get("unsupported", false)):
-			out[id] = -1
-			continue
-		for gid in p._mobility_of:
-			out[gid] = p._mobility_of[gid]
-		if not out.has(id):
-			out[id] = 2
-	return out
 
 
 ## Mobility (13.6): the dense Jacobian at _x, Gauss-Jordan, the null space orthonormalised, then each group point's 2 x 2 Gram matrix over it.

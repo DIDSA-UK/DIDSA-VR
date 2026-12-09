@@ -159,13 +159,16 @@ func _initialize() -> void:
 	d = PointDrag.new()
 	_check(not d.begin(s, "point-4", s.points["point-4"]) and d.refusal != "", "an ellipse's minor tip with a dimensioned minor radius is refused: %s" % d.refusal)
 	s = _session("circle-centre")
-	s.dof = 0 # the backend says the whole sketch is fully constrained
 	d = PointDrag.new()
-	_check(not s.sketch_grounded() and d.begin(s, "point-1", s.points["point-1"]), "...but a sketch tied to nothing is not the whole-sketch case (F7: the rule needs a grounded point)")
+	_check(d.begin(s, "point-1", s.points["point-1"]), "a circle's centre the backend has not listed (no solve yet) is free: the drag starts")
 	d.cancel()
-	s.constraints["tie"] = {"id": "tie", "type": "distance", "point_a_id": "origin-1", "point_b_id": "point-1", "distance": 30.0, "orientation": "linear"}
+	s.note_freedom(["point-1", "point-2", "point-3"], s.points.keys())
 	d = PointDrag.new()
-	_check(not d.begin(s, "point-1", s.points["point-1"]) and d.refusal != "", "a fully constrained sketch refuses a circle's centre: %s" % d.refusal)
+	_check(d.begin(s, "point-1", s.points["point-1"]), "...and one the backend names free starts one too")
+	d.cancel()
+	s.note_freedom([], s.points.keys()) # the backend lists every point and names none free
+	d = PointDrag.new()
+	_check(not d.begin(s, "point-1", s.points["point-1"]) and d.refusal != "", "a centre the backend does not name free is refused: %s" % d.refusal)
 	s = _session("circle-centre")
 	s.point_locked["point-3"] = true
 	d = PointDrag.new()

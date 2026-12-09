@@ -569,7 +569,7 @@ func rebuild(session, highlight: Array = [], hover: Dictionary = {}, ghosts: Arr
 			selected.merge(session.constraint_held(str(a["id"])))
 		if _annotation_hover != "":
 			selected.merge(session.constraint_held(_annotation_hover.substr(_annotation_hover.find(":") + 1)))
-		# the sketch's state: each entity is tinted when it is fully constrained (F7: by its own defining pairs, or the whole sketch), red when over-constrained or when the solver says it conflicts
+		# the sketch's state: each entity is tinted when it is fully constrained (the backend's `free_point_ids`: none of its defining points is free), red when over-constrained or when the solver says it conflicts
 		_geo_ctx = {"selected": selected, "hovered": hovered, "warn": _tokens.warn, "accent": _tokens.accent,
 			"base_obj": OBJECT_COLOUR, "states": session.entity_states(), "failed_e": session.failed_entity_ids(), "failed_p": session.failed_point_ids()}
 		var cache_key := [canvas_scale, _geo_ctx["warn"], _geo_ctx["accent"], repick_point, _geo_ctx["base_obj"]]
@@ -696,7 +696,7 @@ func _piece_sig(session, kind: String, id: String, key: String) -> Array:
 
 
 static func _object_colour(failed: bool, rigid: String, construction: bool, base: Color) -> Color:
-	## An entity's own colour (F7), in the flat app's order: over-constrained (the count, or the solver's failed list) red, then construction, then fully constrained green, else
+	## An entity's own colour (F7), in the flat app's order: over-constrained (a contradictory pair, or the solver's failed list) red, then construction, then fully constrained green, else
 	## plain. So red shows on construction geometry and green does not. Points keep their own markers.
 	if failed or rigid == "over":
 		return FAILED_COLOUR

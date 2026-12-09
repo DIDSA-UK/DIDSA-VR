@@ -103,14 +103,16 @@ func _initialize() -> void:
 	drag.synchronous = true
 	_check(not drag.begin(s, "A", Vector2(10, 10)) and not drag.live, "a press on a locked point starts no drag")
 	_check(not drag.begin(s, "O", Vector2(0, 0)), "...nor on the origin")
-	# F7: the rigidity count now answers the pre-grab rule. A rectangle with a locked corner and all its dimensions has nothing left to move, so a press on another corner is
-	# refused with a reason (before F7 the press started a drag that went nowhere).
-	_check(not drag.begin(s, "C", Vector2(50, 30)) and not drag.live and drag.refusal.contains("fully constrained"), "a corner of a rectangle that is pinned at one corner and fully dimensioned is refused as fully constrained: %s" % drag.refusal)
-	_check(s.point_rigidity("C") == "fully", "...by the rigidity count (not by a dof)")
+	# The backend's answer decides the pre-grab rule (plan part 3): a rectangle with a locked corner and all its dimensions has nothing left to move, so the solve lists every point
+	# and names none free, and a press on another corner is refused with a reason.
+	s.note_freedom([], s.points.keys())
+	_check(not drag.begin(s, "C", Vector2(50, 30)) and not drag.live and drag.refusal.contains("fully constrained"), "a corner of a rectangle the backend lists and does not name free is refused as fully constrained: %s" % drag.refusal)
+	_check(s.is_point_pinned("C") and s.rigidity().is_fully("C"), "...by the backend's set (not by a count of constraints)")
 	s.point_locked["A"] = false
 
 	# --- a free corner of a loosened shape moves alone along its freedom (drop the width dimension)
 	s.constraints.erase("w")
+	s.note_freedom(["B", "C", "D"], s.points.keys()) # the backend's answer once the width is gone: the three corners the locked one no longer holds
 	drag = PointDrag.new()
 	drag.synchronous = true
 	drag.begin(s, "C", Vector2(50, 30))

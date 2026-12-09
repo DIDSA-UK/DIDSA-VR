@@ -1,11 +1,12 @@
 extends SceneTree
-## Parity follow-ups F7 part 2: the rigidity count (scripts/design_table/sketch_rigidity.gd, pinned by sketch_rigidity_vectors.gd) wired into the sketch, from the backend's own wire
-## shapes, no backend. Session: `rigidity()` (fixed = the origin, locked points, a Fix's points; trust = converged and dof >= 0), `entity_states()` (a half-dimensioned rectangle
-## leaves its structure free and a fully dimensioned one is fully constrained; a line both horizontal and vertical, and two lines both parallel and perpendicular, are over;
-## a constraint the solve failed is over; the whole-sketch override), `contradictory_points()` and `on_contradictory_line`. The pre-grab rule (`PointDrag.refusal_for`) now
-## refuses an over-constrained or fully constrained point through the count. The view: the state reaches the drawn entity in the flat app's order (over, construction, fully,
-## plain), a changed state redraws an entity whose geometry did not change, and a drag frame (`redraw_moved`) keeps the colours.
-## NOT checked: a render (the colours are read from the mesh's vertex colours), the feel, a headset.
+## DIDSA-CAD sketch DOF plan, part 3 (this replaces F7's count of constraints): the backend's freedom answer (`solve.free_point_ids`, `dof`, `dof_is_lower_bound`) wired into the
+## sketch from its own wire shapes, no backend. Session: `note_freedom` / `is_point_free` / `is_point_pinned`, `rigidity()` (a point is fully constrained when the last solve converged and
+## it is not free; an unlisted point is free), `entity_states()` (green only when no defining point is free, whatever the constraints say; a line both horizontal and vertical, two lines
+## both parallel and perpendicular and a constraint the solve failed are over), `is_fully_constrained` (the padlock: converged, exact 0). A response without the set (an older backend) or with
+## `null` (an opted-out solve) keeps the last answer. The pre-grab rule (`PointDrag.refusal_for`) reads the same set; the mobility oracle is only an extra refusal. The view: the state
+## reaches the drawn entity in the flat app's order (over, construction, fully, plain), a changed state redraws an entity whose geometry did not change, and a drag frame (`redraw_moved`)
+## keeps the colours. VR makes no backend solve mid-drag (the projector runs locally; only the drop sends solve-and-refresh), and the drop never opts out of the analysis.
+## NOT checked: a render (the colours are read from the mesh's vertex colours), the feel, a headset, a real backend (tests/e2e_sketch_rigidity.gd does that).
 ## Run: "$GODOT" --headless --path . --script res://tests/sketch_rigidity_wiring.gd  (see tests/README.md)
 
 const Session := preload("res://scripts/design_table/sketch_session.gd")
@@ -47,8 +48,13 @@ func _rect_constraints(width: bool, height: bool) -> Array:
 	return out
 
 
-func _sketch(constraints: Array, dof: int, converged := true, failed: Array = [], locked: Array = []) -> Object:
-	## The rectangle, a separate free line F (f -> g) and the origin, as the backend's state and entities would arrive.
+const FREE_LINE := ["f", "g"] ## what the backend names free when the rectangle is fully dimensioned on the origin: only the separate free line
+const HALF := ["C", "D", "f", "g"] ## ...with the width but not the height: the two corners the height would hold, and the free line
+
+
+func _sketch(constraints: Array, dof: int, converged := true, failed: Array = [], locked: Array = [], free: Variant = null, lower_bound := false) -> Object:
+	## The rectangle, a separate free line F (f -> g) and the origin, as the backend's state and entities would arrive. `free`: the solve's `free_point_ids` (an Array), or null = the
+	## answer carries none (an older backend).
 	var xy := {"O": [0.0, 0.0], "A": [10.0, 0.0], "B": [50.0, 0.0], "C": [50.0, 20.0], "D": [10.0, 20.0], "f": [30.0, 40.0], "g": [45.0, 55.0]}
 	var pts: Array = []
 	for id in xy:
@@ -56,7 +62,10 @@ func _sketch(constraints: Array, dof: int, converged := true, failed: Array = []
 	var s = Session.new(Callable())
 	s.sketch_id = "SK"
 	s.origin_id = "O"
-	s._ingest_state({"points": pts, "constraints": constraints, "solve": {"dof": dof, "converged": converged, "solver_reported_failed_constraint_ids": failed}})
+	var solve := {"dof": dof, "converged": converged, "solver_reported_failed_constraint_ids": failed, "dof_is_lower_bound": lower_bound}
+	if free is Array:
+		solve["free_point_ids"] = free
+	s._ingest_state({"points": pts, "constraints": constraints, "solve": solve})
 	s._ingest_entities({"entities": [
 		{"type": "line", "id": "ab", "start_point_id": "A", "end_point_id": "B"}, {"type": "line", "id": "bc", "start_point_id": "B", "end_point_id": "C"},
 		{"type": "line", "id": "cd", "start_point_id": "C", "end_point_id": "D"}, {"type": "line", "id": "da", "start_point_id": "D", "end_point_id": "A"},
@@ -97,39 +106,67 @@ func _count_colour(view, want: Color) -> int:
 
 
 func _initialize() -> void:
-	# --- the count: fixed and trust
-	var s = _sketch(_rect_constraints(true, true), 4)
+	# --- the rules: an unlisted point is free, a listed one the solve did not name free is pinned, nothing is green when the solve did not converge
+	var s = _sketch(_rect_constraints(true, true), 4, true, [], [], FREE_LINE)
 	var r: RefCounted = s.rigidity()
-	_check(r.is_pinned("O") and r.is_grounded("A") and r.is_fully("A") and r.is_fully("C") and not r.is_fully("f"), "rigidity(): the origin grounds the rectangle, all four corners are fully constrained, the free line's end is in no cluster")
-	var locked = _sketch([_dist("fg", "f", "g", 20.0)], 3, true, [], ["f"])
-	_check((locked.rigidity() as RefCounted).is_pinned("f") and (locked.rigidity() as RefCounted).is_grounded("g"), "...a locked point is fixed too (it grounds what it is tied to)")
-	var fix = _sketch([_dist("fg", "f", "g", 20.0), {"id": "kf", "type": "fixed", "point_ids": ["g"]}], 1)
-	_check((fix.rigidity() as RefCounted).is_pinned("g") and (fix.rigidity() as RefCounted).is_grounded("f"), "...and so is a point a Fix holds")
-	var redundant = _rect_constraints(true, true)
-	redundant.append(_dist("w2", "D", "C", 40.0))
-	var untrusted = _sketch(redundant, 0, false)
-	var trusted = _sketch(redundant, 0, true)
-	_check((untrusted.rigidity() as RefCounted).is_over("B") and not (trusted.rigidity() as RefCounted).is_over("B"), "...a redundant set reads over until the solve converges (trust = converged and dof >= 0)")
-	var neg = _sketch(redundant, -1, true)
-	_check((neg.rigidity() as RefCounted).is_over("B"), "...and a negative dof is not trusted either")
+	_check(r.is_pinned("A") and r.is_pinned("C") and r.is_pinned("O") and r.is_free("f") and r.is_free("g"), "rigidity(): the rectangle's corners and the origin are pinned (listed, not named free), the free line's ends are free")
+	_check(s.is_point_pinned("C") and s.is_point_free("f") and s.is_point_free("never-heard-of") and not s.is_point_pinned("never-heard-of"), "...a point the solve did not list is free, whatever else is known (a point just drawn, a response in flight)")
+	_check(r.is_fully("C") and not r.is_fully("f") and not r.is_fully("never-heard-of"), "...fully = pinned and the solve converged")
+	var not_converged = _sketch(_rect_constraints(true, true), 0, false, [], [], FREE_LINE)
+	_check((not_converged.rigidity() as RefCounted).is_pinned("C") and not (not_converged.rigidity() as RefCounted).is_fully("C"), "...a solve that did not converge makes nothing fully constrained (the point is still pinned for a drag's gate)")
+	_check(r.entity_state([]) == "free" and r.entity_state(["A", "B"]) == "fully" and r.entity_state(["A", "f"]) == "free" and r.entity_state(["A", "never-heard-of"]) == "free", "entity_state: no points is free; fully only when none of them is free; an unlisted one is free")
 
-	# --- a half-dimensioned rectangle leaves its structure free; a fully dimensioned one is fully constrained
-	s = _sketch(_rect_constraints(true, false), 5)
+	# --- the backend decides, a count of constraints does not
+	s = _sketch(_rect_constraints(true, true), 2, true, [], [], ["B", "D", "f", "g"])
 	var st := _states(s)
-	_check(_rect_is(st, "free") and st["F"] == "free", "a rectangle with its width but not its height: every line of the structure is free (and so is the separate free line): %s" % str(st))
-	_check(s.point_rigidity("C") == "free", "...point_rigidity says free")
-	s = _sketch(_rect_constraints(true, true), 4)
+	_check(st["da"] == "free" and st["ab"] == "free" and st["bc"] == "free" and st["cd"] == "free" and st["F"] == "free", "a rectangle every dimension of which was made (a count would say 0 left) but the backend names two corners free (a redundant constraint cancelled a real freedom): every line has a free end, none is green: %s" % str(st))
+	s = _sketch(_rect_constraints(true, false), 1, true, [], [], ["B", "C", "f", "g"])
+	st = _states(s)
+	_check(st["da"] == "fully" and st["ab"] == "free" and st["bc"] == "free" and st["cd"] == "free" and st["F"] == "free", "a rectangle drawn from the origin with one distance, the backend naming only the two right-hand corners free: only the left edge is fully constrained: %s" % str(st))
+	s = _sketch(_rect_constraints(true, false), 5, true, [], [], HALF)
+	st = _states(s)
+	_check(st["ab"] == "fully" and st["bc"] == "free" and st["cd"] == "free" and st["da"] == "free" and st["F"] == "free", "with the width but not the height: only the line held at both ends (ab) is fully constrained: %s" % str(st))
+	s = _sketch(_rect_constraints(true, true), 2, true, [], [], FREE_LINE)
 	st = _states(s)
 	_check(_rect_is(st, "fully") and st["F"] == "free", "with its height too the rectangle is fully constrained; the separate free line still is not: %s" % str(st))
-	_check(s.point_rigidity("C") == "fully" and s.point_rigidity("f") == "free" and s.point_rigidity("O") == "pinned", "...point_rigidity: fully, free, pinned (the origin)")
 	_check(not s.entity_states().has("point:A") and s.entity_states().has("line:ab"), "entity_states names lines, circles, arcs ... as `kind:id` and no points")
+	s = _sketch(_rect_constraints(true, true), 0, true, [], [], [])
+	st = _states(s)
+	_check(_rect_is(st, "fully") and st["F"] == "fully", "an exact 0 with nothing named free: every entity is fully constrained, the free line too (nothing is counted, nothing is grounded by a client rule)")
+	_check(s.is_fully_constrained() and s.constraint_state() == "full", "...and the padlock says so")
+	s = _sketch(_rect_constraints(true, true), 0, true, [], [], [], true)
+	_check(not s.is_fully_constrained() and s.constraint_state() == "under" and _rect_is(_states(s), "fully"), "a lower-bound 0 is never the padlock (the colours follow the set, which then names every point that might move)")
+	s = _sketch(_rect_constraints(true, true), 3, true, [], [], FREE_LINE)
+	_check(not s.is_fully_constrained(), "a count above 0 is not the padlock, nor is one below")
+	var empty = Session.new(Callable())
+	_check(empty.entity_states().is_empty() and empty.rigidity() != null and not empty.is_fully_constrained(), "an empty sketch has no states and no padlock")
 
-	# --- a line that is both horizontal and vertical is red
+	# --- no answer yet: nothing is green on doubt
+	s = _sketch(_rect_constraints(true, true), 0, true)
+	st = _states(s)
+	_check(_rect_is(st, "free") and st["F"] == "free", "a backend that sends no set (older): every point is free, no line is green: %s" % str(st))
+	var pts_now: Array = []
+	for id in s.points:
+		pts_now.append({"id": id, "x": s.points[id].x, "y": s.points[id].y, "is_locked": false})
+	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 2, "converged": true, "free_point_ids": FREE_LINE, "solver_reported_failed_constraint_ids": []}})
+	_check(_rect_is(_states(s), "fully"), "...and the first answer that carries one is taken at once")
+	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 2, "converged": true, "solver_reported_failed_constraint_ids": []}})
+	_check(_rect_is(_states(s), "fully") and s.is_point_pinned("C"), "a response without the field leaves the last answer unchanged (an older backend)")
+	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 2, "converged": true, "free_point_ids": null, "solver_reported_failed_constraint_ids": []}})
+	_check(_rect_is(_states(s), "fully") and s.is_point_pinned("C"), "...and so does `null` (a solve that opted out of the analysis: the last colours stay)")
+	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 3, "converged": true, "free_point_ids": ["C", "f", "g"], "solver_reported_failed_constraint_ids": []}})
+	_check(_states(s)["bc"] == "free" and _states(s)["cd"] == "free" and _states(s)["ab"] == "fully" and _states(s)["da"] == "fully", "...a new set replaces the old one, it is not merged into it (C is free now, so bc and cd are no longer green)")
+	s.lines["extra"] = {"a": "f", "b": "g"}
+	s.points["new"] = Vector2(70, 70)
+	s.lines["drawn"] = {"a": "A", "b": "new"}
+	_check(_states(s)["drawn"] == "free" and _states(s).has("extra"), "a point drawn since the last solve is free, so its line is not green (and an entity added without a solve is read)")
+
+	# --- a line that is both horizontal and vertical is red, however the solve answered
 	var both = _rect_constraints(false, false)
 	both.append(_hv("x1", "vertical", "ab", "A", "B"))
-	s = _sketch(both, 1)
+	s = _sketch(both, 1, true, [], [], FREE_LINE)
 	st = _states(s)
-	_check(st["ab"] == "over" and st["F"] == "free", "a line that is both horizontal and vertical is over (the solve converged, so the count alone would not say so): %s" % str(st))
+	_check(st["ab"] == "over" and st["F"] == "free", "a line that is both horizontal and vertical is over (the solve converged, so nothing else would say so): %s" % str(st))
 	_check(st["bc"] == "over" and st["da"] == "over", "...and so are the lines that share its endpoints (a point is forced over: the entity holding it is red)")
 	_check(s.on_contradictory_line("A") and s.on_contradictory_line("B") and not s.on_contradictory_line("C") and not s.on_contradictory_line("f"), "on_contradictory_line reads contradictory_points: the line's two endpoints")
 	var by_ends: Array = [_con("hp", "horizontal", {"point_a_id": "f", "point_b_id": "g"}), _con("vp", "vertical", {"point_a_id": "g", "point_b_id": "f"})]
@@ -143,58 +180,52 @@ func _initialize() -> void:
 	s = _sketch([_con("pa", "parallel", {"line1_id": "ab", "line2_id": "F"})], 4)
 	_check(_states(s)["ab"] == "free" and s.contradictory_points().is_empty(), "...a parallel alone is not")
 
-	# --- a constraint the last solve failed: its points' entities are over
-	s = _sketch(_rect_constraints(true, true), 0, false, ["w"])
+	# --- a constraint the last solve failed: its points' entities are over; nothing else is green
+	s = _sketch(_rect_constraints(true, true), 0, false, ["w"], [], FREE_LINE)
 	st = _states(s)
-	_check(st["ab"] == "over" and st["da"] == "over" and st["F"] == "free", "the points of a constraint the solve reported failed are forced over: their lines are over, the others are not: %s" % str(st))
+	_check(st["ab"] == "over" and st["da"] == "over" and st["F"] == "free" and st["cd"] != "fully", "the points of a constraint the solve reported failed are forced over: their lines are over, the others are not green: %s" % str(st))
+	s = _sketch(_rect_constraints(true, true), 0, false, [], [], FREE_LINE)
+	_check(not ("fully" in _states(s).values()), "a solve that did not converge colours nothing green, even where the set names no point free")
 
-	# --- the whole-sketch override
-	s = _sketch(_rect_constraints(true, false), 0, true)
-	st = _states(s)
-	_check(_rect_is(st, "fully") and st["F"] == "fully", "whole-sketch override: the backend says dof 0 and converged, something is grounded: every entity is fully constrained, even where the count says free: %s" % str(st))
-	s = _sketch([_dist("fg", "f", "g", 20.0)], 0, true)
-	_check(_states(s)["F"] == "free", "...but not when nothing is grounded (a floating line has dof 0 for the solver too)")
-	s = _sketch(_rect_constraints(true, false), 0, false)
-	_check(_states(s)["ab"] == "free", "...nor when the solve did not converge")
-	s = _sketch(_rect_constraints(true, false), 1, true)
-	_check(_states(s)["ab"] == "free", "...nor with a freedom left")
-	var over_whole = _rect_constraints(true, false)
-	over_whole.append(_hv("x1", "vertical", "ab", "A", "B"))
-	s = _sketch(over_whole, 0, true)
-	st = _states(s)
-	_check(st["ab"] == "over" and st["F"] == "fully", "...and what is over stays over under it: %s" % str(st))
-	var empty = Session.new(Callable())
-	_check(empty.entity_states().is_empty() and empty.rigidity() != null, "an empty sketch has no states")
-
-	# --- the pre-grab rule reads the count
+	# --- the pre-grab rule reads the set
 	var d := PointDrag.new()
 	d.synchronous = true
-	s = _sketch(_rect_constraints(true, true), 4) # the rectangle is rigid, the free line is not: the backend's dof is not 0, so only the count can say so
-	_check(not d.begin(s, "C", Vector2(50, 20)) and d.refusal.contains("fully constrained"), "a corner of the fully dimensioned rectangle (dof 4, so not the whole-sketch case) is refused as fully constrained: %s" % d.refusal)
+	s = _sketch(_rect_constraints(false, false), 4, true, [], [], FREE_LINE) # the set pins the rectangle (the constraints themselves would let it move): only the set can say so
+	_check(not d.begin(s, "C", Vector2(50, 20)) and d.refusal.contains("fully constrained"), "a corner the backend does not name free (dof 4, so not the whole sketch) is refused as fully constrained: %s" % d.refusal)
 	_check(not d.begin(s, "A", Vector2(10, 0)) and d.refusal != "", "...so is A, the corner the origin holds")
 	d = PointDrag.new()
 	d.synchronous = true
 	_check(d.begin(s, "f", Vector2(30, 40)) and d.refusal == "", "...the free line's end still starts a drag")
 	d.cancel()
-	s = _sketch(_rect_constraints(true, false), 5)
+	s = _sketch(_rect_constraints(true, false), 5, true, [], [], HALF)
 	d = PointDrag.new()
 	d.synchronous = true
-	_check(d.begin(s, "C", Vector2(50, 20)), "a corner of the half-dimensioned rectangle starts a drag")
+	_check(d.begin(s, "C", Vector2(50, 20)), "a corner of the half-dimensioned rectangle, named free, starts a drag")
 	d.cancel()
-	s = _sketch(redundant, 0, false)
+	_check(not d.begin(s, "B", Vector2(50, 0)) and d.refusal.contains("fully constrained"), "...and B, which the width holds (not named free), does not: %s" % d.refusal)
+	s = _sketch(_rect_constraints(true, true), 0, false, ["w"], [], FREE_LINE)
 	d = PointDrag.new()
 	d.synchronous = true
-	_check(s.failed_point_ids().is_empty() and not s.on_contradictory_line("B") and s.point_rigidity("B") == "over", "a redundant set the solve did not converge on: the count says over (nothing failed, no contradictory line)")
-	_check(not d.begin(s, "B", Vector2(50, 0)) and d.refusal.contains("over-constrained"), "...and the pre-grab rule refuses the point as over-constrained: %s" % d.refusal)
-	s = _sketch(_rect_constraints(true, true), 0, true)
+	_check(s.failed_point_ids().has("B") and not d.begin(s, "B", Vector2(50, 0)) and d.refusal.contains("over-constrained"), "a point of a constraint the solve failed is refused as over-constrained: %s" % d.refusal)
+	var redundant = _rect_constraints(true, true)
+	redundant.append(_dist("w2", "D", "C", 40.0))
+	s = _sketch(redundant, 0, true, [], [], FREE_LINE)
 	d = PointDrag.new()
 	d.synchronous = true
-	_check(s.sketch_grounded() and not d.begin(s, "C", Vector2(50, 20)) and d.refusal.contains("fully constrained"), "the whole-sketch case (dof 0, converged, grounded) refuses a point of the rigid rectangle: %s" % d.refusal)
-	s = _sketch([_dist("fg", "f", "g", 20.0)], 0, true)
+	_check(not s.on_contradictory_line("B") and not d.begin(s, "B", Vector2(50, 0)) and d.refusal.contains("fully constrained"), "a redundant but consistent set is not over: the set pins the point, so it is refused as fully constrained, not as over: %s" % d.refusal)
+	s = _sketch(_rect_constraints(true, true), 2, true, [], [], [])
 	d = PointDrag.new()
 	d.synchronous = true
-	_check(not s.sketch_grounded() and d.begin(s, "f", Vector2(30, 40)), "...but a floating sketch with dof 0 is not grounded, so its points drag")
+	_check(not d.begin(s, "C", Vector2(50, 20)) and d.refusal.contains("fully constrained"), "a set that names nothing free refuses a corner (the whole-sketch case is the same rule, not a second one): %s" % d.refusal)
+	s = _sketch([_dist("fg", "f", "g", 20.0)], 3, true, [], [], FREE_LINE)
+	d = PointDrag.new()
+	d.synchronous = true
+	_check(d.begin(s, "f", Vector2(30, 40)), "a floating shape's points drag (the backend names them free: translation and rotation are left)")
 	d.cancel()
+	s = _sketch(_rect_constraints(true, true), 4)
+	d = PointDrag.new()
+	d.synchronous = true
+	_check(not d.begin(s, "C", Vector2(50, 20)) and d.refusal.contains("fully constrained"), "with no set at all (an older backend) the mobility oracle is still an extra refusal: the rigid rectangle's corner does not move: %s" % d.refusal)
 
 	# --- the mobility oracle (spec 13.6): 0 / 1 / 2 directions at first order; -1 when it has no answer
 	var Projector := load("res://scripts/motion/sketch_projector.gd")
@@ -208,61 +239,54 @@ func _initialize() -> void:
 	_check(_mobility(Projector, s, "f") == 2 and _mobility(Projector, s, "g") == 2, "...a free line kept horizontal: each end still goes anywhere (the pair translates), 2")
 	var tangent = _rect_constraints(true, false)
 	tangent.append(_con("st", "spline_tangent", {"segment_a_p0": "A", "segment_a_p1": "B", "segment_a_p2": "C", "segment_a_p3": "D", "segment_b_p0": "D", "segment_b_p1": "D", "segment_b_p2": "f", "segment_b_p3": "g"}))
-	s = _sketch(tangent, 0, true)
+	s = _sketch(tangent, 0, true, [], [], HALF)
 	_check(_mobility(Projector, s, "C") == -1, "...a spline tangency in the group: no answer (-1)")
 	d = PointDrag.new()
 	d.synchronous = true
-	_check(s.sketch_grounded() and not d.begin(s, "C", Vector2(50, 20)) and d.refusal.contains("fully constrained"), "...and the pre-grab rule takes its fallback then (the whole sketch is fully constrained): %s" % d.refusal)
-	s = _sketch(_rect_constraints(true, false), 0, true)
+	_check(d.begin(s, "C", Vector2(50, 20)), "...and the oracle then has no say: the backend's set (C free) decides, the drag starts")
+	d.cancel()
+	s = _sketch(tangent, 0, true, [], [], ["f", "g"])
 	d = PointDrag.new()
 	d.synchronous = true
-	_check(d.begin(s, "C", Vector2(50, 20)), "...with an answer the oracle decides: the half-dimensioned rectangle's corner moves even if the backend's dof says 0")
-	d.cancel()
+	_check(not d.begin(s, "C", Vector2(50, 20)) and d.refusal.contains("fully constrained"), "...and with C not named free it is refused: %s" % d.refusal)
 
 	# --- entity_states is kept between redraws and recomputed when a solve or an edit changes what it reads
-	s = _sketch(_rect_constraints(true, false), 5)
+	s = _sketch(_rect_constraints(true, false), 5, true, [], [], HALF)
 	var first: Dictionary = s.entity_states()
-	_check(s.entity_states() == first and is_same(s.entity_states(), first), "entity_states: a second pass with nothing changed is the kept answer (a hover redraw does not recount)")
-	var pts_now: Array = []
+	_check(s.entity_states() == first and is_same(s.entity_states(), first), "entity_states: a second pass with nothing changed is the kept answer (a hover redraw does not recompute)")
+	pts_now = []
 	for id in s.points:
 		pts_now.append({"id": id, "x": s.points[id].x, "y": s.points[id].y, "is_locked": false})
-	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 4, "converged": true, "solver_reported_failed_constraint_ids": []}})
-	_check(_rect_is(_states(s), "fully"), "...and a new solve's state (the height added) is counted afresh: the rectangle turns fully constrained")
-	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 4, "converged": false, "solver_reported_failed_constraint_ids": ["w"]}})
+	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 2, "converged": true, "free_point_ids": FREE_LINE, "solver_reported_failed_constraint_ids": []}})
+	_check(_rect_is(_states(s), "fully"), "...and a new solve's answer (the height added) is read afresh: the rectangle turns fully constrained")
+	s._ingest_state({"points": pts_now, "constraints": _rect_constraints(true, true), "solve": {"dof": 4, "converged": false, "free_point_ids": FREE_LINE, "solver_reported_failed_constraint_ids": ["w"]}})
 	_check(_states(s)["ab"] == "over", "...also a failed list")
 	s.lines["extra"] = {"a": "f", "b": "g"}
 	_check(_states(s).has("extra"), "...and a line added without a solve")
 
-	# --- exact colours (opt-in): each line by its own points, from the mobility oracle
-	var Projector2 := load("res://scripts/motion/sketch_projector.gd")
-	s = _sketch(_rect_constraints(true, false), 5)
-	st = _states(s)
-	s.exact_colours = true
-	var ex := _states(s)
-	_check(_rect_is(st, "free") and ex["ab"] == "fully" and ex["bc"] == "free" and ex["cd"] == "free" and ex["da"] == "free" and ex["F"] == "free", "exact colours: the rectangle without its height - the structure count says every line is free, the exact one says only the line held at both ends (ab) is fully constrained: %s" % str(ex))
-	s = _sketch(_rect_constraints(true, true), 4)
-	s.exact_colours = true
-	ex = _states(s)
-	_check(_rect_is(ex, "fully") and ex["F"] == "free", "...with the height too all four are fully constrained and the free line is not: %s" % str(ex))
-	var pm: Dictionary = s.point_mobility()
-	_check(pm["O"] == 0 and pm["C"] == 0 and pm["f"] == 2 and pm["g"] == 2, "point_mobility: the origin 0, a corner of the rigid rectangle 0, a free line's ends 2")
-	_check(Projector2.mobility_map({"a": [0.0, 0.0], "b": [10.0, 0.0], "c": [3.0, 3.0]}, [_dist("d", "a", "b", 10.0)], {}, ["a"]) == {"a": 0, "b": 1, "c": 2}, "mobility_map: a pinned point 0, a point on a circle round it 1, a point no constraint reaches 2")
-	s = _sketch(_rect_constraints(true, false), 5)
-	_check(_states(s)["ab"] == "free", "(the structure count first)")
-	s.exact_colours = true
-	_check(_states(s)["ab"] == "fully", "...the switch is part of what entity_states keeps: turning it on is not answered from the structure count's kept result")
-	s.exact_colours = false
-	_check(_states(s)["ab"] == "free", "...and turning it off gives the structure count back")
-	s = _sketch(tangent, 5)
-	var counted := _states(s)
-	s.exact_colours = true
-	_check(_states(s) == counted and _mobility(Projector2, s, "C") == -1, "an entity whose points the oracle cannot answer for (a spline tangency in the group) keeps the count's verdict: %s" % str(counted))
-	s = _sketch(_rect_constraints(true, false), 0, true)
-	s.exact_colours = true
-	_check(_rect_is(_states(s), "fully"), "the whole-sketch override still turns everything fully constrained (dof 0, converged, grounded)")
-	s = _sketch(both, 1)
-	s.exact_colours = true
-	_check(_states(s)["ab"] == "over", "an over-constrained line stays over")
+	# --- VR makes no backend solve while a drag runs; the drop is one solve-and-refresh that carries the analysis (it must refresh the colours)
+	var calls: Array = []
+	s = _sketch(_rect_constraints(true, false), 5, true, [], [], HALF)
+	var held = s # (a lambda takes the variables as they are when it is made)
+	var api := func(method: int, path: String, body: Variant) -> Dictionary:
+		calls.append([method, path, body])
+		var pts: Array = []
+		for id in held.points:
+			pts.append({"id": id, "x": held.points[id].x, "y": held.points[id].y, "is_locked": false})
+		return {"ok": true, "json": {"points": pts, "constraints": held.constraints.values(), "solve": {"dof": 3, "converged": true, "free_point_ids": ["f", "g", "C"], "solver_reported_failed_constraint_ids": []}, "profile": {"status": "no_loop"}}}
+	s.api = api
+	var colours_before := _states(s).duplicate()
+	d = PointDrag.new()
+	d.synchronous = true
+	d.begin(s, "f", Vector2(30, 40))
+	for i in 5:
+		d.step(Vector2(30 + i, 40 + i))
+	_check(calls.is_empty() and _states(s) == colours_before, "a drag in progress asks the backend nothing and the colours stay as the last solve left them")
+	var drop := d.finish()
+	var moved: Dictionary = await s.drop_points(drop)
+	var body: Variant = calls[0][2] if calls.size() > 0 else null
+	_check(bool(moved["ok"]) and calls.size() == 1 and str(calls[0][1]).ends_with("/solve-and-refresh") and body is Dictionary and not (body as Dictionary).has("freedom"), "the drop is one solve-and-refresh that does not opt out of the freedom analysis (so the colours refresh)")
+	_check(s.is_point_free("C") and not s.is_point_free("B") and _states(s)["da"] == "fully" and s.dof == 3, "...and its answer is the new set: %s" % str(_states(s)))
 
 	# --- the view
 	var view = View.new()
@@ -273,25 +297,25 @@ func _initialize() -> void:
 	_check(View._object_colour(false, "over", false, View.OBJECT_COLOUR) == View.FAILED_COLOUR and View._object_colour(true, "free", false, View.OBJECT_COLOUR) == View.FAILED_COLOUR, "...over, or on the solver's failed list, is red")
 	_check(View._object_colour(false, "fully", true, View.OBJECT_COLOUR) == View.CONSTRUCTION_COLOUR and View._object_colour(false, "over", true, View.OBJECT_COLOUR) == View.FAILED_COLOUR, "...construction geometry stays construction-coloured when fully constrained, and shows red when over (the flat app's order: over, construction, fully, plain)")
 
-	s = _sketch(_rect_constraints(true, false), 5)
+	s = _sketch(_rect_constraints(true, false), 5, true, [], [], HALF)
 	view.rebuild(s, [], {})
 	var green_half := _count_colour(view, View.FULL_COLOUR)
 	var plain_half := _count_colour(view, View.OBJECT_COLOUR)
-	s = _sketch(_rect_constraints(true, true), 4) # the same drawing, a different state: the cached pieces must not be reused
+	s = _sketch(_rect_constraints(true, true), 2, true, [], [], FREE_LINE) # the same drawing, a different state: the cached pieces must not be reused
 	view.rebuild(s, [], {})
 	var green_full := _count_colour(view, View.FULL_COLOUR)
 	var plain_full := _count_colour(view, View.OBJECT_COLOUR)
 	print("SMOKE BENCH info: vertices green / plain, half-dimensioned ", green_half, " / ", plain_half, ", fully dimensioned ", green_full, " / ", plain_full)
-	_check(green_half == 0 and plain_half > 0, "half-dimensioned: no line is green, they are all plain")
-	_check(green_full > 0 and plain_full > 0 and plain_full < plain_half, "fully dimensioned rectangle: its four lines are green, the separate free line stays plain (a state change redraws an entity whose points did not move)")
+	_check(green_half > 0 and green_half < green_full and plain_half > 0, "half-dimensioned: only the one line the backend pins at both ends is green, the rest are plain")
+	_check(green_full > green_half and plain_full > 0 and plain_full < plain_half, "fully dimensioned rectangle: its four lines are green, the separate free line stays plain (a state change redraws an entity whose points did not move)")
 	var cons = _rect_constraints(true, true)
 	cons.append(_hv("x1", "vertical", "ab", "A", "B"))
-	s = _sketch(cons, 4)
+	s = _sketch(cons, 4, true, [], [], FREE_LINE)
 	view.rebuild(s, [], {})
 	_check(_count_colour(view, View.FAILED_COLOUR) > 0, "a line both horizontal and vertical is drawn red")
 
 	# a drag frame keeps the colours
-	s = _sketch(_rect_constraints(true, true), 4)
+	s = _sketch(_rect_constraints(true, true), 2, true, [], [], FREE_LINE)
 	view.rebuild(s, [], {})
 	var before := [_count_colour(view, View.FULL_COLOUR), _count_colour(view, View.OBJECT_COLOUR), _count_colour(view, View.FAILED_COLOUR)]
 	s.points["g"] = Vector2(48.0, 58.0) # the free line's end moves (a drag frame's accepted point)

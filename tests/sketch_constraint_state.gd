@@ -1,6 +1,6 @@
 extends SceneTree
 ## Constraint state and relations at the session level (S3 of docs/dimension-constraint-parity-plan.md), no backend: the state is read from the
-## backend's own wire shapes. Fully / under / over constrained (`constraint_state`: the DOF, `converged` and being tied to the origin), the points and
+## backend's own wire shapes. Fully / under / over constrained (`constraint_state`: the backend's exact DOF, `dof_is_lower_bound` and `converged`), the points and
 ## entities of `solver_reported_failed_constraint_ids` (red), the status phrase, the glyph owners (the backend sends a Fix as `point_ids` and an Equal radius
 ## by centre / rim POINTS, so neither had an owner and neither was drawn), what a glyph holds (lit when hovered or picked), Unfix's menu entry, the
 ## `fully_constrained` signal (the editor ticks the hand) and the view's colours.
@@ -16,11 +16,15 @@ func _on_full() -> void:
 	fully_signals += 1
 
 
-func _state(s, dof: int, converged: bool, failed: Array = [], constraints: Array = []) -> void:
+func _state(s, dof: int, converged: bool, failed: Array = [], constraints: Array = [], free: Variant = null) -> void:
+	## One solve's answer. `free`: its `free_point_ids` (an Array), or null = the answer carries none (an older backend: the colours read every point as free).
 	var pts: Array = []
 	for id in s.points:
 		pts.append({"id": id, "x": s.points[id].x, "y": s.points[id].y, "is_locked": s.point_locked.get(id, false)})
-	s._ingest_state({"points": pts, "constraints": constraints, "solve": {"dof": dof, "converged": converged, "solver_reported_failed_constraint_ids": failed}})
+	var solve := {"dof": dof, "converged": converged, "solver_reported_failed_constraint_ids": failed}
+	if free is Array:
+		solve["free_point_ids"] = free
+	s._ingest_state({"points": pts, "constraints": constraints, "solve": solve})
 	s._note_state()
 
 
@@ -46,13 +50,23 @@ func _initialize() -> void:
 	print("SMOKE a sketch with DOF left is under constrained and says how many: ", s.constraint_state() == "under" and s.constraint_summary() == "5 DOF left.", " ", s.constraint_summary())
 	print("SMOKE ...and nothing is red: ", s.failed_point_ids().is_empty() and s.failed_entity_ids().is_empty())
 
-	# --- DOF 0 but floating (the solver counts a whole-body move as no freedom): not fully constrained
+	# --- a floating shape: the backend counts with the origin, the references and the Fixed points pinned, so it reports the shape's translation and rotation (3), never 0
 	s.lines.erase("L1")
 	s.lines.erase("L2")
 	s.circles.erase("C1")
 	s.circles.erase("C2")
-	_state(s, 0, true) # only L3 is left, floating
-	print("SMOKE DOF 0 with the geometry tied to nothing is NOT fully constrained: ", s.constraint_state() == "under" and not s.is_grounded(), " ", s.constraint_summary())
+	_state(s, 3, true) # only L3 is left, floating
+	print("SMOKE a floating shape reports its own freedom (3), so it is under constrained and says so: ", s.constraint_state() == "under" and s.constraint_summary() == "3 DOF left.", " ", s.constraint_summary())
+	_state(s, 1, true)
+	s.dof_is_lower_bound = true
+	print("SMOKE a count that is only a lower bound says so: ", s.constraint_summary() == "At least 1 DOF left.", " ", s.constraint_summary())
+	_state(s, 0, true)
+	s.dof_is_lower_bound = true
+	print("SMOKE ...and is never fully constrained, even at 0 (the analysis could not decide: no green on doubt): ", s.constraint_state() == "under" and not s.is_fully_constrained())
+	_state(s, 0, true)
+	print("SMOKE an exact 0 on the same geometry is the padlock (the backend's word, nothing else is asked): ", s.constraint_state() == "full" and s.is_fully_constrained())
+	_state(s, 0, false)
+	print("SMOKE ...but not when the solve did not converge: ", not s.is_fully_constrained() and s.constraint_state() == "over")
 	s._ingest_entities({"entities": [
 		{"type": "line", "id": "L1", "start_point_id": "a", "end_point_id": "b"},
 		{"type": "line", "id": "L2", "start_point_id": "O", "end_point_id": "a"},
@@ -60,7 +74,7 @@ func _initialize() -> void:
 		{"type": "circle", "id": "C1", "center_point_id": "c", "radius_point_id": "r", "radius_constraint_id": "K1"},
 		{"type": "circle", "id": "C2", "center_point_id": "c2", "radius_point_id": "r2", "radius_constraint_id": "K2"}]})
 
-	# --- fully constrained: tied to the origin through a line and a constraint
+	# --- fully constrained: the backend says exact 0
 	var fixes := {"type": "fixed", "id": "KF", "point_ids": ["f", "g"]}
 	var eq := {"type": "equal_radius", "id": "KE", "center1_point_id": "c", "radius1_point_id": "r", "center2_point_id": "c2", "radius2_point_id": "r2"}
 	var hz := {"type": "horizontal", "id": "KH", "line_id": "L2"}
@@ -153,13 +167,13 @@ func _initialize() -> void:
 	await process_frame
 	s.api = Callable()
 	s.points = {"O": Vector2(0, 0), "a": Vector2(10, 0), "b": Vector2(10, 20), "c": Vector2(50, 50), "r": Vector2(60, 50), "c2": Vector2(90, 50), "r2": Vector2(95, 50), "f": Vector2(30, 30), "g": Vector2(40, 30)} # (the fake route's empty answer cleared them)
-	_state(s, 0, true, [], cons)
+	_state(s, 0, true, [], cons, []) # exact 0, no point named free: every line is fully constrained
 	view.rebuild(s, [], {})
 	var colour_full: Color = _first_line_colour(view)
-	_state(s, 3, true, [], cons)
+	_state(s, 3, true, [], cons, ["a", "b", "c", "r", "c2", "r2", "f", "g"])
 	view.rebuild(s, [], {})
 	var colour_under: Color = _first_line_colour(view)
-	_state(s, 0, false, ["KP"], cons)
+	_state(s, 0, false, ["KP"], cons, [])
 	view.rebuild(s, [], {})
 	var colour_over: Color = _first_line_colour(view)
 	print("SMOKE the sketch's lines are tinted when fully constrained, plain when under, red when they hold a failed constraint: ", colour_full == View.FULL_COLOUR and colour_under == View.OBJECT_COLOUR and colour_over == View.FAILED_COLOUR, " ", [colour_full, colour_under, colour_over])
