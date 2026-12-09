@@ -2022,18 +2022,27 @@ func _constrain_selection(label: String, bodies: Array) -> Dictionary:
 	var calls: Array = []
 	var was_converged := converged
 	var made_ids: Array = []
+	var refused := "" # the kind of the last one refused as already implied (part 4a)
 	for body in bodies:
 		var r := await _post(SKETCH + sketch_id + "/constraints", body)
+		if not r["ok"] and redundant_kind(r) != "":
+			# Already implied (often by one made earlier in this same choice, as Fix on both ends of a dimensioned Horizontal line): skipped,
+			# the others are kept, as the flat app does.
+			refused = redundant_kind(r)
+			continue
 		if not r["ok"]:
 			for entry in calls: # take back the ones already made: a half-applied menu choice is worse than none
 				await api.call(int(entry[0]), str(entry[1]), null)
 			busy = false
-			var kind := redundant_kind(r)
-			var message := redundant_message(kind) if kind != "" else "Couldn't add that constraint: %s" % str(r["error"])
+			var message := "Couldn't add that constraint: %s" % str(r["error"])
 			status.emit(message)
 			return {"ok": false, "message": message}
 		calls.append([HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + str(r["json"]["id"])])
 		made_ids.append(str(r["json"]["id"]))
+	if made_ids.is_empty() and refused != "":
+		busy = false # every one already implied: nothing made, nothing to take back, the selection kept
+		status.emit(redundant_message(refused))
+		return {"ok": false, "message": redundant_message(refused)}
 	selection.clear()
 	ghosts.clear()
 	await _finish(label, calls, false)
@@ -3713,8 +3722,11 @@ func unfix_selection() -> Dictionary:
 			var owners: Array = _fix_owners(c.get("point_ids", []))
 			for owner in owners: # (undo fixes the same thing again: the entity those points make up, else each point)
 				var body := {"type": "fixed", "entity_id": str(owner)}
-				if owners.size() == 1 and number_of(cid) > 0:
-					body["number"] = number_of(cid) # the one Fix it makes again keeps its name
+				if number_of(cid) > 0:
+					# The first Fix made again keeps its name (the backend gives the number to the first and a new one to the rest), and a
+					# numbered create is a re-make, not checked for redundancy (part 4a): none is refused because another re-made Fix
+					# already determines its points.
+					body["number"] = number_of(cid)
 				calls.append([HTTPClient.METHOD_POST, SKETCH + sketch_id + "/constraints", body])
 		else:
 			failed = str(r["error"])

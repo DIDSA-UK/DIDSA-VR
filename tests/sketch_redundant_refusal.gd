@@ -3,7 +3,8 @@ extends SceneTree
 ## that repeats what the sketch already says (422 `redundant_constraint`, kind "dimension" or "relation"); the session:
 ##   * 4a: says "Already defined by other dimensions or relations" for a dimension and "Already implied" for a relation; a refusal is not a conflict (nothing
 ##     is deleted, no undo step is taken back); a refused dimension cancels its candidate (no ghost: the Dimension tool's drop goes back to picking) and keeps
-##     the selection; a menu choice that makes several constraints takes the ones already made back when one is refused;
+##     the selection; a menu choice that makes several constraints (Fix, Equal on three lines) skips one refused and keeps the others, and says "Already
+##     implied" only when every one is refused; Unfix's undo makes each Fix again with its number (not checked);
 ##   * 4b: an inferred relation the backend refuses is dropped silently (no message), the line stays;
 ##   * 4c: a line-to-line distance brings a Parallel with it (as the flat app), in the same undo step, unless the Parallel is refused: then it is not made; a
 ##     Parallel the solve cannot take goes back out and the distance is kept.
@@ -147,7 +148,17 @@ func _refused_relation() -> void:
 	_check(not r["ok"] and r["message"] == "Already implied" and _count(fake, "DELETE") == 0, "...and the same from the Horizontal tool")
 
 
-func _all_or_none() -> void:
+func _two_lines_selected(fake) -> Object:
+	var s = await _session(fake)
+	var l1 := await _draw_line(s, Vector2(0, 0), Vector2(40, 0))
+	var l2 := await _draw_line(s, Vector2(0, 20), Vector2(40, 20))
+	s.set_tool("select")
+	await s.select({"kind": "line", "id": l1})
+	await s.select({"kind": "line", "id": l2})
+	return s
+
+
+func _skips_implied() -> void:
 	var fake := Fake.new()
 	var made := [0]
 	fake.redundant = func(body) -> String:
@@ -155,14 +166,45 @@ func _all_or_none() -> void:
 			return ""
 		made[0] += 1
 		return "relation" if made[0] == 2 else ""
+	var s = await _two_lines_selected(fake)
+	var said: Array = []
+	s.status.connect(func(t): said.append(str(t)))
+	var r: Dictionary = await s.apply_menu("fix")
+	_check(r["ok"] and _of_type(fake, "fixed").size() == 1, "a menu choice making several constraints skips one refused as already implied and keeps the others")
+	_check(not said.any(func(t): return t.begins_with("Already")), "...without a word")
+	_check(s.undo_label() == "fix" and await s.undo() and _of_type(fake, "fixed").is_empty(), "...one Undo takes the kept one out")
+
+
+func _all_refused() -> void:
+	var fake := Fake.new()
+	fake.redundant = _refuse("fixed", "relation")
+	var s = await _two_lines_selected(fake)
+	var r: Dictionary = await s.apply_menu("fix")
+	_check(not r["ok"] and r["message"] == "Already implied" and _of_type(fake, "fixed").is_empty() and s.selection.size() == 2,
+		"when every one is refused: nothing made, \"Already implied\", the selection kept")
+
+
+func _unfix_undo_numbered() -> void:
+	## Undo of Unfix makes each Fix again with the old number, so the backend does not check them (part 4a) and none is refused because another
+	## re-made Fix already determines its points.
+	var fake := Fake.new()
 	var s = await _session(fake)
 	var l1 := await _draw_line(s, Vector2(0, 0), Vector2(40, 0))
 	var l2 := await _draw_line(s, Vector2(0, 20), Vector2(40, 20))
+	var a := str(s.lines[l1]["a"])
+	var b := str(s.lines[l2]["a"])
+	fake.cons["kf"] = {"id": "kf", "type": "fixed", "point_ids": [a, b]} # two points of different lines: one Fix made again per point
+	await s.refresh(false)
+	s.numbers["kf"] = 7
 	s.set_tool("select")
-	await s.select({"kind": "line", "id": l1})
-	await s.select({"kind": "line", "id": l2})
-	var r: Dictionary = await s.apply_menu("fix")
-	_check(not r["ok"] and r["message"] == "Already implied" and _of_type(fake, "fixed").is_empty(), "a menu choice making several constraints takes back the ones made when one is refused")
+	s.clear_selection()
+	await s.select({"kind": "point", "id": a})
+	var r: Dictionary = await s.unfix_selection()
+	var bodies: Array = (s._undo.back()["calls"] as Array).map(func(c): return c[2] if c.size() > 2 else {})
+	_check(r["ok"] and bodies.size() == 2 and bodies.all(func(body): return int((body as Dictionary).get("number", -1)) == 7), "Unfix's undo makes each Fix again with the old number: %s" % str(bodies))
+	fake.redundant = _refuse("fixed", "relation") # what an unnumbered re-make could get
+	await s.undo()
+	_check(_of_type(fake, "fixed").size() == 2, "...so neither is refused")
 
 
 func _initialize() -> void:
@@ -170,6 +212,8 @@ func _initialize() -> void:
 	await _companion_parallel()
 	await _refused_dimension()
 	await _refused_relation()
-	await _all_or_none()
+	await _skips_implied()
+	await _all_refused()
+	await _unfix_undo_numbered()
 	print("SMOKE redundant refusal failures: ", failures)
 	quit(1 if failures > 0 else 0)

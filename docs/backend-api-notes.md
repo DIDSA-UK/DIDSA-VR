@@ -829,4 +829,6 @@ The colours and the drag gates are the backend's word, not a count of constraint
   dimension and "Already implied" for a relation. A refused relation or dimension is never taken back as a conflict (nothing was added). A refused dimension clears its
   candidates and keeps the selection, so the Flow goes back to picking. A refused inferred relation (line tool) is dropped silently. A line-to-line distance now makes its
   companion Parallel too (as the flat app does), only when not refused, in the same undo step, and deletes it again when the sketch does not solve with it.
-  A multi-pick relation (Equal on three lines, Fix) is all or none: when one is refused, those already made are taken back.
+  A menu choice that makes several constraints (Fix on several picks, Equal on three lines) skips one refused as implied (often implied by one made
+  earlier in the same choice) and keeps the others; it says "Already implied" only when every one is refused. Any other failure still takes back the
+  ones made. Unfix's undo makes each Fix again with the old number, so the backend does not check them.
