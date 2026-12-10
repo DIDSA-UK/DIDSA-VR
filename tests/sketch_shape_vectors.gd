@@ -165,6 +165,20 @@ func _slot_chords(cases: Array) -> void:
 	_check(chords[0] != "" and chords[1] != "" and exists.has(chords[0]) and exists.has(chords[1]), "slot chords: the slot names two chords and both are among the case's lines")
 	_check(whole and not Shapes.intact("slot", rec, inp["points"], without_chord), "slot chords: intact with both chords, not once one is gone")
 	_check(Shapes.intact("slot", older, inp["points"], older_exists), "slot chords: a slot with no chords (a backend before 4d) is intact without them")
+	# A user constraint on a chord makes a corner drag hybrid; a slot without chords has the old touch set.
+	var corner := {"kind": "slot", "rec": rec, "role": Shapes.role_in("slot", rec, str(rec["a_point_id"]))}
+	var older_corner := {"kind": "slot", "rec": older, "role": corner["role"]}
+	var touch: Dictionary = Shapes.touch_set(corner, records)
+	var older_touch: Dictionary = Shapes.touch_set(older_corner, records)
+	_check(touch["lines"].has(chords[0]) and touch["lines"].has(chords[1]) and not older_touch["lines"].has(chords[0]) and not older_touch["lines"].has(""), "slot chords: both chords are in a corner's touch set, and a slot without them has the old set")
+	var on_chord := [{"id": "user-horizontal", "type": "horizontal", "line_id": chords[0]}]
+	var with_ids: Dictionary = rec.duplicate()
+	with_ids["structural_constraint_ids"] = []
+	_check(Shapes.is_hybrid({"kind": "slot", "rec": with_ids, "role": corner["role"]}, on_chord, records), "slot chords: a user Horizontal on a chord makes the corner drag hybrid")
+	# A Length on a chord (a-b) is the slot's width: the radius is half of it, and the corners refuse a grab.
+	var width := [{"id": "user-width", "type": "distance", "point_a_id": str(rec["a_point_id"]), "point_b_id": str(rec["b_point_id"]), "distance": 20.0}]
+	var radius: Variant = Shapes.size_of(corner, "radius", width, records)
+	_check(radius != null and absf(float(radius) - 10.0) < 1e-9 and Shapes.grab_refusal(corner, width, records) != "", "slot chords: a Length on a chord is the width (radius 10 from 20) and the corners refuse a grab")
 
 
 ## A {id: value} dictionary as {id: [value, 0]}, so same_points compares the sizes.
