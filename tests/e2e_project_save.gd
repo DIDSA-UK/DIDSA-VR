@@ -66,7 +66,7 @@ func _initialize() -> void:
 	var root_id := "e2e-save-root"
 	var occ := func(id: String, ref: String, z: float) -> Dictionary:
 		return {"id": id, "external_ref": ref, "resolved_part_id": null, "name_override": null, "transform": {"translation": [0, 0, z], "rotation_axis": [0, 0, 1], "rotation_angle_degrees": 0}, "suppressed": false, "hidden": false, "fixed": false, "color": null}
-	var root_path := _write("Root.didsa", NativeCompose.to_json({"schema_version": 1, "document": {"id": "d", "root_part_id": root_id, "parts": [{"id": root_id, "name": "Save root", "features": [], "occurrences": [occ.call("occ-plate", "Plate.didsa", 0), occ.call("occ-peg", "Peg.didsa", 60)], "mates": []}]}, "sketches": []}))
+	var root_path := _write("Root.didsa", NativeCompose.to_json({"schema_version": 2, "document": {"id": "d", "root_part_id": root_id, "parts": [{"id": root_id, "name": "Save root", "features": [], "occurrences": [occ.call("occ-plate", "Plate.didsa", 0), occ.call("occ-peg", "Peg.didsa", 60)], "mates": []}]}, "sketches": []}))
 	await process_frame
 	main = load("res://scenes/main.tscn").instantiate()
 	main.secrets_file_path = "user://e2e_project_save_secrets.cfg"

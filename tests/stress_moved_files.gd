@@ -51,7 +51,7 @@ func _write_text(rel: String, text: String) -> String:
 
 
 func _write(rel: String, part: Dictionary) -> String:
-	var payload := {"schema_version": 1, "document": {"id": "doc-" + str(part["id"]), "root_part_id": part["id"], "parts": [part]}, "sketches": []}
+	var payload := {"schema_version": 2, "document": {"id": "doc-" + str(part["id"]), "root_part_id": part["id"], "parts": [part]}, "sketches": []}
 	return _write_text(rel, NativeCompose.to_json(payload))
 
 

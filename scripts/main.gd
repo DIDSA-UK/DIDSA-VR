@@ -2674,7 +2674,24 @@ static func blank_mesh() -> BoxMesh:
 # design table) exist nowhere on disk until this writes them. A SNAPSHOT of the whole session, in the same native format the
 # flat app saves: its "bundle" shape (every Part in one file), which the flat app opens directly.
 
-const _SNAPSHOT_SCHEMA_VERSION := 1
+const _SNAPSHOT_SCHEMA_VERSION := 2
+
+## A native file's `schema_version`, or -1 when it has none that is a whole number (missing, null, text, 2.5).
+static func _native_version(parsed: Variant) -> int:
+	if not (parsed is Dictionary):
+		return -1
+	var value: Variant = parsed.get("schema_version")
+	if not (value is int or value is float) or float(value) != floorf(float(value)):
+		return -1
+	return int(value)
+
+## "Couldn't save: ..." when the backend's export is a native file of another version, saying which side to update; else "".
+static func _version_mismatch_text(parsed: Variant) -> String:
+	var version := _native_version(parsed)
+	if version < 0 or version == _SNAPSHOT_SCHEMA_VERSION:
+		return ""
+	var fix := "Update the server." if version < _SNAPSHOT_SCHEMA_VERSION else "Update this app."
+	return "Couldn't save: the backend writes native files of version %d and this app needs version %d. %s" % [version, _SNAPSHOT_SCHEMA_VERSION, fix]
 
 func _remember_native_extras(parsed: Dictionary) -> void:
 	_native_extras.clear()
@@ -2767,8 +2784,9 @@ func save_native_snapshot(path: String = "") -> String:
 		return ""
 	var text: String = (result[3] as PackedByteArray).get_string_from_utf8()
 	var parsed = JSON.parse_string(text)
-	if not (parsed is Dictionary) or int(parsed.get("schema_version", 0)) != _SNAPSHOT_SCHEMA_VERSION:
-		_set_status("Couldn't save: the backend sent something that isn't a native file.")
+	if _native_version(parsed) != _SNAPSHOT_SCHEMA_VERSION:
+		var mismatch := _version_mismatch_text(parsed)
+		_set_status(mismatch if mismatch != "" else "Couldn't save: the backend sent something that isn't a native file.")
 		return ""
 	var out_text := append_to_json_object(text, native_extras_to_add(parsed))
 	if out_text == "":
@@ -2811,8 +2829,9 @@ func save_project(policy: String = "ask") -> Dictionary:
 	_set_status("Saving...")
 	var text := await _fetch_text("/export/native")
 	var parsed = JSON.parse_string(text) if text != "" else null
-	if not (parsed is Dictionary) or int(parsed.get("schema_version", 0)) != _SNAPSHOT_SCHEMA_VERSION or not (parsed.get("document") is Dictionary):
-		_set_status("Couldn't save: the backend didn't send the session.")
+	if _native_version(parsed) != _SNAPSHOT_SCHEMA_VERSION or not (parsed.get("document") is Dictionary):
+		var mismatch := _version_mismatch_text(parsed)
+		_set_status(mismatch if mismatch != "" else "Couldn't save: the backend didn't send the session.")
 		return {"ok": false, "result": {}}
 	var document: Dictionary = parsed["document"]
 	var infos: Array = []

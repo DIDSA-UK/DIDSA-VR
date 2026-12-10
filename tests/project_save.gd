@@ -28,7 +28,7 @@ func part_text(id: String, name: String, resolved: String = "", distance: String
 	var occurrences := ""
 	if resolved != "":
 		occurrences = "{\"id\": \"o1\", \"external_ref\": null, \"resolved_part_id\": \"%s\", \"transform\": {\"translation\": [0, 0, 0], \"rotation_axis\": [0, 0, 1], \"rotation_angle_degrees\": 0}}" % resolved
-	return "{\"schema_version\": 1, \"document\": {\"id\": \"default\", \"root_part_id\": \"%s\", \"parts\": [{\"id\": \"%s\", \"name\": \"%s\", \"features\": [{\"type\": \"extrude\", \"distance\": %s, \"width\": 1.50}], \"occurrences\": [%s], \"mates\": []}]}, \"sketches\": []}" % [id, id, name, distance, occurrences]
+	return "{\"schema_version\": 2, \"document\": {\"id\": \"default\", \"root_part_id\": \"%s\", \"parts\": [{\"id\": \"%s\", \"name\": \"%s\", \"features\": [{\"type\": \"extrude\", \"distance\": %s, \"width\": 1.50}], \"occurrences\": [%s], \"mates\": []}]}, \"sketches\": []}" % [id, id, name, distance, occurrences]
 
 
 func read(path: String) -> String:
