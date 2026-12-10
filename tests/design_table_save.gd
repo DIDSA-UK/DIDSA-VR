@@ -29,8 +29,11 @@ func _initialize() -> void:
 	main._remember_native_extras({"schema_version": 2, "document": {}})
 	print("SMOKE opening a different file replaces the remembered keys: ", main._native_extras.is_empty())
 	var older: String = main._version_mismatch_text({"schema_version": 1, "document": {}})
-	print("SMOKE an older server's export names both versions and says to update the server: ", "version 1" in older and "version 2" in older and "Update the server" in older)
+	print("SMOKE an older server's export names both versions and says to update the server: ", older == "Couldn't save: the backend writes native files of version 1 and this app needs version 2. Update the server.")
+	var newer: String = main._version_mismatch_text({"schema_version": 3})
+	print("SMOKE a newer server's export says to update this app: ", newer == "Couldn't save: the backend writes native files of version 3 and this app needs version 2. Update this app.")
 	print("SMOKE ...but not for this version or for something that isn't a native file: ", main._version_mismatch_text({"schema_version": 2}) == "" and main._version_mismatch_text(null) == "" and main._version_mismatch_text({"document": {}}) == "")
+	print("SMOKE a version that is null, text or not whole is no version (and no script error): ", main._native_version({"schema_version": null}) == -1 and main._native_version({"schema_version": "2"}) == -1 and main._native_version({"schema_version": 2.5}) == -1 and main._native_version({"schema_version": 2.0}) == 2 and main._version_mismatch_text({"schema_version": null}) == "")
 
 	var path: String = main.snapshot_path()
 	print("SMOKE the snapshot is a new .didsa in a folder the Files tab scans: ", path.get_extension() == "didsa" and path.begins_with("user://models") and "-vr-" in path)
