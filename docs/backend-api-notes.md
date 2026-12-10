@@ -788,7 +788,8 @@ For live sessions the backend mints a **read-only view token** that lets an obse
   every rectangle corner is a shape point for the proposals.
 - **A sketch with a slot and a rectangle reports `converged: false` with nothing failed** (seen while writing `tests/e2e_sketch_shape_drag.gd`: a slot alone, a rectangle alone, a
   slot with a circle or a hexagon all solve; a rectangle added to a sketch with a slot, or the reverse, does not). A backend question, not looked into: the e2e test draws the slot in a
-  sketch of its own.
+  sketch of its own. **Later (9 Dec):** gone with the sketch DOF plan's part 4 (P4-II): the slot's own set is independent, so a slot and a rectangle solve at code 0 together
+  (DIDSA-CAD `test_converged_is_code_0.py`).
 
 ## Sketch freedom: `free_point_ids` (DIDSA-CAD `docs/bug-report-2026-12-03-sketch-dof-plan.md`, parts 1 to 3; this client: part 3, 9 Dec 2026)
 
@@ -833,3 +834,15 @@ The colours and the drag gates are the backend's word, not a count of constraint
   A menu choice that makes several constraints (Fix on several picks, Equal on three lines) skips one refused as implied (often implied by one made
   earlier in the same choice) and keeps the others; it says "Already implied" only when every one is refused. Any other failure still takes back the
   ones made. Unfix's undo makes each Fix again with the old number, so the backend does not check them.
+
+## Converged means `result_code` 0; the slot's chords (DIDSA-CAD sketch DOF plan part 4, P4-II, 9 Dec 2026)
+
+- **`converged` is `result_code == 0`** (every point finite, every measured dimension holding). The backend no longer calls a redundant answer (code 4 / 5) converged: every shape tool
+  now makes an independent set, and a constraint whose every point is pinned (origin, external references, Fixed points) is left out of the solve and checked against the pins (a
+  violated one is named in `solver_reported_failed_constraint_ids`). A new constraint the solver answers redundant for, with nothing moved, is refused (422 `redundant_constraint`).
+- **A slot has two construction chords**, a-b across centre 1 and c-d across centre 2. `SlotResponse` (create and the `slots` list) carries `chord1_id` / `chord2_id`; they are lines
+  in the sketch state like any other construction line. The slot's own constraints changed: no Tangent, no cross Equal Radius; instead each arc's end-radius tie, a Point on Line on
+  each chord with chord 1 Perpendicular to the centreline, and line1 Parallel and Equal Length to the centreline. They are all in `structural_constraint_ids`.
+  `shape_proposals.gd` counts the chords as the slot's own lines when they are present (an older backend sends none).
+- **Files:** a slot saved before this does not load (the format needs `chord1_id`; no migration, the owner's decision). The repos' `.didsa` files were regenerated, this repo's
+  `demo/assemblies/table/Frame_A.didsa` included (its mitred member had an Angle restating the others; that Angle was dropped).

@@ -128,7 +128,8 @@ static func _entity_keys(kind: String, rec: Dictionary) -> Array:
 		"polygon":
 			out = _list(rec, "line_ids")
 		"slot":
-			for k in ["centerline_id", "line1_id", "line2_id", "arc1_id", "arc2_id"]:
+			# The chords across the end caps come from DIDSA-CAD's DOF plan part 4d; an older backend's slot has none (filtered below).
+			for k in ["centerline_id", "line1_id", "line2_id", "arc1_id", "arc2_id", "chord1_id", "chord2_id"]:
 				out.append(_s(rec, k))
 		"ellipse", "ellipse_arc":
 			out = [_s(rec, "major_axis_line_id"), _s(rec, "minor_axis_line_id")]
@@ -534,6 +535,9 @@ static func touch_set(shape: Dictionary, records: Dictionary) -> Dictionary:
 		"slot":
 			pts = [_s(rec, "a_point_id"), _s(rec, "b_point_id"), _s(rec, "c_point_id"), _s(rec, "d_point_id")]
 			lns = [_s(rec, "line1_id"), _s(rec, "line2_id")]
+			for k in ["chord1_id", "chord2_id"]:
+				if _s(rec, k) != "":
+					lns.append(_s(rec, k))
 			if is_centre:
 				pts += [_s(rec, "center1_point_id"), _s(rec, "center2_point_id")]
 				lns.append(_s(rec, "centerline_id"))

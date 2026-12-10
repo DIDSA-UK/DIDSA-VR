@@ -126,8 +126,56 @@ func _initialize() -> void:
 		by_kind[kind][1] += 1 if problem == "" else 0
 		_check(problem == "", "shape case %s%s" % [c["id"], "" if problem == "" else " (" + problem + ")"])
 	_check(passed == cases.size(), "shape vectors: %d cases, %d frames (%d hybrid), %d passed; per family %s" % [cases.size(), n_frames, hybrid_frames, passed, by_kind])
+	_slot_chords(cases)
 	print("SMOKE ", "PASSED" if failures == 0 else "FAILED")
 	quit(0 if failures == 0 else 1)
+
+
+## DIDSA-CAD's DOF plan part 4d: a slot's record names two construction chords (a to b, c to d). They are its own lines: the slot is
+## intact only while both exist. A slot from a backend older than 4d names none and stays intact without them.
+func _slot_chords(cases: Array) -> void:
+	var inp: Dictionary = {}
+	for c: Dictionary in cases:
+		if str(c["id"]) == "slot-corner":
+			inp = c["input"]
+	var records: Dictionary = inp.get("shapes", {})
+	var sid := ""
+	for id in records:
+		if str(records[id].get("kind", "")) == "slot":
+			sid = str(id)
+	if sid == "":
+		_check(false, "slot chords: the slot-corner case has a slot")
+		return
+	var rec: Dictionary = records[sid]
+	var exists := {}
+	for lid in inp["lines"]:
+		exists[lid] = true
+	for k in ["arc1_id", "arc2_id"]:
+		exists[str(rec[k])] = true
+	var chords := [str(rec.get("chord1_id", "")), str(rec.get("chord2_id", ""))]
+	var whole := Shapes.intact("slot", rec, inp["points"], exists)
+	var without_chord := exists.duplicate()
+	without_chord.erase(chords[1])
+	var older: Dictionary = rec.duplicate()
+	older.erase("chord1_id")
+	older.erase("chord2_id")
+	var older_exists := exists.duplicate()
+	older_exists.erase(chords[0])
+	older_exists.erase(chords[1])
+	_check(chords[0] != "" and chords[1] != "" and exists.has(chords[0]) and exists.has(chords[1]), "slot chords: the slot names two chords and both are among the case's lines")
+	_check(whole and not Shapes.intact("slot", rec, inp["points"], without_chord), "slot chords: intact with both chords, not once one is gone")
+	_check(Shapes.intact("slot", older, inp["points"], older_exists), "slot chords: a slot with no chords (a backend before 4d) is intact without them")
+	# A user constraint on a chord makes a corner drag hybrid; a slot without chords has the old touch set.
+	var corner := {"kind": "slot", "rec": rec, "role": Shapes.role_in("slot", rec, str(rec["a_point_id"]))}
+	var older_corner := {"kind": "slot", "rec": older, "role": corner["role"]}
+	var touch: Dictionary = Shapes.touch_set(corner, records)
+	var older_touch: Dictionary = Shapes.touch_set(older_corner, records)
+	var old_lines := {str(rec["line1_id"]): true, str(rec["line2_id"]): true}
+	_check(touch["lines"].has(chords[0]) and touch["lines"].has(chords[1]) and older_touch["lines"] == old_lines, "slot chords: both chords are in a corner's touch set, and a slot without them has the old set (its two sides)")
+	var on_chord := [{"id": "user-horizontal", "type": "horizontal", "line_id": chords[0]}]
+	var with_ids: Dictionary = rec.duplicate()
+	with_ids["structural_constraint_ids"] = []
+	_check(Shapes.is_hybrid({"kind": "slot", "rec": with_ids, "role": corner["role"]}, on_chord, records), "slot chords: a user Horizontal on a chord makes the corner drag hybrid")
 
 
 ## A {id: value} dictionary as {id: [value, 0]}, so same_points compares the sizes.

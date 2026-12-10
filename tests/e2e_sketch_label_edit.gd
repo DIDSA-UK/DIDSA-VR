@@ -229,13 +229,15 @@ func _initialize() -> void:
 	var bad: Dictionary = await s.confirm_ghost("horizontalAngle", 30.0)
 	print("SMOKE a Horizontal line, then an angle to horizontal of 30: the solver cannot, so it is taken back and the sketch converges: ", horiz["ok"] and not bool(bad["ok"]) and s.converged and s.constraints.size() == count)
 	# a conflict that comes later is kept; a new constraint in that failing sketch the solver does not blame is kept too
-	var ld: String = await line(Vector2(100, 150), Vector2(150, 150))
+	# A sloped line (40 across, 30 up): a horizontal distance equal to the length would force the line flat through a double root,
+	# which the backend refuses as already defined (its solver reads that pair as redundant), so the edit below makes the conflict.
+	var ld: String = await line(Vector2(100, 150), Vector2(140, 180))
 	await dimension([["line", ld]], "length", 50.0)
 	var len_c := newest("distance")
 	s.set_tool("dimension")
 	s.clear_selection()
 	await s.select({"kind": "line", "id": ld})
-	await s.confirm_ghost("h", 50.0)
+	await s.confirm_ghost("h", 40.0)
 	var h_c := newest("distance")
 	await s.edit_dimension(str(h_c.get("id", "")), 60.0) # 60 across while the length is 50: a conflict that comes later
 	print("SMOKE an edited value that conflicts is kept and the sketch no longer converges: ", not s.converged and s.constraints.has(str(h_c.get("id", ""))))
