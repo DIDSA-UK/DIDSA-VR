@@ -2674,7 +2674,7 @@ static func blank_mesh() -> BoxMesh:
 # design table) exist nowhere on disk until this writes them. A SNAPSHOT of the whole session, in the same native format the
 # flat app saves: its "bundle" shape (every Part in one file), which the flat app opens directly.
 
-const _SNAPSHOT_SCHEMA_VERSION := 1
+const _SNAPSHOT_SCHEMA_VERSION := 2
 
 func _remember_native_extras(parsed: Dictionary) -> void:
 	_native_extras.clear()

@@ -37,7 +37,7 @@ One file = one `Part` (`id`, `name`, `features`, `occurrences`, `mates`,
 `import_native()`). Exported JSON shape:
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "document": {
     "id": "...",
     "root_part_id": "...",
@@ -94,7 +94,7 @@ that can run that Dart code.
 Request body:
 ```json
 {
-  "component": { "schema_version": 1, "document": {"id": "...", "parts": [...]}, "sketches": [...] },
+  "component": { "schema_version": 2, "document": {"id": "...", "parts": [...]}, "sketches": [...] },
   "occurrence_id": null,
   "external_ref": null,
   "name_override": null
@@ -846,3 +846,19 @@ The colours and the drag gates are the backend's word, not a count of constraint
   `shape_proposals.gd` counts the chords as the slot's own lines when they are present (an older backend sends none).
 - **Files:** a slot saved before this does not load (the format needs `chord1_id`; no migration, the owner's decision). The repos' `.didsa` files were regenerated, this repo's
   `demo/assemblies/table/Frame_A.didsa` included (its mitred member had an Angle restating the others; that Angle was dropped).
+
+## Origin references, O1 (DIDSA-CAD `docs/origin-scope.md` section 4; 10 Dec 2026)
+
+- **Native files are `schema_version` 2.** The backend refuses version 1 (no migration, owner decision 3 Dec 2026). Every file shipped here
+  (`assembly.didsa`, `demo/`, `tests/data/`, `tests/fixtures/`) was rewritten by DIDSA-CAD's `tools/origin_regen/regen.py --vr`; `main.gd`'s
+  snapshot writes and accepts version 2 (`_SNAPSHOT_SCHEMA_VERSION`). A file saved by an older backend does not open until it is rewritten the same way.
+- **One axis reference everywhere:** `{fixed_axis: "x"|"y"|"z"}`, `{edge_ref}` (a straight edge), `{face_ref}` (a cylindrical face's axis) or
+  `{sketch_line_ref}`, exactly one. Pattern directions and axis, Surface / Move Face `direction_ref`, Move Body `rotation_axis`, Revolve's `axis` and
+  a mate reference's new `axis_ref` take it. A Circular Pattern can now turn about a fixed axis.
+- **Revolve:** create and PATCH take `axis` (an axis reference) or the old `axis_ref` (a Sketch Line, still accepted until DIDSA-CAD's O5a); both or
+  neither on create is 422, neither on PATCH keeps the axis. The response carries `axis` and, when the axis is a Sketch Line, `axis_ref`. A fixed,
+  edge or face axis must lie in the sketch plane, else 422 `invalid_axis_ref` with `reason: "axis_not_in_sketch_plane"`. This client still sends `axis_ref`.
+- **Origin point:** a point reference may be `{fixed_point: "origin"}` (three-point planes, a sketch origin, a mate).
+- **Visibility:** `PATCH /document/parts/{id}/visibility` takes `origin_item_ids` (`origin`, `x`, `y`, `z`, `XY`, `XZ`, `YZ`) as well as the old plane
+  fields, which keep working; the response and the Part row add `hidden_origin_items`. The native file stores `hidden_origin_items` only.
+- `GET /health` lists `origin.references` in `api_features`.

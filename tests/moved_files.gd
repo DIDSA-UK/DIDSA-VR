@@ -70,7 +70,7 @@ func _occ(id: String, ref: String, ref_part_id = null, resolved_part_id = null) 
 
 
 func _write(name: String, part: Dictionary) -> String:
-	var payload := {"schema_version": 1, "document": {"id": "doc-" + str(part["id"]), "root_part_id": part["id"], "parts": [part]}, "sketches": []}
+	var payload := {"schema_version": 2, "document": {"id": "doc-" + str(part["id"]), "root_part_id": part["id"], "parts": [part]}, "sketches": []}
 	var path := DIR.path_join(name)
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var f := FileAccess.open(path, FileAccess.WRITE)

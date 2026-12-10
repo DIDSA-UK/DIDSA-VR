@@ -74,7 +74,7 @@ func _initialize() -> void:
 	print("SMOKE a failed post says so and leaves nothing half-done: ", not failed["ok"] and failed["error"].contains("boom"))
 
 	# --- adding from a file
-	var file_text := '{"schema_version": 1, "document": {"root_part_id": "x", "parts": []}}'
+	var file_text := '{"schema_version": 2, "document": {"root_part_id": "x", "parts": []}}'
 	var from_file: Dictionary = await e.add_file("S", file_text, {"translation": [1.0, 2.0, 3.0], "rotation_axis": [0.0, 0.0, 1.0], "rotation_angle_degrees": 0.0}, "Plate")
 	var add_call := api.last(HTTPClient.METHOD_POST, "/parts/S/add-component")
 	var patch_call := api.last(HTTPClient.METHOD_PATCH, "/parts/S/occurrences/")
@@ -89,10 +89,10 @@ func _initialize() -> void:
 
 	# --- a file that would put the assembly inside itself
 	var calls_before := api.count(HTTPClient.METHOD_POST, "/add-component")
-	var own_root := '{"schema_version": 1, "document": {"root_part_id": "S", "parts": [{"id": "S", "occurrences": []}]}}'
-	var holds_it := '{"schema_version": 1, "document": {"root_part_id": "F", "parts": [{"id": "F", "occurrences": [{"id": "o1", "resolved_part_id": "G"}]}, {"id": "G", "occurrences": [{"id": "o2", "resolved_part_id": "S"}]}]}}'
-	var via_document := '{"schema_version": 1, "document": {"root_part_id": "F", "parts": [{"id": "F", "occurrences": [{"id": "o1", "resolved_part_id": "R"}]}]}}'
-	var unrelated := '{"schema_version": 1, "document": {"root_part_id": "Q", "parts": [{"id": "Q", "occurrences": [{"id": "o1", "resolved_part_id": "Z"}]}, {"id": "Z", "occurrences": []}]}}'
+	var own_root := '{"schema_version": 2, "document": {"root_part_id": "S", "parts": [{"id": "S", "occurrences": []}]}}'
+	var holds_it := '{"schema_version": 2, "document": {"root_part_id": "F", "parts": [{"id": "F", "occurrences": [{"id": "o1", "resolved_part_id": "G"}]}, {"id": "G", "occurrences": [{"id": "o2", "resolved_part_id": "S"}]}]}}'
+	var via_document := '{"schema_version": 2, "document": {"root_part_id": "F", "parts": [{"id": "F", "occurrences": [{"id": "o1", "resolved_part_id": "R"}]}]}}'
+	var unrelated := '{"schema_version": 2, "document": {"root_part_id": "Q", "parts": [{"id": "Q", "occurrences": [{"id": "o1", "resolved_part_id": "Z"}]}, {"id": "Z", "occurrences": []}]}}'
 	print("SMOKE a file whose root is the assembly itself is refused: ", (await e.file_conflict("S", own_root)).contains("can't hold itself") or (await e.file_conflict("S", own_root)).contains("Can't add"))
 	print("SMOKE ...so is one that holds it deeper down (the server would accept it): ", (await e.file_conflict("S", holds_it)) != "")
 	print("SMOKE ...and one that holds a Part the document already has that contains it: ", (await e.file_conflict("S", via_document)) != "")

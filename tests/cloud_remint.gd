@@ -13,7 +13,7 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	var text := '{"schema_version": 1, "document": {"id": "doc-1", "root_part_id": "part-a", "parts": [{"id": "part-a", "name": "A", "features": [{"id": "feat-1", "sketch_id": "sk-1", "depth": 20.0, "count": 0}], "occurrences": [{"id": "occ-1", "resolved_part_id": "part-b", "external_ref": "B.didsa", "transform": {"translation": [0, 0.5, 1e-05]}}]}, {"id": "part-b", "name": "B", "occurrences": []}], "by_part": {"part-a": "keyed by a part id"}}, "sketches": [{"id": "sk-1", "entities": [{"id": "e1"}]}], "hidden_feature_ids": ["feat-1"]}'
+	var text := '{"schema_version": 2, "document": {"id": "doc-1", "root_part_id": "part-a", "parts": [{"id": "part-a", "name": "A", "features": [{"id": "feat-1", "sketch_id": "sk-1", "depth": 20.0, "count": 0}], "occurrences": [{"id": "occ-1", "resolved_part_id": "part-b", "external_ref": "B.didsa", "transform": {"translation": [0, 0.5, 1e-05]}}]}, {"id": "part-b", "name": "B", "occurrences": []}], "by_part": {"part-a": "keyed by a part id"}}, "sketches": [{"id": "sk-1", "entities": [{"id": "e1"}]}], "hidden_feature_ids": ["feat-1"]}'
 	var counter := [0]
 	var out := CloudRemint.remint_text(text, func() -> String:
 		counter[0] += 1

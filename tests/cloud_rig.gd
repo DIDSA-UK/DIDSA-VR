@@ -78,7 +78,7 @@ static func native(root_id: String, extra := "", refs: Array = []) -> String:
 	var occ := []
 	for r in refs:
 		occ.append({"id": "occ-" + str(r["id"]), "resolved_part_id": str(r["id"]), "external_ref": str(r["ref"]), "ref_part_id": str(r["id"]), "transform": {"translation": [0.0, 0.0, 20.0]}})
-	var doc := {"schema_version": 1, "document": {"id": "doc-" + root_id, "root_part_id": root_id, "parts": [{"id": root_id, "name": "Part " + extra, "occurrences": occ}]}, "sketches": []}
+	var doc := {"schema_version": 2, "document": {"id": "doc-" + root_id, "root_part_id": root_id, "parts": [{"id": root_id, "name": "Part " + extra, "occurrences": occ}]}, "sketches": []}
 	return JSON.stringify(doc)
 
 
