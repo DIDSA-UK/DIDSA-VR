@@ -201,6 +201,13 @@ Everything below is headless-, software-render- and (where stated) real-backend-
 - **Not verified:** the arm64 take-back and red in either app's UI (read from the code, not run); the test fix itself until CAD CI's amd64 and arm64 legs finish on that branch.
 - **Later (9 Dec):** DIDSA-CAD's sketch DOF plan section S (#457) found that py-slvs 1.0.6 kept state between solves (a singular row's value from the previous solve in the Newton step of any redundant system), which fits "varies between runs" above; the backend now runs a patched build. Not re-measured: whether C8's codes now agree between runs or between amd64 and arm64.
 
+## 2026-12-10: native files at version 2 (DIDSA-CAD origin scope O1; DIDSA-CAD #465, this repo #TBD_VR)
+
+- **Built (backend, DIDSA-CAD):** one axis reference (`fixed_axis` | `edge_ref` | `face_ref` | `sketch_line_ref`) for patterns, Surface, Move Face, Move Body, Revolve and mates; the origin point (`fixed_point: "origin"`); `hidden_origin_items`; native `schema_version` 2, which the backend requires ([`backend-api-notes.md`](backend-api-notes.md), "Origin references, O1"). The API is additive: this client's Revolve still sends `axis_ref` and its visibility the plane fields, both still accepted.
+- **Built (this repo):** every shipped and test document (`assembly.didsa`, `demo/assemblies/`, `tests/data/`, `tests/fixtures/`: 17 files) rewritten by DIDSA-CAD's `tools/origin_regen/regen.py --vr`; `main.gd` `_SNAPSHOT_SCHEMA_VERSION` 2; the inline documents in 17 `.gd` tests follow. `scripts/` is unchanged: its calls use fields the backend still accepts (Revolve `axis_ref`, the visibility `reference_planes`) and the responses it reads only gain keys (a Move Face row's `direction_ref` gains `face_ref`). VR draws and picks no origin yet (O5).
+- **Verified:** TBD_VR_RAN
+- **Not verified:** anything on a headset. A snapshot or project saved before this does not open on the new backend, and the Pi 5 server needs DIDSA-CAD #465 at the same time as this; the owner's own files need rewriting first.
+
 ## 2026-12-09: converged means result_code 0; the slot's chords (DIDSA-CAD sketch DOF plan 4d, 4e and the deletion step, P4-II; DIDSA-CAD #462, this repo #120)
 
 - **Built (backend, DIDSA-CAD):** every shape tool makes an independent constraint set (the slot gained two construction chords; the others already did once pinned constraints left the solve), a constraint whose every point is pinned is checked against the pins instead of solved, and the repair stack is gone: `converged` is `result_code == 0` ([`backend-api-notes.md`](backend-api-notes.md), "Converged means `result_code` 0").
