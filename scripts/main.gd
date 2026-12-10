@@ -2676,6 +2676,12 @@ static func blank_mesh() -> BoxMesh:
 
 const _SNAPSHOT_SCHEMA_VERSION := 2
 
+## "Couldn't save: ..." when the backend's export is a native file of another version (an older server than this app), else "".
+static func _version_mismatch_text(parsed: Variant) -> String:
+	if not (parsed is Dictionary) or not parsed.has("schema_version") or int(parsed["schema_version"]) == _SNAPSHOT_SCHEMA_VERSION:
+		return ""
+	return "Couldn't save: the backend writes native files of version %d and this app needs version %d. Update the server." % [int(parsed["schema_version"]), _SNAPSHOT_SCHEMA_VERSION]
+
 func _remember_native_extras(parsed: Dictionary) -> void:
 	_native_extras.clear()
 	visibility_ruled_parts.clear()
@@ -2768,7 +2774,8 @@ func save_native_snapshot(path: String = "") -> String:
 	var text: String = (result[3] as PackedByteArray).get_string_from_utf8()
 	var parsed = JSON.parse_string(text)
 	if not (parsed is Dictionary) or int(parsed.get("schema_version", 0)) != _SNAPSHOT_SCHEMA_VERSION:
-		_set_status("Couldn't save: the backend sent something that isn't a native file.")
+		var mismatch := _version_mismatch_text(parsed)
+		_set_status(mismatch if mismatch != "" else "Couldn't save: the backend sent something that isn't a native file.")
 		return ""
 	var out_text := append_to_json_object(text, native_extras_to_add(parsed))
 	if out_text == "":
@@ -2812,7 +2819,8 @@ func save_project(policy: String = "ask") -> Dictionary:
 	var text := await _fetch_text("/export/native")
 	var parsed = JSON.parse_string(text) if text != "" else null
 	if not (parsed is Dictionary) or int(parsed.get("schema_version", 0)) != _SNAPSHOT_SCHEMA_VERSION or not (parsed.get("document") is Dictionary):
-		_set_status("Couldn't save: the backend didn't send the session.")
+		var mismatch := _version_mismatch_text(parsed)
+		_set_status(mismatch if mismatch != "" else "Couldn't save: the backend didn't send the session.")
 		return {"ok": false, "result": {}}
 	var document: Dictionary = parsed["document"]
 	var infos: Array = []

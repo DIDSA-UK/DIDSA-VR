@@ -93,7 +93,7 @@ func _initialize() -> void:
 	print("SMOKE sketches from referenced files come along: ", payload["sketches"].size() == 1 and payload["sketches"][0]["id"] == "sk1")
 	var text: String = composed["text"]
 	print("SMOKE a referenced file's numbers keep their type (20.0 stays 20.0, 3 stays 3): ", text.contains('"depth":20.0') and text.contains('"count":3'))
-	print("SMOKE integers stay integers in the composed text: ", text.contains('"schema_version": 2,') and text.contains('"translation":[10,0,0]') and text.contains('"count":2') and not text.contains("1.0"))
+	print("SMOKE integers stay integers in the composed text: ", text.contains('"schema_version":2,') and text.contains('"translation":[10,0,0]') and text.contains('"count":2') and not text.contains("1.0"))
 
 	var plain := _write("Plain.didsa", _part("plain", []))
 	var passed := NativeCompose.compose(plain)

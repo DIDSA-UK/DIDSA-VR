@@ -17,7 +17,7 @@ func _initialize() -> void:
 	var extras: Dictionary = main.native_extras_to_add(export)
 	print("SMOKE a save writes the flat app's own extra keys back beside the backend's export: ", extras.keys().size() == 2 and extras["hidden_feature_ids"] == ["a", "b"] and extras["section_planes"] == [{"x": 1}])
 	print("SMOKE ...but never over a key the export already has: ", not main.native_extras_to_add({"schema_version": 2, "hidden_feature_ids": ["from-backend"]}).has("hidden_feature_ids"))
-	var raw := '{"schema_version": 2,"document":{"id":"d","parts":[]},"sketches":[{"rotation_quarter_turns":0,"flip":false,"points":[{"x":1.5}]}]}'
+	var raw := '{"schema_version":2,"document":{"id":"d","parts":[]},"sketches":[{"rotation_quarter_turns":0,"flip":false,"points":[{"x":1.5}]}]}'
 	var appended: String = main.append_to_json_object(raw, extras)
 	var reparsed = JSON.parse_string(appended)
 	print("SMOKE the extras are added to the backend's own text, which stays valid JSON: ", reparsed is Dictionary and reparsed["hidden_feature_ids"] == ["a", "b"] and reparsed["sketches"].size() == 1 and reparsed["schema_version"] == 2)
@@ -28,6 +28,9 @@ func _initialize() -> void:
 	print("SMOKE an empty object still takes extras: ", JSON.parse_string(main.append_to_json_object("{}", {"k": 1})) == {"k": 1.0})
 	main._remember_native_extras({"schema_version": 2, "document": {}})
 	print("SMOKE opening a different file replaces the remembered keys: ", main._native_extras.is_empty())
+	var older: String = main._version_mismatch_text({"schema_version": 1, "document": {}})
+	print("SMOKE an older server's export names both versions and says to update the server: ", "version 1" in older and "version 2" in older and "Update the server" in older)
+	print("SMOKE ...but not for this version or for something that isn't a native file: ", main._version_mismatch_text({"schema_version": 2}) == "" and main._version_mismatch_text(null) == "" and main._version_mismatch_text({"document": {}}) == "")
 
 	var path: String = main.snapshot_path()
 	print("SMOKE the snapshot is a new .didsa in a folder the Files tab scans: ", path.get_extension() == "didsa" and path.begins_with("user://models") and "-vr-" in path)
