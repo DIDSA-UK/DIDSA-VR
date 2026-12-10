@@ -206,16 +206,7 @@ static func size_of(shape: Dictionary, which: String, constraints: Array, record
 		"arc":
 			return confirmed(constraints, _s(rec, "center_point_id"), _s(rec, "start_point_id"))
 		"slot":
-			var radius: Variant = confirmed(constraints, _s(rec, "center1_point_id"), _s(rec, "a_point_id"))
-			if radius != null:
-				return radius
-			# A Length on one of the slot's chords (a-b or c-d, made by the backend since the sketch DOF plan's P4-II) is its width.
-			for ends: Array in [["a_point_id", "b_point_id"], ["c_point_id", "d_point_id"]]:
-				for pair: Array in [[ends[0], ends[1]], [ends[1], ends[0]]]:
-					var width: Variant = confirmed(constraints, _s(rec, pair[0]), _s(rec, pair[1]))
-					if width != null:
-						return float(width) / 2.0
-			return null
+			return confirmed(constraints, _s(rec, "center1_point_id"), _s(rec, "a_point_id"))
 		"ellipse", "ellipse_arc":
 			return confirmed(constraints, _s(rec, "center_point_id"), _s(rec, "major_point_id" if which == "major" else "minor_point_id"))
 		"polygon":
