@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs everything the VR and CAD test suites need on a fresh Linux x86_64 box (a cloud session, a new laptop):
 #   Godot 4.7.2 (headless, CI's pinned version), Xvfb + Mesa software GL (render tests), micromamba and the DIDSA-CAD backend's
-#   conda environment (pythonocc-core, FastAPI, and py-slvs 1.0.6+didsa.1 built from source with DIDSA-CAD's patch: backend tests and the live
-#   backend for e2e), Flutter stable 3.47.9 (the flat app's tests).
+#   conda environment (pythonocc-core, FastAPI, and py-slvs built from source with DIDSA-CAD's patch, at the version the patch names: backend
+#   tests and the live backend for e2e), Flutter stable 3.47.9 (the flat app's tests).
 # Idempotent: anything already in place is kept. Nothing is installed into either repo; secrets.cfg is not touched.
 #
 # Usage (from DIDSA-VR's root, DIDSA-CAD checked out next to it as ../DIDSA-CAD):
