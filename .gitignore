@@ -40,3 +40,7 @@ models/*
 /spikes/voice/addons/
 /spikes/voice/.godot/
 /addons/twovoip/
+
+# Python bytecode (the e2e helpers)
+__pycache__/
+*.pyc
