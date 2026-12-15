@@ -233,7 +233,7 @@ func _initialize() -> void:
 	print("SMOKE the session is saved as a native file: ", saved_path == "user://e2e_snapshot.didsa" and FileAccess.file_exists(saved_path))
 	var saved = JSON.parse_string(FileAccess.get_file_as_string(saved_path)) if saved_path != "" else null
 	var saved_ok: bool = saved is Dictionary
-	print("SMOKE ...in the flat app's format (schema 1, a root part, both parts): ", saved_ok and int(saved["schema_version"]) == 1 and saved["document"]["root_part_id"] == asm_id and saved["document"]["parts"].size() == 2)
+	print("SMOKE ...in the flat app's format (schema 2, a root part, both parts): ", saved_ok and int(saved["schema_version"]) == 2 and saved["document"]["root_part_id"] == asm_id and saved["document"]["parts"].size() == 2)
 	print("SMOKE ...keeping the flat app's own extra keys: ", saved_ok and saved.get("hidden_feature_ids") == ["flat-app-state"])
 	var saved_features: Array = []
 	if saved_ok:

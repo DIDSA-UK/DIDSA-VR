@@ -124,7 +124,7 @@ func _room_side() -> void:
 	# --- add_file: first goes in at the origin fixed, even when the pose says elsewhere; second keeps its pose, unfixed
 	fake.occurrences["B"] = []
 	var elsewhere := {"translation": [500.0, 0.0, 0.0], "rotation_axis": [0.0, 0.0, 1.0], "rotation_angle_degrees": 0.0}
-	var file_text := '{"schema_version": 1, "document": {"root_part_id": "x", "parts": [{"id": "x", "name": "x"}]}}'
+	var file_text := '{"schema_version": 2, "document": {"root_part_id": "x", "parts": [{"id": "x", "name": "x"}]}}'
 	var f1: Dictionary = await e.add_file("B", file_text, elsewhere, "one")
 	var b1: Dictionary = fake.occurrences["B"][0]
 	check("add_file into an empty Part: the first part is at the origin and fixed, not at the pose asked for", f1["ok"] and f1["first"] and b1["fixed"] == true and b1["transform"]["translation"] == [0.0, 0.0, 0.0])

@@ -59,7 +59,7 @@ func _initialize() -> void:
 	_check(not opened["ok"] and opened["error"].contains("Nope.didsa"), "a root file that is neither here nor in the store is an error that names it")
 	# a file whose reference is by name only (no part id) is found by its extension-less name
 	var e := Rig.new("moved_5")
-	e.put_remote("Asm.didsa", JSON.stringify({"schema_version": 1, "document": {"id": "d", "root_part_id": "p-asm", "parts": [{"id": "p-asm", "name": "A", "occurrences": [{"id": "o1", "resolved_part_id": "p-gear", "external_ref": "Gear.DIDSAprt"}]}]}, "sketches": []}))
+	e.put_remote("Asm.didsa", JSON.stringify({"schema_version": 2, "document": {"id": "d", "root_part_id": "p-asm", "parts": [{"id": "p-asm", "name": "A", "occurrences": [{"id": "o1", "resolved_part_id": "p-gear", "external_ref": "Gear.DIDSAprt"}]}]}, "sketches": []}))
 	e.put_remote("Gear.didsa", Rig.native("p-gear", ""))
 	await e.project.sync()
 	opened = await e.project.prepare_open("Asm.didsa")

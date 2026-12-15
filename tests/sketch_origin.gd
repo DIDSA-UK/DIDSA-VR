@@ -77,8 +77,8 @@ func _initialize() -> void:
 		{"type": "sketch", "id": "f2", "sketch_id": "sk2", "plane_feature_id": null, "origin": point_value},
 		{"type": "sketch", "id": "f3", "sketch_id": "sk3", "plane_feature_id": "pl", "origin": centre_value},
 		{"type": "sketch", "id": "f4", "sketch_id": "sk4", "plane_feature_id": null}]}
-	_write("Root.didsa", {"schema_version": 1, "document": {"id": "d-root", "root_part_id": "root", "parts": [root_part]}, "sketches": []})
-	_write("Child.didsa", {"schema_version": 1, "document": {"id": "d-child", "root_part_id": "child", "parts": [child_part]}, "sketches": []})
+	_write("Root.didsa", {"schema_version": 2, "document": {"id": "d-root", "root_part_id": "root", "parts": [root_part]}, "sketches": []})
+	_write("Child.didsa", {"schema_version": 2, "document": {"id": "d-child", "root_part_id": "child", "parts": [child_part]}, "sketches": []})
 	var composed := NativeCompose.compose(DIR.path_join("Root.didsa"))
 	var payload = JSON.parse_string(composed["text"]) if composed["ok"] else {}
 	var features: Array = []

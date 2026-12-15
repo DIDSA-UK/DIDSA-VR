@@ -21,7 +21,7 @@ func _occ(id: String, ref: String) -> Dictionary:
 
 func _write(name: String, part: Dictionary, sketches: Array = []) -> String:
 	## A native file as the flat app writes it, with plain integers in the text.
-	var payload := {"schema_version": 1, "document": {"id": "doc-" + str(part["id"]), "root_part_id": part["id"], "parts": [part]}, "sketches": sketches}
+	var payload := {"schema_version": 2, "document": {"id": "doc-" + str(part["id"]), "root_part_id": part["id"], "parts": [part]}, "sketches": sketches}
 	var path := DIR.path_join(name)
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var f := FileAccess.open(path, FileAccess.WRITE)
@@ -64,7 +64,7 @@ func _initialize() -> void:
 	_write("Frame_A.didsa", _part("frame", [_occ("f-bolt", "sub/Bolt.didsa")]), [{"id": "sk1", "plane": "XY", "entities": [], "count": 2}])
 	_write("sub/bolt.DIDSAprt", _part("bolt", []))
 	var bolt_file := FileAccess.open(DIR.path_join("sub/bolt.DIDSAprt"), FileAccess.WRITE) # written by hand: a whole-number float, as the flat app writes them
-	bolt_file.store_string('{"schema_version": 1, "document": {"id": "doc-bolt", "root_part_id": "bolt", "parts": [{"id": "bolt", "name": "bolt", "features": [{"id": "f1", "depth": 20.0, "count": 3}], "occurrences": [], "mates": []}]}, "sketches": []}')
+	bolt_file.store_string('{"schema_version": 2, "document": {"id": "doc-bolt", "root_part_id": "bolt", "parts": [{"id": "bolt", "name": "bolt", "features": [{"id": "f1", "depth": 20.0, "count": 3}], "occurrences": [], "mates": []}]}, "sketches": []}')
 	bolt_file.close()
 	_write("Loop.didsa", _part("loop", [_occ("l-root", "Root.didsa")]))
 	_write("Twin.didsa", _part("frame", [])) # a different file reusing Frame_A's Part id (an old Save As copy)
@@ -93,7 +93,7 @@ func _initialize() -> void:
 	print("SMOKE sketches from referenced files come along: ", payload["sketches"].size() == 1 and payload["sketches"][0]["id"] == "sk1")
 	var text: String = composed["text"]
 	print("SMOKE a referenced file's numbers keep their type (20.0 stays 20.0, 3 stays 3): ", text.contains('"depth":20.0') and text.contains('"count":3'))
-	print("SMOKE integers stay integers in the composed text: ", text.contains('"schema_version":1,') and text.contains('"translation":[10,0,0]') and text.contains('"count":2') and not text.contains("1.0"))
+	print("SMOKE integers stay integers in the composed text: ", text.contains('"schema_version":2,') and text.contains('"translation":[10,0,0]') and text.contains('"count":2') and not text.contains("1.0"))
 
 	var plain := _write("Plain.didsa", _part("plain", []))
 	var passed := NativeCompose.compose(plain)

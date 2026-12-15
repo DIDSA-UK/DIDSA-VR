@@ -57,11 +57,11 @@ func _initialize() -> void:
 	var dir := "user://sketch_frame_test"
 	DirAccess.make_dir_recursive_absolute(dir)
 	var aligned_ref := {"sketch_id": "s1", "entity_type": "line", "entity_id": "l1"}
-	var payload := {"schema_version": 1, "document": {"id": "d", "root_part_id": "p", "parts": [{"id": "p", "name": "p", "features": [
+	var payload := {"schema_version": 2, "document": {"id": "d", "root_part_id": "p", "parts": [{"id": "p", "name": "p", "features": [
 		{"type": "sketch", "id": "f2", "sketch_id": "s2", "plane_feature_id": null, "x_axis_ref": aligned_ref},
 		{"type": "sketch", "id": "f3", "sketch_id": "s3", "plane_feature_id": null, "x_axis_ref": {"edge_ref": {"body_id": "b", "shape_type": "edge", "index": 4}}}],
 		"occurrences": [{"id": "o", "external_ref": "child.didsa", "name_override": null, "transform": null, "suppressed": false, "hidden": false}], "mates": []}]}, "sketches": []}
-	var child := {"schema_version": 1, "document": {"id": "dc", "root_part_id": "c", "parts": [{"id": "c", "name": "c", "features": [{"type": "sketch", "id": "g", "sketch_id": "sc", "plane_feature_id": null, "x_axis_ref": aligned_ref}], "occurrences": [], "mates": []}]}, "sketches": []}
+	var child := {"schema_version": 2, "document": {"id": "dc", "root_part_id": "c", "parts": [{"id": "c", "name": "c", "features": [{"type": "sketch", "id": "g", "sketch_id": "sc", "plane_feature_id": null, "x_axis_ref": aligned_ref}], "occurrences": [], "mates": []}]}, "sketches": []}
 	var root_file := FileAccess.open(dir.path_join("root.didsa"), FileAccess.WRITE)
 	root_file.store_string(JSON.stringify(payload))
 	root_file.close()

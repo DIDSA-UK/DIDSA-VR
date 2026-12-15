@@ -145,9 +145,9 @@ func _initialize() -> void:
 	print("SMOKE with no flags a save adds no vr_stale_mates extra: ", not main.native_extras_to_add({}).has("vr_stale_mates") and main.stale_mate_occurrences().is_empty())
 	var DirtyMates = load("res://scripts/design_table/dirty_mates.gd")
 	DirtyMates.mark(flagged)
-	var extras: Dictionary = main.native_extras_to_add({"schema_version": 1})
+	var extras: Dictionary = main.native_extras_to_add({"schema_version": 2})
 	print("SMOKE a part flagged 'mates need redoing' is written as vr_stale_mates (its occurrence id): ", extras.get("vr_stale_mates") == [occ])
-	print("SMOKE ...as plain JSON text appended to the backend's own file, which the flat app ignores: ", main.append_to_json_object('{"schema_version": 1}', extras).contains('"vr_stale_mates": ["%s"]' % occ))
+	print("SMOKE ...as plain JSON text appended to the backend's own file, which the flat app ignores: ", main.append_to_json_object('{"schema_version": 2}', extras).contains('"vr_stale_mates": ["%s"]' % occ))
 	DirtyMates.clear(flagged)
 	main._native_extras = {"vr_stale_mates": [occ], "hidden_feature_ids": ["f"]}
 	print("SMOKE ...a flag the file had but the parts no longer have is not written back (live flags win), other extras still are: ", not main.native_extras_to_add({}).has("vr_stale_mates") and main.native_extras_to_add({}).get("hidden_feature_ids") == ["f"])

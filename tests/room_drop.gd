@@ -263,7 +263,7 @@ func _initialize() -> void:
 	# --- the Files tab's Add, standing in a room
 	var file_path := "user://room_drop_component.didsa"
 	var f := FileAccess.open(file_path, FileAccess.WRITE)
-	f.store_string('{"schema_version": 1, "document": {"root_part_id": "x", "parts": []}}')
+	f.store_string('{"schema_version": 2, "document": {"root_part_id": "x", "parts": []}}')
 	f.close()
 	fake.glb = glb_of(["k2", "ADDED"], "S")
 	var ok_file: bool = await manager.add_file_to_room(room_s, file_path)

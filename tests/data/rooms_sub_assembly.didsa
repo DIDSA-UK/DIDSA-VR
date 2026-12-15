@@ -1,5 +1,5 @@
 {
- "schema_version": 1,
+ "schema_version": 2,
  "document": {
   "id": "620ed62e-ee08-4406-a1b1-ff9063f2212c",
   "root_part_id": "5f0c7a52-3b4e-4d63-9a3c-0d1e2f3a4b5c",
@@ -138,25 +138,27 @@
       "source_feature_ids": [],
       "pattern_type": "rectangular",
       "direction_1": {
+       "fixed_axis": null,
        "edge_ref": {
         "body_id": "80756ca7-6eee-4db6-996b-408f68520c86",
         "shape_type": "edge",
         "index": 3
        },
-       "sketch_line_ref": null,
-       "fixed_axis": null
+       "face_ref": null,
+       "sketch_line_ref": null
       },
       "count_1": 2,
       "spacing_1": 60.0,
       "reverse_1": true,
       "direction_2": {
+       "fixed_axis": null,
        "edge_ref": {
         "body_id": "80756ca7-6eee-4db6-996b-408f68520c86",
         "shape_type": "edge",
         "index": 9
        },
-       "sketch_line_ref": null,
-       "fixed_axis": null
+       "face_ref": null,
+       "sketch_line_ref": null
       },
       "count_2": 2,
       "spacing_2": 110.0,
@@ -196,10 +198,15 @@
       "type": "revolve",
       "id": "12fc8046-5003-45a3-9c13-bd6ca01d1dfd",
       "sketch_feature_id": "6aaf7b70-8e83-4aa7-85be-31af9b209694",
-      "axis_ref": {
-       "sketch_id": "89348771-5f21-4f46-84cd-b4091d505842",
-       "entity_type": "line",
-       "entity_id": "399207d4-b9cb-48c8-9b2b-be6136aa9589"
+      "axis": {
+       "fixed_axis": null,
+       "edge_ref": null,
+       "face_ref": null,
+       "sketch_line_ref": {
+        "sketch_id": "89348771-5f21-4f46-84cd-b4091d505842",
+        "entity_type": "line",
+        "entity_id": "399207d4-b9cb-48c8-9b2b-be6136aa9589"
+       }
       },
       "angle": 360.0,
       "mode": "boss",

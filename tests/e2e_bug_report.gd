@@ -57,7 +57,7 @@ func _occ(id: String, ref: String, translation: Array) -> Dictionary:
 
 func _root_file(root_id: String, name: String, occurrences: Array) -> String:
 	var part := {"id": root_id, "name": name, "features": [], "occurrences": occurrences, "mates": []}
-	return NativeCompose.to_json({"schema_version": 1, "document": {"id": "doc-" + root_id, "root_part_id": root_id, "parts": [part]}, "sketches": []})
+	return NativeCompose.to_json({"schema_version": 2, "document": {"id": "doc-" + root_id, "root_part_id": root_id, "parts": [part]}, "sketches": []})
 
 
 func _occurrence_parts() -> Array:
