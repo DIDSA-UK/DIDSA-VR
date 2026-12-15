@@ -296,6 +296,10 @@
    "id": "0924b9e5-ba1a-4ec8-96f0-ae0e3986ff96",
    "plane": "XZ",
    "origin_point_id": "95a7865a-0051-495a-8318-6603df306d62",
+   "world_axis_lines": {
+    "x": "97b47e75-5dc8-44d7-890e-a87195f079ba",
+    "z": "e1ed640f-4446-4560-8c7f-f6cea08d17e5"
+   },
    "flip": false,
    "rotation_quarter_turns": 2,
    "points": [
@@ -328,6 +332,16 @@
      "id": "6ff07e6c-e35d-4f04-bb1d-0873520bbeb8",
      "x": 0.0,
      "y": 0.0
+    },
+    {
+     "id": "da47ec9a-0c2a-4385-b7ce-d97d9ed95791",
+     "x": 10.0,
+     "y": 0.0
+    },
+    {
+     "id": "3b8e9fe4-e436-42e3-8db3-44b2db934147",
+     "x": 0.0,
+     "y": -10.0
     }
    ],
    "entities": [
@@ -400,6 +414,20 @@
      "diagonal_line_id": "050acc03-abf2-4f57-ad79-29e659a69b16",
      "diagonal2_line_id": "e693aa63-d0a6-48ad-9dbe-5d5beb949805",
      "midpoint_constraint_id": "6ac64ba6-d6d7-4454-871b-91bdc3dc8ae9"
+    },
+    {
+     "type": "line",
+     "id": "97b47e75-5dc8-44d7-890e-a87195f079ba",
+     "construction": true,
+     "start_point_id": "95a7865a-0051-495a-8318-6603df306d62",
+     "end_point_id": "da47ec9a-0c2a-4385-b7ce-d97d9ed95791"
+    },
+    {
+     "type": "line",
+     "id": "e1ed640f-4446-4560-8c7f-f6cea08d17e5",
+     "construction": true,
+     "start_point_id": "95a7865a-0051-495a-8318-6603df306d62",
+     "end_point_id": "3b8e9fe4-e436-42e3-8db3-44b2db934147"
     }
    ],
    "constraints": [
@@ -472,6 +500,10 @@
    "id": "89348771-5f21-4f46-84cd-b4091d505842",
    "plane": "XY",
    "origin_point_id": "74763e11-9abc-4bd1-a0bd-49faa3be6ee6",
+   "world_axis_lines": {
+    "x": "7b3e5982-96a1-42d5-a14e-59d0eaabddd7",
+    "y": "ef50b127-6ec2-40a8-879a-6ca351af6aba"
+   },
    "flip": false,
    "rotation_quarter_turns": 0,
    "points": [
@@ -509,6 +541,16 @@
      "id": "ea834fab-8651-44ad-8f8b-dc59bb6a9717",
      "x": 6.0,
      "y": 0.0
+    },
+    {
+     "id": "5af57725-2a30-4c39-9127-17e3f2eb4501",
+     "x": 10.0,
+     "y": 0.0
+    },
+    {
+     "id": "0cc51a90-ff74-4438-837a-722505aaa4be",
+     "x": 0.0,
+     "y": 10.0
     }
    ],
    "entities": [
@@ -553,6 +595,20 @@
      "construction": false,
      "start_point_id": "ea834fab-8651-44ad-8f8b-dc59bb6a9717",
      "end_point_id": "757746c8-fd05-44bf-a5c6-aeeea8607fc0"
+    },
+    {
+     "type": "line",
+     "id": "7b3e5982-96a1-42d5-a14e-59d0eaabddd7",
+     "construction": true,
+     "start_point_id": "74763e11-9abc-4bd1-a0bd-49faa3be6ee6",
+     "end_point_id": "5af57725-2a30-4c39-9127-17e3f2eb4501"
+    },
+    {
+     "type": "line",
+     "id": "ef50b127-6ec2-40a8-879a-6ca351af6aba",
+     "construction": true,
+     "start_point_id": "74763e11-9abc-4bd1-a0bd-49faa3be6ee6",
+     "end_point_id": "0cc51a90-ff74-4438-837a-722505aaa4be"
     }
    ],
    "constraints": [
@@ -649,6 +705,10 @@
    "id": "e0a36eb0-2f78-4cf3-8921-7ab1c531d640",
    "plane": null,
    "origin_point_id": "a9824bc1-54ed-47e5-a361-7e3b73028c45",
+   "world_axis_lines": {
+    "x": "6cbc570e-2b2b-47f4-a2cd-2c151273e42a",
+    "z": "6c16ab59-4314-40d0-9856-c46086c5cbb6"
+   },
    "flip": false,
    "rotation_quarter_turns": 1,
    "points": [
@@ -701,6 +761,16 @@
      "id": "8cd49c6d-259d-4604-97da-f021f12067a9",
      "x": -50.0,
      "y": -75.0
+    },
+    {
+     "id": "b735bfe5-9476-4d34-a5ec-1c913eccee4f",
+     "x": 10.0,
+     "y": 0.0
+    },
+    {
+     "id": "4461927f-c5a1-4641-a7ea-fb817944f625",
+     "x": 0.0,
+     "y": -10.0
     }
    ],
    "entities": [
@@ -740,6 +810,20 @@
      "construction": true,
      "start_point_id": "cd659bd2-a25c-42e4-93bd-dd2dacdfa2cd",
      "end_point_id": "8cd49c6d-259d-4604-97da-f021f12067a9"
+    },
+    {
+     "type": "line",
+     "id": "6cbc570e-2b2b-47f4-a2cd-2c151273e42a",
+     "construction": true,
+     "start_point_id": "a9824bc1-54ed-47e5-a361-7e3b73028c45",
+     "end_point_id": "b735bfe5-9476-4d34-a5ec-1c913eccee4f"
+    },
+    {
+     "type": "line",
+     "id": "6c16ab59-4314-40d0-9856-c46086c5cbb6",
+     "construction": true,
+     "start_point_id": "a9824bc1-54ed-47e5-a361-7e3b73028c45",
+     "end_point_id": "4461927f-c5a1-4641-a7ea-fb817944f625"
     }
    ],
    "constraints": [

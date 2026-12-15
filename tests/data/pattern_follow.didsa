@@ -214,7 +214,11 @@
   {
    "id": "5789f79f-6a29-42b7-9426-c7cb36a83723",
    "plane": "XY",
-   "origin_point_id": null,
+   "origin_point_id": "38e69f22-fdb3-4d93-83ef-fbdeef815d9a",
+   "world_axis_lines": {
+    "x": "f6530cdb-1050-41df-b241-373aec8dc8d1",
+    "y": "a1651eb7-52da-4f65-b0ea-5314365cbfb4"
+   },
    "flip": false,
    "rotation_quarter_turns": 0,
    "points": [
@@ -235,6 +239,21 @@
     },
     {
      "id": "32f91305-9621-4402-9cb3-69c70c02bfe9",
+     "x": 0.0,
+     "y": 10.0
+    },
+    {
+     "id": "38e69f22-fdb3-4d93-83ef-fbdeef815d9a",
+     "x": 0.0,
+     "y": 0.0
+    },
+    {
+     "id": "fadd53c6-21dd-4fb9-a524-f83856e9ca26",
+     "x": 10.0,
+     "y": 0.0
+    },
+    {
+     "id": "371c1759-8f7c-4b60-ad24-57f9bbcaac21",
      "x": 0.0,
      "y": 10.0
     }
@@ -267,6 +286,20 @@
      "construction": false,
      "start_point_id": "32f91305-9621-4402-9cb3-69c70c02bfe9",
      "end_point_id": "19b9067d-24e8-47a9-9bfe-a1bab9114b08"
+    },
+    {
+     "type": "line",
+     "id": "f6530cdb-1050-41df-b241-373aec8dc8d1",
+     "construction": true,
+     "start_point_id": "38e69f22-fdb3-4d93-83ef-fbdeef815d9a",
+     "end_point_id": "fadd53c6-21dd-4fb9-a524-f83856e9ca26"
+    },
+    {
+     "type": "line",
+     "id": "a1651eb7-52da-4f65-b0ea-5314365cbfb4",
+     "construction": true,
+     "start_point_id": "38e69f22-fdb3-4d93-83ef-fbdeef815d9a",
+     "end_point_id": "371c1759-8f7c-4b60-ad24-57f9bbcaac21"
     }
    ],
    "constraints": [],
@@ -277,7 +310,11 @@
   {
    "id": "6b55caf6-fb6c-45d5-8315-dd6849338886",
    "plane": "XY",
-   "origin_point_id": null,
+   "origin_point_id": "f99929ec-f472-4ec4-991e-5474b2dfb0bf",
+   "world_axis_lines": {
+    "x": "6a839c76-2880-44c0-9668-62fd66cac9e5",
+    "y": "0ba9db4f-e118-49e1-958c-8f0610d25728"
+   },
    "flip": false,
    "rotation_quarter_turns": 0,
    "points": [
@@ -298,6 +335,21 @@
     },
     {
      "id": "e08dca56-04b0-4e3c-886f-c541fd6b418f",
+     "x": 0.0,
+     "y": 10.0
+    },
+    {
+     "id": "f99929ec-f472-4ec4-991e-5474b2dfb0bf",
+     "x": 0.0,
+     "y": 0.0
+    },
+    {
+     "id": "a2c78a5b-a7ad-4742-b48a-0561d5c27e40",
+     "x": 10.0,
+     "y": 0.0
+    },
+    {
+     "id": "40bc3b68-8f5b-4ede-9f64-c22b2b570d64",
      "x": 0.0,
      "y": 10.0
     }
@@ -330,6 +382,20 @@
      "construction": false,
      "start_point_id": "e08dca56-04b0-4e3c-886f-c541fd6b418f",
      "end_point_id": "ee416c79-a612-4908-8f22-fe5d380b09db"
+    },
+    {
+     "type": "line",
+     "id": "6a839c76-2880-44c0-9668-62fd66cac9e5",
+     "construction": true,
+     "start_point_id": "f99929ec-f472-4ec4-991e-5474b2dfb0bf",
+     "end_point_id": "a2c78a5b-a7ad-4742-b48a-0561d5c27e40"
+    },
+    {
+     "type": "line",
+     "id": "0ba9db4f-e118-49e1-958c-8f0610d25728",
+     "construction": true,
+     "start_point_id": "f99929ec-f472-4ec4-991e-5474b2dfb0bf",
+     "end_point_id": "40bc3b68-8f5b-4ede-9f64-c22b2b570d64"
     }
    ],
    "constraints": [],

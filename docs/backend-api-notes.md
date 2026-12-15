@@ -862,3 +862,27 @@ The colours and the drag gates are the backend's word, not a count of constraint
 - **Visibility:** `PATCH /document/parts/{id}/visibility` takes `origin_item_ids` (`origin`, `x`, `y`, `z`, `XY`, `XZ`, `YZ`) as well as the old plane
   fields, which keep working; the response and the Part row add `hidden_origin_items`. The native file stores `hidden_origin_items` only.
 - `GET /health` lists `origin.references` in `api_features`.
+
+## The sketch's part origin and axis lines, O2 (DIDSA-CAD `docs/origin-scope.md` section 5; 11 Dec 2026)
+
+- **The origin Point sits at the part origin projected onto the sketch plane.** The frame does not change (`resolved_origin`, alignment, flip,
+  turns, Pick origin still say where the sheet's `(0, 0)` and axes are); only the origin Point's local coordinates follow. On a fixed plane with
+  no placement origin that is `(0, 0)` as before; on a face sketch whose frame sits at a corner it is wherever the part origin projects (the
+  shipped `table/Frame_A.didsa` and `Frame_B.didsa` each have one at `(30, 0)`). This client reads the Point's coordinates for snapping and
+  `is_origin` (`sketch_session.gd` `origin_id`), but `sketch_view.gd` `rebuild` still draws the origin cross at sheet `(0, 0)`, which is now
+  the frame, not the origin, and the `origin_id` comment in `sketch_session.gd` still says "(0, 0)": both are O5a's.
+- **Axis lines:** for every world axis parallel to the plane, a construction Line from the origin Point to a pinned tip Point 10 mm along the
+  axis, listed in the sketch response's `world_axis_lines` (`{"x": line_id, ...}`; native key `world_axis_lines`, no version bump). They are
+  ordinary entries of `lines` / `points`, so this client draws them today as short construction lines with a pinned end. The tip and the Line
+  cannot be moved, deleted, trimmed, split, offset, toggled or re-lengthened (422 `origin_geometry_locked`); nor can a constraint name a tip, or give an axis Line an
+  Equal length or a Midpoint, or be a pattern or mirror source (an instance an older file holds with one can still be edited). An axis Line is
+  usable in Coincident / Point on Line, Collinear, Parallel, Perpendicular, Angle, distances and as a mirror axis, and the backend's trim /
+  extend / split treat it as infinite. New geometry landing on a tip (an offset, a trim or an extend ending at it) gets its own Point; the
+  backend never reuses a tip. Drawing them infinite, never showing or snapping to the tips, and
+  refusing the edits here is DIDSA-CAD's O5a (`sketch_session.gd`, `sketch_view.gd`, `snap_resolver.gd`, `point_drag.gd`, `tests/helpers/fake_cad.gd`;
+  the full handover is DIDSA-CAD `docs/origin-scope.md` 5.4, "Handed over by O2 to O5a").
+- The refresh that places them runs on every sketch from the features listing, the sketch create, the sketch-origin and sketch-alignment
+  PATCHes and `PATCH /sketch/sketches/{id}/orientation`. A plane redefined so an axis is no longer parallel removes an unused axis Line; a used
+  one (a constraint on its tip, a mirror or pattern, a reference dimension, a feature or a mate) stays, pinned, with its direction and length,
+  and the sketch feature reports a lost reference `world_axis_lines.<axis>` (reason `axis_not_parallel`).
+- `GET /health` lists `origin.sketch_axes` in `api_features`.
