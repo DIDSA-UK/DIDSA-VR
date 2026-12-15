@@ -873,10 +873,13 @@ The colours and the drag gates are the backend's word, not a count of constraint
   axis, listed in the sketch response's `world_axis_lines` (`{"x": line_id, ...}`; native key `world_axis_lines`, no version bump). They are
   ordinary entries of `lines` / `points`, so this client draws them today as short construction lines with a pinned end. The tip and the Line
   cannot be moved, deleted, trimmed, offset or toggled (422 `origin_geometry_locked`); nor can a constraint name a tip, or give an axis Line an
-  Equal length or a Midpoint. An axis Line is usable in Coincident / Point on Line, Collinear, Parallel, Perpendicular, Angle, distances and as a
-  mirror axis, and the backend's trim / extend / split treat it as infinite. Drawing them infinite, never showing or snapping to the tips, and
+  Equal length or a Midpoint, or be a pattern or mirror source (an instance an older file holds with one can still be edited). An axis Line is
+  usable in Coincident / Point on Line, Collinear, Parallel, Perpendicular, Angle, distances and as a mirror axis, and the backend's trim /
+  extend / split treat it as infinite. New geometry landing on a tip (an offset, a trim or an extend ending at it) gets its own Point; the
+  backend never reuses a tip. Drawing them infinite, never showing or snapping to the tips, and
   refusing the edits here is DIDSA-CAD's O5a (`sketch_session.gd`, `sketch_view.gd`, `snap_resolver.gd`, `point_drag.gd`, `tests/helpers/fake_cad.gd`).
 - The refresh that places them runs on every sketch from the features listing, the sketch create, the sketch-origin and sketch-alignment
   PATCHes and `PATCH /sketch/sketches/{id}/orientation`. A plane redefined so an axis is no longer parallel removes an unused axis Line; a used
-  one stays and the sketch feature reports a lost reference `world_axis_lines.<axis>` (reason `axis_not_parallel`).
+  one (a constraint on its tip, a mirror or pattern, a reference dimension, a feature or a mate) stays, pinned, with its direction and length,
+  and the sketch feature reports a lost reference `world_axis_lines.<axis>` (reason `axis_not_parallel`).
 - `GET /health` lists `origin.sketch_axes` in `api_features`.
