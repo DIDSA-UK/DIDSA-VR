@@ -61,6 +61,9 @@ static func _exact_points(session) -> Dictionary:
 		var exact: Variant = session.point_xy.get(id)
 		var here: Vector2 = session.points[id]
 		out[str(id)] = [float(exact[0]), float(exact[1])] if exact is Array and absf(float(exact[0]) - here.x) < 1e-3 and absf(float(exact[1]) - here.y) < 1e-3 else [float(here.x), float(here.y)]
+	for tip in session.axis_tips: # (the axis Lines' pinned far ends: not points of the sketch, but a Point on Line to an axis needs them)
+		var at: Vector2 = session.axis_tips[tip]["uv"]
+		out[str(tip)] = [float(at.x), float(at.y)]
 	return out
 
 
@@ -91,7 +94,7 @@ static func refusal_for(session, point_ids: Array, shape: Dictionary = {}) -> St
 		var over: bool = failed.has(id) or session.on_contradictory_line(str(id))
 		var immobile: bool = session.is_point_pinned(str(id))
 		if not immobile:
-			immobile = SketchProjector.mobility(_exact_points(session), session.constraints.values(), session.lines, str(id), pinned) == 0
+			immobile = SketchProjector.mobility(_exact_points(session), session.constraints.values(), session.all_lines(), str(id), pinned) == 0
 		if shape.is_empty():
 			if over:
 				return "That point is over-constrained: it does not move."
@@ -138,6 +141,9 @@ func begin_line(session, line_id: String, press_uv: Vector2) -> bool:
 	cancel()
 	_reap()
 	refusal = ""
+	if session != null and session.is_axis_line(line_id):
+		refusal = "That line is an axis of the sketch's origin: it is held in place and does not move."
+		return false
 	if session == null or not session.lines.has(line_id):
 		return false
 	var l: Dictionary = session.lines[line_id]
@@ -159,7 +165,7 @@ func _begin_with(session, ids: Array, press_uv: Vector2, shape: Dictionary) -> b
 	_start = _exact_points(session)
 	_accepted = _start.duplicate(true)
 	_constraints = (session.constraints.values() as Array).duplicate(true)
-	_lines = (session.lines as Dictionary).duplicate(true)
+	_lines = (session.all_lines() as Dictionary).duplicate(true)
 	_records = (session.shape_records as Dictionary).duplicate(true)
 	_shape = shape
 	shape_kind = str(shape.get("kind", ""))

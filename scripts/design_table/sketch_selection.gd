@@ -76,6 +76,9 @@ static func constraint_ids(selection: Array, session = null) -> Array:
 		out.append("point_on_ellipse")
 	elif n == 2 and c["line"] == 1 and c["curve"] == 1:
 		out.append("tangent")
+	if session != null and selection.any(func(e): return str(e.get("kind", "")) == "line" and session.is_axis_line(str(e.get("id", "")))):
+		# An axis Line of the origin (docs/origin-scope.md 5.3): already horizontal / vertical, pinned, never made equal to another Line or given a midpoint (the backend refuses them)
+		out = out.filter(func(id): return not id in ["horizontal", "vertical", "equal_length", "at_midpoint"])
 	return out
 
 
@@ -93,11 +96,13 @@ static func options(selection: Array, session = null, ghosts: Array = []) -> Arr
 			out.append({"id": "merge", "text": TEXT["merge"], "group": G_RELATIONS}) # (not a constraint: the session special-cases it)
 	if session != null and counts(selection)["point"] > 2 and counts(selection)["point"] == selection.size() and session.merge_offered():
 		out.append({"id": "merge", "text": TEXT["merge"], "group": G_RELATIONS}) # three or more points: Coincident is for two, Merge takes any number
-	out.append({"id": "fix", "text": TEXT["fix"], "group": G_EDIT})
+	var on_axis: bool = session != null and selection.any(func(e): return str(e.get("kind", "")) == "line" and session.is_axis_line(str(e.get("id", ""))))
+	if not on_axis:
+		out.append({"id": "fix", "text": TEXT["fix"], "group": G_EDIT})
 	if session != null and not session.fix_constraints_for(selection).is_empty():
 		out.append({"id": "unfix", "text": TEXT["unfix"], "group": G_EDIT}) # something picked is held by a Fix of its own: this takes it off
 	var c := counts(selection)
-	if int(c["line"]) + int(c["curve"]) + int(c.get("other", 0)) > 0:
+	if int(c["line"]) + int(c["curve"]) + int(c.get("other", 0)) > 0 and not on_axis:
 		out.append({"id": "construction", "text": "Solid" if all_construction(selection, session) else "Construction", "group": G_EDIT})
 	if session == null or not only_origin(selection, session):
 		out.append({"id": "delete", "text": TEXT["delete"], "group": G_EDIT})
@@ -158,7 +163,8 @@ static func all_construction(selection: Array, session) -> bool:
 
 static func only_origin(selection: Array, session) -> bool:
 	## The sketch origin is structural: it can be selected, constrained and dimensioned but never deleted.
-	return selection.size() == 1 and str(selection[0].get("kind", "")) == "point" and session.is_origin(str(selection[0]["id"]))
+	## (docs/origin-scope.md: the origin Point and the axis Lines. A selection of nothing else offers no Delete.)
+	return not selection.is_empty() and selection.all(func(e): return session.is_origin_geometry(str(e.get("id", ""))) and str(e.get("kind", "")) in ["point", "line"])
 
 
 static func _arcs_share_end(selection: Array, session) -> bool:

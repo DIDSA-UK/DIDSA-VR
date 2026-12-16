@@ -37,6 +37,12 @@ class SnapModel extends RefCounted:
 	func is_reference(id: String) -> bool:
 		return references.has(id)
 
+	func is_axis_line(_id: String) -> bool:
+		return false ## (O5a: the origin's world axis Lines; this stand-in has none)
+
+	func is_origin_geometry(id: String) -> bool:
+		return is_origin(id)
+
 	func fix_constraints_for(_picked: Array) -> Array:
 		return [] ## (Unfix is offered only for something a Fix holds: this stand-in has no constraints)
 

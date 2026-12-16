@@ -36,6 +36,7 @@ const TAPS_NEEDED := {"line": 2, "rectangle": 2, "circle": 2, "arc": 3, "polygon
 const CURVE_KINDS := ["ellipse", "ellipse_arc", "spline"] ## entities drawn from a sampled outline
 const OUTLINE_SEGMENTS := 64
 const SELECT_NEEDED := {"horizontal": 1, "vertical": 1, "parallel": 2, "perpendicular": 2, "coincident": 2}
+const AXIS_PICK_TIE_MARGIN := 1e-9 ## an axis Line wins a pick only when this much closer than another edge (a Line's segment distance and an axis's infinite-line distance can differ in the last bits for the same spot)
 const AXIS_SNAP_DEGREES := 4.0 ## a line within this of horizontal / vertical is made exactly so
 
 var api: Callable
@@ -45,7 +46,10 @@ var sketch_id := ""
 var plane_feature_id := ""
 var plane: Dictionary = {} ## {origin, x, y, n} in the part's frame, mm
 var revision := 0 ## counts solves: 1 right after opening, more once anything changed (the editor refreshes the part when a sketch is left with edits)
-var origin_id := "" ## the sketch's real origin point (0, 0): fixed by the backend, snappable, constrainable, never deleted ("" on a backend that doesn't say)
+var origin_id := "" ## the sketch's real origin point: the part origin projected onto the sheet (docs/origin-scope.md D4; (0, 0) only when the sheet's frame sits on it), fixed by the backend, snappable, constrainable, never deleted ("" on a backend that doesn't say)
+var world_axis_lines := {} ## "x" / "y" / "z" -> the id of the locked construction Line that stands for that world axis (origin point to a pinned tip; infinite in meaning, docs/origin-scope.md 5.2). Empty on a backend before O2 and for a plane no axis is parallel to
+var axis_lines := {} ## the axis Lines' records ({a, b, construction, axis}), kept APART from `lines`: a count or an index of `lines` is the user's own Lines. Drawn and picked as infinite lines (sketch_view.gd, nearest_entity)
+var axis_tips := {} ## tip point id -> {axis, uv}: the far end of each axis Line. Kept apart from `points`: never drawn, picked, snapped to, dimensioned or numbered; pinned, so a drag's projector still sees it
 
 var tool := ""
 var pending: Array = [] ## taps so far for the current tool: [{uv, id}]
@@ -199,7 +203,53 @@ func reopen(sketch_feature: Dictionary, p_plane: Dictionary) -> bool:
 
 
 func is_origin(point_id: String) -> bool:
-	return origin_id != "" and point_id == origin_id
+	## The origin Point, or an axis Line's tip (docs/origin-scope.md 5.4: the tips are treated as the origin is: pinned, never moved, deleted, merged or constrained).
+	return (origin_id != "" and point_id == origin_id) or axis_tips.has(point_id)
+
+
+func is_axis_line(line_id: String) -> bool:
+	return axis_lines.has(line_id)
+
+
+func is_origin_geometry(id: String) -> bool:
+	## The origin Point, a tip or an axis Line: what the backend refuses to move, delete, trim, split, offset, restyle or re-lengthen (422 `origin_geometry_locked`).
+	return is_origin(id) or axis_lines.has(id)
+
+
+func axis_of(id: String) -> String:
+	## "x" / "y" / "z" for an axis Line or its tip, else "".
+	if axis_lines.has(id):
+		return str(axis_lines[id]["axis"])
+	if axis_tips.has(id):
+		return str(axis_tips[id]["axis"])
+	return ""
+
+
+func axis_origin() -> Variant:
+	## Where the axis Lines start: the origin Point's place on the sheet (null before it is read).
+	return points.get(origin_id) if origin_id != "" and points.has(origin_id) else null
+
+
+func axis_direction(line_id: String) -> Variant:
+	## The unit direction on the sheet of an axis Line, from the origin Point to its tip (null when either is unknown or they coincide).
+	var rec: Dictionary = axis_lines.get(line_id, {})
+	var origin: Variant = axis_origin()
+	if rec.is_empty() or origin == null or not axis_tips.has(str(rec["b"])):
+		return null
+	var delta: Vector2 = (axis_tips[str(rec["b"])]["uv"] as Vector2) - (origin as Vector2)
+	return null if delta.length() < 0.000001 else delta.normalized()
+
+
+func all_lines() -> Dictionary:
+	## `lines` and the axis Lines together (a record has {a, b}): what the drag's projector reads, so a Point on Line to an axis holds while a point moves.
+	var out := lines.duplicate()
+	out.merge(axis_lines)
+	return out
+
+
+func user_line_ids() -> Array:
+	## The ids of the user's own Lines (the reference helpers and the axis Lines are not).
+	return lines.keys().filter(func(id): return not reference_ids.has(id))
 
 
 func is_open() -> bool:
@@ -329,6 +379,9 @@ func _ingest_state(json: Dictionary) -> void:
 	point_xy.clear()
 	point_locked.clear()
 	for p in json.get("points", []):
+		if axis_tips.has(str(p["id"])):
+			(axis_tips[str(p["id"])] as Dictionary)["uv"] = Vector2(float(p["x"]), float(p["y"])) # a tip is kept apart from the points (see axis_tips)
+			continue
 		points[str(p["id"])] = Vector2(float(p["x"]), float(p["y"]))
 		point_xy[str(p["id"])] = [float(p["x"]), float(p["y"])]
 		point_locked[str(p["id"])] = bool(p.get("is_locked", false))
@@ -370,6 +423,12 @@ func _ingest_entities(json: Dictionary) -> void:
 	shapes.clear()
 	shape_records.clear()
 	reference_ids.clear()
+	world_axis_lines.clear()
+	var axes_in: Variant = json.get("world_axis_lines", {})
+	if axes_in is Dictionary:
+		for axis in axes_in:
+			if str(axis) in ["x", "y", "z"] and str(axes_in[axis]) != "":
+				world_axis_lines[str(axis)] = str(axes_in[axis])
 	for id in json.get("reference_ids", []):
 		reference_ids[str(id)] = true
 	var nums: Variant = json.get("numbers", {})
@@ -416,6 +475,32 @@ func _ingest_entities(json: Dictionary) -> void:
 			"slot":
 				shapes[id] = {"kind": "slot", "point_ids": [str(e.get("center1_point_id", "")), str(e.get("center2_point_id", ""))],
 					"own_point_ids": _strings([e.get("center1_point_id", ""), e.get("center2_point_id", ""), e.get("a_point_id", ""), e.get("b_point_id", ""), e.get("c_point_id", ""), e.get("d_point_id", "")])}
+	_set_axes_apart()
+
+
+func _set_axes_apart() -> void:
+	## docs/origin-scope.md 5.4: the axis Lines and their tips are the backend's own origin geometry. Take them out of `lines` and `points` into `axis_lines` / `axis_tips`, so that
+	## everything that counts, indexes, picks, snaps to, drags or numbers "the sketch's lines and points" sees only the user's own. A tip's place is kept for drawing the line's direction.
+	var old_tips := axis_tips
+	axis_lines = {}
+	axis_tips = {}
+	for axis in world_axis_lines:
+		var lid := str(world_axis_lines[axis])
+		if not lines.has(lid):
+			continue # (a Line the export does not carry: nothing to keep apart)
+		var rec: Dictionary = (lines[lid] as Dictionary).duplicate()
+		rec["axis"] = str(axis)
+		axis_lines[lid] = rec
+		var tip := str(rec["b"])
+		var at: Vector2 = points.get(tip, (old_tips.get(tip, {}) as Dictionary).get("uv", Vector2.ZERO))
+		axis_tips[tip] = {"axis": str(axis), "uv": at}
+		lines.erase(lid)
+	for tip in axis_tips:
+		points.erase(tip)
+		point_xy.erase(tip)
+		point_locked.erase(tip)
+		_freedom_known.erase(tip)
+		free_point_ids.erase(tip)
 
 
 static func _strings(values: Array) -> Array:
@@ -1610,6 +1695,17 @@ func nearest_entity(uv: Vector2, radius: float, kinds: Array = ["point", "line",
 					if d <= best_d:
 						best_d = d
 						best = {"kind": kind, "id": id, "distance": d}
+	if "line" in kinds and not point_hit:
+		# The world axis Lines are infinite: hit along their whole length. They are weighed after every other edge and win only when closer by AXIS_PICK_TIE_MARGIN, so a user Line drawn
+		# on an axis wins a tie over it (the flat app's rule, sketch_controller.dart `_entityAt`). A point (the origin included) wins over all of them.
+		for id in axis_lines:
+			var dir: Variant = axis_direction(str(id))
+			if dir == null:
+				continue
+			var d := absf((uv - (axis_origin() as Vector2)).cross(dir as Vector2))
+			if d <= radius and (best.is_empty() or d < best_d - AXIS_PICK_TIE_MARGIN):
+				best_d = d
+				best = {"kind": "line", "id": id, "distance": d}
 	if "text" in kinds and not point_hit:
 		for id in texts:
 			var t: Dictionary = texts[id]
@@ -1680,6 +1776,8 @@ func select(entity: Dictionary) -> Dictionary:
 func _selection_ok(entity: Dictionary) -> String:
 	## "" if this pick suits the tool; else why not.
 	var kind := str(entity["kind"])
+	if kind == "line" and axis_lines.has(str(entity.get("id", ""))) and tool in ["horizontal", "vertical", "equal_length", "at_midpoint"]:
+		return "That line is an axis of the sketch's origin: it is already fixed, so that relation is not offered."
 	match tool:
 		"horizontal", "vertical":
 			return "" if kind == "line" else "Pick a line."
@@ -2109,7 +2207,7 @@ func _chain(ids: Array, make: Callable) -> Array:
 
 
 func _fix_bodies() -> Array:
-	return selection.map(func(e): return {"type": "fixed", "entity_id": str(e["id"])})
+	return selection.filter(func(e): return not is_origin_geometry(str(e["id"]))).map(func(e): return {"type": "fixed", "entity_id": str(e["id"])})
 
 
 const ENTITY_ROUTES := {"line": "lines", "circle": "circles", "arc": "arcs", "ellipse": "ellipses", "ellipse_arc": "ellipse-arcs", "spline": "splines", "text": "texts"}
@@ -2171,6 +2269,8 @@ func delete_cascade(picked: Array = selection) -> Dictionary:
 	for e in picked:
 		var kind := str(e.get("kind", ""))
 		var id := str(e.get("id", ""))
+		if axis_lines.has(id):
+			continue # (an axis Line is never deleted, and what is constrained to it stays)
 		picked_ids[id] = true
 		if kind == "point":
 			if not is_origin(id) and points.has(id):
@@ -2269,7 +2369,7 @@ func delete_selection() -> Dictionary:
 	for kind in plan["entities"]:
 		nothing = nothing and (plan["entities"][kind] as Array).is_empty()
 	if nothing:
-		return {"ok": false, "message": "The origin can't be deleted." if not selection.is_empty() else ""}
+		return {"ok": false, "message": "The origin and its axes can't be deleted." if not selection.is_empty() else ""}
 	busy = true
 	var failed := ""
 	var shape_ops: Array = []
@@ -2336,6 +2436,8 @@ func toggle_construction() -> Dictionary:
 	var requests: Array = []
 	for e in selection:
 		var id := str(e["id"])
+		if axis_lines.has(id):
+			continue # (the backend refuses to restyle an axis Line: 422 origin_geometry_locked)
 		var path := ""
 		var was := false
 		match str(e["kind"]):
@@ -2763,6 +2865,9 @@ func _build_ghosts() -> Array:
 
 
 func _ghosts_for(picked: Array) -> Array:
+	for e in picked:
+		if str(e.get("kind", "")) == "line" and axis_lines.has(str(e.get("id", ""))):
+			return [] # (an axis Line has no ends on the sheet to dimension from: the origin Point is the thing to measure from)
 	## What `picked` can be dimensioned as: exactly the options of DIDSA-CAD's docs/sketch-dimension-catalogue.json (keys, labels, order, conditions;
 	## tests/sketch_dimension_catalogue.gd holds this to it). Each: {key, label, unit, value, uv (where the label floats), apply: {patch_id?, create?, factor},
 	## spec (how it is drawn), creates (the catalogue's `creates`), ref (the reference kind it would be), text_kind, side? ("pointer": which angle it is follows the
@@ -4154,6 +4259,8 @@ func pinned_point_ids() -> Array:
 	var out := {}
 	if origin_id != "":
 		out[origin_id] = true
+	for tip in axis_tips:
+		out[tip] = true # (the backend pins every axis Line's tip; the projector reads it, as the Point on Line to the axis needs its end)
 	for id in reference_ids:
 		if points.has(id):
 			out[id] = true

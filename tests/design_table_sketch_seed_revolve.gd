@@ -52,7 +52,7 @@ func _initialize() -> void:
 	print("SMOKE a second pull on a line of that sketch is the axis, and the seed stays: ", ed.revolve_axis == lines[1]["entity_id"] and ed.seed_sketch == sk and table.props.option_button("axis").text == "Axis: set")
 	print("SMOKE ...Apply comes on: ", not table.props.option_button("apply").disabled and ed.seed_ready())
 	var req: Dictionary = ed.tools["revolve"].request(ed)
-	print("SMOKE ...the request names the sketch's feature id, its own id and the axis line: ", req["ok"] and req["route"] == "revolve-features" and req["body"]["sketch_feature_id"] == sk and req["body"]["axis_ref"] == {"sketch_id": sketch_id, "entity_type": "line", "entity_id": lines[1]["entity_id"]}, " ", req["body"])
+	print("SMOKE ...the request names the sketch's feature id, its own id and the axis line, sent as `axis` (v7), not the old `axis_ref`: ", req["ok"] and req["route"] == "revolve-features" and req["body"]["sketch_feature_id"] == sk and req["body"]["axis"] == {"sketch_line_ref": {"sketch_id": sketch_id, "entity_type": "line", "entity_id": lines[1]["entity_id"]}} and not req["body"].has("axis_ref"), " ", req["body"])
 
 	# the same line again lets the axis go
 	ed._hover_face = lines[1].duplicate()
@@ -66,7 +66,7 @@ func _initialize() -> void:
 	await ed.apply_feature()
 	await rig.frames(4)
 	var posted: Array = fake.calls.filter(func(c): return String(c[0]).begins_with("POST") and String(c[0]).ends_with("revolve-features"))
-	print("SMOKE Apply revolves the picked sketch about that line: ", posted.size() == 1 and posted[0][1]["sketch_feature_id"] == sk and posted[0][1]["axis_ref"]["entity_id"] == lines[1]["entity_id"])
+	print("SMOKE Apply revolves the picked sketch about that line: ", posted.size() == 1 and posted[0][1]["sketch_feature_id"] == sk and posted[0][1]["axis"]["sketch_line_ref"]["entity_id"] == lines[1]["entity_id"])
 	print("SMOKE ...the profile sketch is auto-hidden and the editor is ready for the next (no axis kept): ", b.is_hidden(sk) and b.auto_note(sk) == "seed of Revolve 1" and ed.seed_sketch == "" and ed.revolve_axis == "")
 
 	# the axis can be a line of ANOTHER sketch, a construction line counts, and Clear forgets both picks
@@ -80,7 +80,7 @@ func _initialize() -> void:
 	ed._pick_sketch()
 	print("SMOKE with the profile picked, a line of ANOTHER sketch is the axis (the profile stays): ", ed.seed_sketch == sk and ed.revolve_axis == of_b[0]["entity_id"] and ed.revolve_axis_sketch == "skb_internal")
 	var other: Dictionary = ed.tools["revolve"].request(ed)
-	print("SMOKE ...and the request's axis_ref names that sketch: ", other["ok"] and other["body"]["axis_ref"]["sketch_id"] == "skb_internal" and other["body"]["sketch_feature_id"] == sk)
+	print("SMOKE ...and the request's axis (a sketch line ref) names that sketch: ", other["ok"] and other["body"]["axis"]["sketch_line_ref"]["sketch_id"] == "skb_internal" and other["body"]["sketch_feature_id"] == sk)
 	var construction_line: Dictionary = of_a.filter(func(c): return c["construction"])[0]
 	ed._hover_face = construction_line.duplicate()
 	ed._pick_sketch()

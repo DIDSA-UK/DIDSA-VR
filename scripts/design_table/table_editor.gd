@@ -2022,7 +2022,11 @@ func _prefetch_structure(point_id: String, hold: Dictionary) -> void:
 
 func _begin_line_hold(hit: Dictionary) -> void:
 	## F8: the Select pull on a sketch line (not a reference). The pull itself is the plain one (it selects the line); if the trigger stays held and the laser moves, both ends
-	## move together (a rigid drag; a polygon edge or a slot side drags its first point, as the flat app does).
+	## move together (a rigid drag; a polygon edge or a slot side drags its first point, as the flat app does). An axis Line of the origin (docs/origin-scope.md 5.4) is held in
+	## place: a hold that says so, moves nothing and never starts a drag (the backend refuses too).
+	if _label_hold.is_empty() and str(hit.get("kind", "")) == "line" and not hit.has("ref") and session != null and session.is_axis_line(str(hit.get("id", ""))) and _hover_uv != null:
+		_label_hold = {"kind": "point", "id": str(hit["id"]), "line": str(hit["id"]), "press": _hover_uv, "dragging": false, "pinned": true, "said": false, "structure": "ready", "axis": true}
+		return
 	if _label_hold.is_empty() and str(hit.get("kind", "")) == "line" and not hit.has("ref") and session != null and session.lines.has(str(hit["id"])) and _hover_uv != null:
 		_label_hold = {"kind": "point", "id": str(hit["id"]), "line": str(hit["id"]), "press": _hover_uv, "dragging": false, "pinned": false, "said": false, "structure": "pending"}
 		_prefetch_structure(str(session.lines[str(hit["id"])]["a"]), _label_hold)
@@ -2040,7 +2044,7 @@ func _point_drag_move(uv: Variant) -> void:
 			if not bool(_label_hold["said"]):
 				_label_hold["said"] = true
 				UiFeedback.haptic(table._right, "error")
-				table.set_status("That point is held in place (the origin, the part, or a Fix): it does not move.")
+				table.set_status("That line is an axis of the sketch's origin: it is held in place." if _label_hold.has("axis") else "That point is held in place (the origin, the part, or a Fix): it does not move.")
 			return
 		if session.busy:
 			# C2: the sketch is still saving something (the last drop's solve, say): a drag started now would be dropped with nothing said. Said once; the drag starts when it is free.

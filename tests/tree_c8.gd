@@ -47,7 +47,8 @@ func _initialize() -> void:
 	check("live_part: features in build order with their names and types", live["features"].map(func(f): return f["label"]) == ["Sketch 1", "Extrude 1", "Chamfer 1", "Fillet 1", "Extrude 2", "Plane 1"] and by_id["pl"]["type"] == "create_plane")
 	check("...a lost reference carries its words, a moved one is a flag, rolled back and hidden come from the lists", by_id["ch"]["lost_reference"] == "lost reference" and by_id["ex"]["lost_reference"] == null and by_id["fi"]["moved_reference"] and by_id["fi"]["rolled_back"] and by_id["sk"]["hidden"])
 	check("...bodies come from the mesh ids (a split body keeps its id), and a hidden feature that makes a body has a hidden row of its own", live["bodies"].map(func(b): return b["id"]) == ["ex", "ex#2", "ex2"] and live["bodies"][2]["hidden"] and not live["bodies"][0]["hidden"] and live["bodies"].map(func(b): return b["label"]) == ["Body 1", "Body 2", "Body 3"])
-	check("...the three reference planes carry the one flag", live["default_planes_hidden"] == {"xy": true, "xz": true, "yz": true} and live["key"] == "")
+	check("...the three reference planes carry the one flag, the origin point and axes the other (v7: origin_items_hidden)", live["origin_items_hidden"] == {"origin": false, "x": false, "y": false, "z": false, "xy": true, "xz": true, "yz": true} and live["key"] == "" and not live.has("default_planes_hidden"))
+	check("...and with the \"Origin, axes\" switch off the four carry it, the planes theirs", BuildTree.live_part(features, names, ["ex"], [], [], false, true)["origin_items_hidden"] == {"origin": true, "x": true, "y": true, "z": true, "xy": false, "xz": false, "yz": false})
 	var two := [{"type": "extrude", "id": "a"}, {"type": "extrude", "id": "b"}, {"type": "fillet", "id": "f"}]
 	var shown := BuildTree.live_part(two, BuildTree.names(two), ["a", "b"], [], [], false)
 	var a_hidden := BuildTree.live_part(two, BuildTree.names(two), ["b"], ["a"], [], false)
@@ -58,7 +59,7 @@ func _initialize() -> void:
 	check("review: a hidden revolve, loft or sweep in cut mode leaves no Body row either (their flag is `mode`); a boss one does", BuildTree.live_part(cuts, BuildTree.names(cuts), [], ["r", "l", "w", "r2"], [], false)["bodies"].map(func(b): return b["id"]) == ["r2"])
 	var rows: Array
 	rows = Model.visible_rows({"part_id": "P", "part_name": "Part", "kind": "part", "children": []}, ["#origin", "#bodies", "#planes"], false, [], {}, {"live": live})
-	check("the model lists them (X11, vectors v4): root, Origin (3 default planes) first, Bodies (3), Planes (the 1 plane feature only), then the seven features, the rollback bar before the first rolled-back one (D9)", rows.map(func(r): return r["kind"]) == ["root", "origin_folder", "default_plane", "default_plane", "default_plane", "bodies_folder", "body", "body", "body", "planes_folder", "feature", "feature", "feature", "feature", "rollback_bar", "feature", "feature", "feature"] and rows[1]["count"] == 3 and rows[9]["count"] == 1 and rows[1]["key"] == "#origin")
+	check("the model lists them (X11, vectors v4): root, Origin (the point, 3 axes and 3 default planes) first, Bodies (3), Planes (the 1 plane feature only), then the seven features, the rollback bar before the first rolled-back one (D9)", rows.map(func(r): return r["kind"]) == ["root", "origin_folder", "origin_point", "origin_axis", "origin_axis", "origin_axis", "default_plane", "default_plane", "default_plane", "bodies_folder", "body", "body", "body", "planes_folder", "feature", "feature", "feature", "feature", "rollback_bar", "feature", "feature", "feature"] and rows[1]["count"] == 7 and rows[13]["kind"] == "planes_folder" and rows[13]["count"] == 1 and rows[1]["key"] == "#origin")
 
 	# --- pure: the bar's actions
 	var feature_row := {"kind": "feature", "hidden": false}
@@ -67,7 +68,7 @@ func _initialize() -> void:
 	var last := Model.build_actions({"kind": "feature", "hidden": true}, {"filters_ok": true, "last": true})
 	check("...the last feature can't roll back (with a reason), a hidden one offers Show, Edit is greyed when nothing can change", not last[2]["enabled"] and str(last[2]["why"]) != "" and last[1]["label"] == "Show" and not last[0]["enabled"])
 	check("...Roll forward on the rollback point, Sure? once armed; an old backend greys Hide and Roll back with the reason", Model.build_actions(feature_row, {"filters_ok": true, "rolled_here": true, "last": true, "armed": true}).map(func(a): return a["label"]) == ["Edit", "Hide", "Roll forward", "Sure?"] and not Model.build_actions(feature_row, {"filters_ok": false})[1]["enabled"] and Model.build_actions(feature_row, {"filters_ok": false})[1]["why"] == Model.OLD_BACKEND_WHY)
-	check("a body: Hide / Show only (it hides the feature that made it); a default plane: Hide / Show", ids(Model.build_actions({"kind": "body", "hidden": false}, {"filters_ok": true})) == ["hide"] and Model.build_actions({"kind": "default_plane", "hidden": true}, {})[0]["label"] == "Show")
+	check("a body: Hide / Show only (it hides the feature that made it); a default plane: Hide / Show", ids(Model.build_actions({"kind": "body", "hidden": false}, {"filters_ok": true})) == ["hide"] and Model.build_actions({"kind": "default_plane", "hidden": true}, {})[0]["label"] == "Show" and Model.build_actions({"kind": "origin_axis", "hidden": false}, {})[0]["label"] == "Hide" and Model.build_actions({"kind": "origin_point", "hidden": true}, {})[0]["label"] == "Show")
 	check("a folder: Hide when all of its kind shows, else Show; greyed with nothing of the kind", Model.build_actions({"kind": "bodies_folder"}, {"filters_ok": true, "category": "all"})[0]["label"] == "Hide" and Model.build_actions({"kind": "bodies_folder"}, {"filters_ok": true, "category": "some"})[0]["label"] == "Show" and not Model.build_actions({"kind": "surfaces_folder"}, {"filters_ok": true, "category": ""})[0]["enabled"])
 	check("the part's own row: Rename, the Sketches' Hide / Show when it has sketches, Hide all / Show all", ids(Model.build_actions({"kind": "root"}, {"can_rename": true, "has_sketches": true, "any_visible": true})) == ["rename", "sketches", "hide_all"] and Model.build_actions({"kind": "root"}, {"any_visible": false})[1]["label"] == "Show all")
 
@@ -113,10 +114,14 @@ func _initialize() -> void:
 	line_of(table, "Origin").get_child(2).pressed.emit()
 	await rig.frames(3)
 	check("review: a folder row pressed is the selection (its Hide / Show in the bar)", bar_button(table, "Edit") == null and tree._bar_hint.text.begins_with("Origin"))
-	check("X11: the Origin folder's bar is the three reference planes' Hide (they are shown) and pressing it hides them; Planes is not listed (no plane feature)", bar_button(table, "Hide") != null and line_of(table, "Planes") == null)
+	check("X11, v7: with the planes shown and the point and axes still off the Origin folder's bar offers Show (half of its seven items are shown); Planes is not listed (no plane feature)", bar_button(table, "Show") != null and line_of(table, "Planes") == null)
+	bar_button(table, "Show").pressed.emit()
+	await rig.frames(4)
+	var vis_script = preload("res://scripts/design_table/visibility.gd")
+	check("...pressing it shows the point and the axes too (the drawer's other switch), and the bar then offers Hide", table.build.visibility.is_on(vis_script.ORIGIN_AXES) and table.build.visibility.is_on(vis_script.REFERENCE_PLANES) and bar_button(table, "Hide") != null)
 	bar_button(table, "Hide").pressed.emit()
 	await rig.frames(4)
-	check("...the planes are hidden and the bar offers Show", not table.build.visibility.is_on(preload("res://scripts/design_table/visibility.gd").REFERENCE_PLANES) and bar_button(table, "Show") != null)
+	check("...Hide hides all seven and the bar offers Show", not table.build.visibility.is_on(vis_script.REFERENCE_PLANES) and not table.build.visibility.is_on(vis_script.ORIGIN_AXES) and bar_button(table, "Show") != null)
 	table.build.select("ex_a")
 	await rig.frames(3)
 	check("...then a feature selected from outside the list (a 3D pick, the drawer) takes the bar back (Edit is there, the folder no longer reads selected)", bar_button(table, "Edit") != null and not line_of(table, "Origin").get_child(2).button_pressed)

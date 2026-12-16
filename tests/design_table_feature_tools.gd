@@ -144,7 +144,7 @@ func _initialize() -> void:
 	print("SMOKE Revolve waits for its axis: ", rv.options(ed)[-1]["disabled"] and not rv.request(ed)["ok"])
 	ed.revolve_axis = "L3"
 	req = rv.request(ed)
-	print("SMOKE ...then asks for revolve-features about that line: ", req["ok"] and req["route"] == "revolve-features" and req["body"]["axis_ref"]["entity_id"] == "L3" and req["body"]["angle"] == 360.0)
+	print("SMOKE ...then asks for revolve-features about that line: ", req["ok"] and req["route"] == "revolve-features" and req["body"]["axis"]["sketch_line_ref"]["entity_id"] == "L3" and not req["body"].has("axis_ref") and req["body"]["angle"] == 360.0)
 
 	# Fillet / Chamfer
 	var fl = tools["fillet"]

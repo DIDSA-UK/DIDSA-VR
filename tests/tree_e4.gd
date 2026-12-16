@@ -4,7 +4,7 @@ extends SceneTree
 ## (main.tscn) against a small fake backend (the tree call and GET /parts/{id}/features).
 ##   1. names: a Part saved as top.didsa and named "Mount plate" reads "top (Mount plate)"; one whose name is its file's reads the file alone; placed twice "<1>" / "<2>" after
 ##      the bracket; the root of Rover.didsa reads "Rover (Part 1)"
-##   2. a part row with NO features opens (it has a chevron) to its Origin folder and nothing else: no features are read for it; the Origin opens to XY, XZ and YZ plane
+##   2. a part row with NO features opens (it has a chevron) to its Origin folder and nothing else: no features are read for it; the Origin opens to its 7 items (point, three axes, three planes; the view draws all of them with the row kind "plane")
 ##   3. a part row with features lists its Origin first, then its features
 ##   4. the planes away from the table's part are read-only: pressing one selects nothing and the bar offers nothing; the Origin's key is an open key the view keeps
 ##   5. the same in the Table tree (PARTS tab)
@@ -15,6 +15,10 @@ const Model := preload("res://scripts/tree/occurrence_tree_model.gd")
 
 var main
 var calls: Array = []
+
+
+const ORIGIN_KINDS: Array = ["plane", "plane", "plane", "plane", "plane", "plane", "plane"] ## v7: Origin point, X / Y / Z axis, XY / XZ / YZ plane all draw as "plane" rows
+const ORIGIN_LABELS: Array = ["Origin point", "X axis", "Y axis", "Z axis", "XY plane", "XZ plane", "YZ plane"]
 
 
 func check(what: String, ok: bool) -> void:
@@ -130,11 +134,11 @@ func run_tree(win, label: String) -> void:
 	check(tag + "2. opened, it lists its Origin folder (closed) and nothing else (%s)" % str(kinds_under(win, "occ_bare")), kinds_under(win, "occ_bare") == ["origin"])
 	open_origin(win, "occ_bare")
 	await frames(2)
-	check(tag + "2. the Origin opens to XY plane, XZ plane, YZ plane (%s)" % str(labels_of(win, "plane")), kinds_under(win, "occ_bare") == ["origin", "plane", "plane", "plane"] and labels_of(win, "plane").slice(0, 3) == ["XY plane", "XZ plane", "YZ plane"])
+	check(tag + "2. the Origin opens to its 7 items: point, X / Y / Z axis, XY / XZ / YZ plane (%s)" % str(labels_of(win, "plane")), kinds_under(win, "occ_bare") == ["origin"] + ORIGIN_KINDS and labels_of(win, "plane") == ORIGIN_LABELS)
 	check(tag + "2. ...and no feature list was read for it", not calls.slice(before).any(func(c): return str(c).contains("/features")))
 	var plane_depths: Array = win._descs.filter(func(d): return str(d["kind"]) == "plane").map(func(d): return int(d["srow"]["depth"]))
 	var origin_depth: int = int(win._descs.filter(func(d): return str(d["kind"]) == "origin")[0]["srow"]["depth"])
-	check(tag + "2. ...one level under the Origin (%s under %d)" % [str(plane_depths), origin_depth], plane_depths == [origin_depth + 1, origin_depth + 1, origin_depth + 1])
+	check(tag + "2. ...one level under the Origin (%s under %d)" % [str(plane_depths), origin_depth], plane_depths == [origin_depth + 1, origin_depth + 1, origin_depth + 1, origin_depth + 1, origin_depth + 1, origin_depth + 1, origin_depth + 1])
 
 	# --- 4. read-only
 	var plane_desc: Dictionary = win._descs.filter(func(d): return str(d["kind"]) == "plane")[0]
@@ -158,7 +162,7 @@ func run_tree(win, label: String) -> void:
 	# --- origin closes again, and a refresh keeps it
 	await win._refresh_levels()
 	await frames(2)
-	check(tag + "4. a refresh keeps the Origin open", kinds_under(win, "occ_bare") == ["origin", "plane", "plane", "plane"])
+	check(tag + "4. a refresh keeps the Origin open", kinds_under(win, "occ_bare") == ["origin"] + ORIGIN_KINDS)
 	open_origin(win, "occ_bare")
 	await frames(2)
 	check(tag + "4. pressing the Origin again closes it (the chevron toggles it)", kinds_under(win, "occ_bare") == ["origin"])

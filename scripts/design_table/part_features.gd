@@ -52,7 +52,7 @@ static func extrude_request(sketch_feature_id: String, boss: bool, start_distanc
 
 
 static func revolve_request(sketch_feature_id: String, sketch_id: String, axis_line_id: String, angle: float, boss: bool, target_body_ids: Array, extra: Dictionary = {}) -> Dictionary:
-	## Spins the sketch's closed profile `angle` degrees (0-360) about one of the sketch's lines. Same Boss / Cut rule as extrude. `extra` may hold
+	## Spins the sketch's closed profile `angle` degrees (0-360) about one of the sketch's lines, sent as `axis` ({sketch_line_ref}). Same Boss / Cut rule as extrude. `extra` may hold
 	## `thickness` (a thin wall, > 0) and `thickness_direction`: a closed profile's wall reads against its material, an open chain's (outward = away
 	## from the axis, inward = toward it) against the axis.
 	if not boss and target_body_ids.is_empty():
@@ -65,7 +65,7 @@ static func revolve_request(sketch_feature_id: String, sketch_id: String, axis_l
 		return _bad("The wall thickness has to be bigger than zero.")
 	var body := {
 		"sketch_feature_id": sketch_feature_id,
-		"axis_ref": {"sketch_id": sketch_id, "entity_type": "line", "entity_id": axis_line_id},
+		"axis": {"sketch_line_ref": {"sketch_id": sketch_id, "entity_type": "line", "entity_id": axis_line_id}}, # (an axis reference since DIDSA-CAD's origin work: also an Origin axis, picked in O5b; the old `axis_ref` is gone)
 		"angle": angle,
 		"mode": "boss" if boss else "cut",
 		"target_body_ids": target_body_ids}

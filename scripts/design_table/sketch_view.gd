@@ -50,6 +50,9 @@ const WOKEN_WIDTH := 0.0030
 const DIM_COLOUR := Color(0.55, 0.88, 1.0)
 const DRIVEN_COLOUR := Color(0.72, 0.76, 0.82, 0.9) ## a reference (driven) dimension: it measures, it does not drive, so it is quieter and in brackets
 const ORIGIN_COLOUR := Color(1.0, 0.92, 0.45)
+const FRAME_MARK_COLOUR := Color(0.62, 0.64, 0.68, 0.7) ## the grey cross at sheet (0, 0): the sheet's frame, not the part's origin
+const AXIS_COLOURS := {"x": Color(1.0, 0.35, 0.35, 0.9), "y": Color(0.40, 0.90, 0.50, 0.9), "z": Color(0.35, 0.55, 1.0, 0.9)} ## the world axis Lines, in the axes' own colours (X red, Y green, Z blue)
+const AXIS_REACH := 1.5 ## an axis Line is drawn this many window widths either side of the window's middle, so a pan of the window never shows an end (it is redrawn when the window has moved a quarter of its size)
 const LOST_COLOUR := Color(1.0, 0.36, 0.36, 0.95) ## a reference point whose corner of the part can no longer be found
 const MOVED_COLOUR := Color(1.0, 0.72, 0.25, 0.95) ## ...one that may have moved to a different corner (confirm it or re-pick)
 const POINT_SIZE := 0.0036
@@ -219,6 +222,8 @@ func set_frame(p_scale: float, p_centre: Vector2) -> bool:
 	sheet_centre = p_centre
 	sheet_size = window_m / canvas_scale
 	_apply_frame()
+	if not zoomed:
+		_redraw_axes_if_moved()
 	return zoomed
 
 
@@ -553,11 +558,14 @@ func rebuild(session, highlight: Array = [], hover: Dictionary = {}, ghosts: Arr
 	_last_hover = hover
 	_geo_pieces.clear()
 	_geo_by_point.clear()
-	var origin_mark := 0.05 / canvas_scale ## the origin's cross reaches this far (about 5 cm of world) on each axis
+	# The sheet's own frame: a small grey cross at sheet (0, 0), where its coordinates, grid and u / v directions start. Since the origin work (docs/origin-scope.md D4) that is NOT the
+	# part's origin: the origin Point is where the part origin projects onto the sheet, and the world axes through it are the axis Lines, drawn below.
+	var origin_mark := 0.05 / canvas_scale ## the frame mark reaches this far (about 5 cm of world) on each side
 	var axes := [PackedVector3Array(), PackedColorArray()]
-	_ribbon(axes[0], axes[1], Vector2.ZERO, Vector2(origin_mark, 0), LINE_WIDTH * 0.8, Color(1.0, 0.35, 0.35, 0.9), 0.7) # u axis
-	_ribbon(axes[0], axes[1], Vector2.ZERO, Vector2(0, origin_mark), LINE_WIDTH * 0.8, Color(0.4, 0.95, 0.5, 0.9), 0.7) # v axis
+	_ribbon(axes[0], axes[1], Vector2(-origin_mark, 0) * 0.5, Vector2(origin_mark, 0) * 0.5, LINE_WIDTH * 0.6, FRAME_MARK_COLOUR, 0.7)
+	_ribbon(axes[0], axes[1], Vector2(0, -origin_mark) * 0.5, Vector2(0, origin_mark) * 0.5, LINE_WIDTH * 0.6, FRAME_MARK_COLOUR, 0.7)
 	_geo_pieces["origin:"] = axes
+	_geo_pieces["axes:"] = _axes_piece(session, highlight, hover)
 
 	if session != null:
 		var selected := {}
@@ -587,6 +595,71 @@ func rebuild(session, highlight: Array = [], hover: Dictionary = {}, ghosts: Arr
 	if _refs != null and not is_equal_approx(_refs_scale, canvas_scale):
 		_rebuild_references()
 	_rebuild_dimensions(session, ghosts)
+
+
+static func clip_line_to_window(origin: Vector2, dir: Vector2, centre: Vector2, half: Vector2) -> Array:
+	## The part of the infinite line through `origin` along `dir` that lies inside the rectangle `centre` +- `half` (sketch mm): [a, b], or [] when it misses (docs/origin-scope.md D2:
+	## an axis Line is drawn edge to edge of the window at any zoom).
+	var t0 := -INF
+	var t1 := INF
+	for axis in 2:
+		var d: float = dir[axis]
+		var o: float = origin[axis] - centre[axis]
+		if absf(d) < 1e-12:
+			if absf(o) > half[axis]:
+				return []
+			continue
+		var ta := (-half[axis] - o) / d
+		var tb := (half[axis] - o) / d
+		t0 = maxf(t0, minf(ta, tb))
+		t1 = minf(t1, maxf(ta, tb))
+	if t0 > t1:
+		return []
+	return [origin + dir * t0, origin + dir * t1]
+
+
+var _axes_centre := Vector2(INF, INF) ## the window's middle the axis Lines were last clipped for
+
+
+func _axes_piece(session, highlight: Array, hover: Dictionary) -> Array:
+	## The sketch's world axis Lines as one piece: each from the origin Point along its direction, dashed, thin, in its axis colour, clipped to a window wider than the one shown
+	## (AXIS_REACH). The tips are never drawn. A picked or hovered one is lit.
+	var verts := PackedVector3Array()
+	var colors := PackedColorArray()
+	_axes_centre = sheet_centre
+	if session == null or (session.axis_lines as Dictionary).is_empty():
+		return [verts, colors]
+	var origin: Variant = session.axis_origin()
+	if origin == null:
+		return [verts, colors]
+	for id in session.axis_lines:
+		var dir: Variant = session.axis_direction(str(id))
+		if dir == null:
+			continue
+		var span := clip_line_to_window(origin as Vector2, dir as Vector2, sheet_centre, sheet_size * (0.5 * AXIS_REACH))
+		if span.is_empty():
+			continue
+		var colour: Color = AXIS_COLOURS.get(str(session.axis_of(str(id))), AXIS_COLOURS["x"])
+		var picked := false
+		for h in highlight:
+			picked = picked or (str(h.get("kind", "")) == "line" and str(h.get("id", "")) == str(id))
+		var hovered := not hover.is_empty() and str(hover.get("kind", "")) == "line" and str(hover.get("id", "")) == str(id)
+		if picked:
+			colour = _tokens.accent if _tokens != null else colour.lightened(0.5)
+		elif hovered:
+			colour = colour.lightened(0.45)
+		_dashed(verts, colors, span, CONSTRUCTION_WIDTH * (1.6 if picked else 1.0), colour, false, 0.9)
+	return [verts, colors]
+
+
+func _redraw_axes_if_moved() -> void:
+	## The window slid along the sheet (set_frame): the axis Lines were clipped for where it was. Clipped again once it has moved a quarter of its smaller side.
+	if _last_session == null or not _geo_pieces.has("axes:") or (_last_session.axis_lines as Dictionary).is_empty():
+		return
+	if _axes_centre.distance_to(sheet_centre) < minf(sheet_size.x, sheet_size.y) * 0.25:
+		return
+	_geo_pieces["axes:"] = _axes_piece(_last_session, _last_highlight, _last_hover)
+	_assemble_geo()
 
 
 func redraw_moved(session, moved: Array) -> void:
