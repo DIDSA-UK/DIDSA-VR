@@ -203,6 +203,13 @@ Everything below is headless-, software-render- and (where stated) real-backend-
 - **Not verified:** the arm64 take-back and red in either app's UI (read from the code, not run); the test fix itself until CAD CI's amd64 and arm64 legs finish on that branch.
 - **Later (9 Dec):** DIDSA-CAD's sketch DOF plan section S (#457) found that py-slvs 1.0.6 kept state between solves (a singular row's value from the previous solve in the Newton step of any redundant system), which fits "varies between runs" above; the backend now runs a patched build. Not re-measured: whether C8's codes now agree between runs or between amd64 and arm64.
 
+## 2026-12-16: bug report of 16 Dec, the right-stick keyboard (branch `claude/epic-cannon-g6ctic`; plan for the rest: [`bug-report-2026-12-16-browser-plan.md`](bug-report-2026-12-16-browser-plan.md))
+
+- **Built:** the right thumbstick click opens the full keyboard, not the number pad. With the right laser on a Browser window it types into the page (`controller.gd` `hover_panel()`); elsewhere it is pre-filled with the scale, as before.
+- **Tests:** `popup_keyboard` (the full layout, and the Browser routing); `full_keyboard`, `browser_window`, `windows_tab` unchanged and still pass.
+- **Open, planned:** the Browser freezing on YouTube (B1: most likely a new-window link opening an orphan Chrome tab) and two start tabs (B2), in the plan.
+- **Not verified:** anything on a headset.
+
 ## 2026-12-16: origin O7, two small VR follow-ups (DIDSA-CAD origin scope O7; this repo #126 and DIDSA-CAD #474, merged 16 Dec, DIDSA-CAD first)
 
 - **Built:**
