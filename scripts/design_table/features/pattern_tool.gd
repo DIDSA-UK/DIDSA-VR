@@ -1,6 +1,7 @@
 extends "res://scripts/design_table/features/feature_tool.gd"
-## Pattern: repeat a body. Rectangular: along a direction (X, Y or Z, or a line of an earlier sketch) with a count and a spacing, optionally crossed with a
-## second direction (X / Y / Z); Circular: round an axis (a line of an earlier sketch) with a count over a total angle. Reverse flips a direction; Merge
+## Pattern: repeat a body. Rectangular: along a direction (X, Y or Z, or a line of an earlier sketch, or an Origin axis picked in 3D) with a count and a spacing, optionally crossed with a
+## second direction (X / Y / Z); Circular: round an axis (a line of an earlier sketch or an Origin axis picked in 3D) with a count over a total angle. A direction or axis made elsewhere
+## (an edge, a round face's axis: docs/origin-scope.md section 4.2) is read back and kept as it is, "pat_kept" {d1, d2, axis}. Reverse flips a direction; Merge
 ## fuses the copies into the body. Two picks, a body and (for a line direction or the circular axis) a sketch line: the "Pick" toggles say which the laser
 ## fills, and both stay lit. The preview is the coarse route.
 
@@ -17,12 +18,17 @@ func options(ed) -> Array:
 		{"id": "pick_bodies", "text": "Body (%d)" % ed.bodies.size(), "toggle": true, "pressed": str(o["pat_pick"]) == "bodies"},
 		{"id": "pick_lines", "text": "Line (%d)" % ed.curve_picks.size(), "toggle": true, "pressed": str(o["pat_pick"]) == "curves"},
 	]
+	var kept: Dictionary = o["pat_kept"]
 	if str(o["pat_type"]) == "rectangular":
+		if str(o["pat_dir1"]) == "kept":
+			list.append({"id": "pat_kept1", "text": "Direction made elsewhere (kept)", "toggle": true, "pressed": true, "disabled": true})
 		for d in ["x", "y", "z", "line"]:
 			list.append({"id": "pat_dir1_" + d, "text": "Dir %s" % d.to_upper() if d != "line" else "Dir: line", "toggle": true, "pressed": str(o["pat_dir1"]) == d})
 		list.append({"id": "pat_count1", "text": "Count %d" % int(o["pat_count1"])})
 		list.append({"id": "pat_spacing1", "text": "Spacing %.2f mm" % float(o["pat_spacing1"])})
 		list.append({"id": "pat_rev1", "text": "Reverse", "toggle": true, "pressed": bool(o["pat_rev1"])})
+		if str(o["pat_dir2"]) == "kept":
+			list.append({"id": "pat_kept2", "text": "2nd direction made elsewhere (kept)", "toggle": true, "pressed": true, "disabled": true})
 		for d in ["none", "x", "y", "z"]:
 			list.append({"id": "pat_dir2_" + d, "text": "2nd: %s" % d.to_upper() if d != "none" else "No 2nd", "toggle": true, "pressed": str(o["pat_dir2"]) == d})
 		if str(o["pat_dir2"]) != "none":
@@ -30,6 +36,8 @@ func options(ed) -> Array:
 			list.append({"id": "pat_spacing2", "text": "Spacing 2: %.2f mm" % float(o["pat_spacing2"])})
 			list.append({"id": "pat_rev2", "text": "Reverse 2", "toggle": true, "pressed": bool(o["pat_rev2"])})
 	else:
+		if kept.has("axis") and ed.curve_picks.is_empty():
+			list.append({"id": "pat_kept_axis", "text": "Axis made elsewhere (kept)", "toggle": true, "pressed": true, "disabled": true})
 		list.append({"id": "pat_count_ang", "text": "Count %d" % int(o["pat_count_ang"])})
 		list.append({"id": "pat_angle", "text": "Total angle %s deg" % ed.BuildTree.number(float(o["pat_angle"]))})
 		list.append({"id": "pat_rev_ang", "text": "Reverse", "toggle": true, "pressed": bool(o["pat_rev_ang"])})
@@ -86,6 +94,7 @@ func handle_option(ed, option_id: String) -> bool:
 			ed.table.open_keyboard(", ".join((o["pat_skip"] as Array).map(func(i): return str(i))), func(text: String) -> void: skip_typed(ed, text),
 				{"mode": "full", "title": "Instances to skip, e.g. 2 4 (1 is the first copy; leave empty for none)"})
 		"clear_pattern":
+			(o["pat_kept"] as Dictionary).erase("axis") # (a circular axis made elsewhere goes too: the next one is picked)
 			ed.clear_picks()
 		_:
 			if option_id.begins_with("pat_dir1_"):
@@ -133,9 +142,10 @@ func on_activated(ed) -> void:
 	if not ed.activating_edit:
 		ed.options["pat_skip"] = []
 		ed.options["pat_orient"] = "rotate_with_pattern"
+		ed.options["pat_kept"] = {}
 	ed.options["pat_pick"] = "bodies"
 	ed.start_body_picks(1)
-	ed.table.set_status("Pick the body to repeat. A direction along X, Y or Z needs no line; for a line direction or a circular axis press Pick line and pick a line of an earlier sketch.")
+	ed.table.set_status("Pick the body to repeat. A direction along X, Y or Z needs no line; for a line direction or a circular axis press Pick line and pick a line of an earlier sketch, or an X / Y / Z axis of the Origin.")
 
 
 func _uses_line(ed) -> bool:
@@ -143,7 +153,7 @@ func _uses_line(ed) -> bool:
 
 
 func can_apply(ed) -> bool:
-	return not ed.bodies.is_empty() and (not _uses_line(ed) or not ed.curve_picks.is_empty())
+	return not ed.bodies.is_empty() and (not _uses_line(ed) or not ed.curve_picks.is_empty() or (str(ed.options["pat_type"]) == "circular" and (ed.options["pat_kept"] as Dictionary).has("axis")))
 
 
 func preview_mode() -> String:
@@ -156,7 +166,9 @@ func preview_route() -> String:
 
 func _direction(ed, key: String) -> Dictionary:
 	if key == "line":
-		return {"sketch_line_ref": ed.curve_refs()[0]}
+		return ed.axis_refs()[0] # (an Origin axis picked in 3D is {fixed_axis}, a sketch line {sketch_line_ref})
+	if key == "kept":
+		return (ed.options["pat_kept"] as Dictionary)["d1"]
 	return {"fixed_axis": key}
 
 
@@ -168,19 +180,19 @@ func request(ed, _extra: Dictionary = {}) -> Dictionary:
 	var skipped: Array = (o["pat_skip"] as Array).filter(func(i): return int(i) < total_instances(o)) # (the count may have been lowered since)
 	body["skip_indices"] = skipped # always sent: an empty list on a PATCH clears an old one
 	if str(o["pat_type"]) == "circular":
-		if ed.curve_picks.is_empty():
-			return PartFeatures._bad("Pick a line of an earlier sketch as the axis first.")
+		if ed.curve_picks.is_empty() and not (o["pat_kept"] as Dictionary).has("axis"):
+			return PartFeatures._bad("Pick a line of an earlier sketch, or an axis of the Origin, as the axis first.")
 		if int(o["pat_count_ang"]) < 2:
 			return PartFeatures._bad("The count has to be at least 2.")
 		body["pattern_type"] = "circular"
-		body["axis"] = {"sketch_line_ref": ed.curve_refs()[0]}
+		body["axis"] = ed.axis_refs()[0] if not ed.curve_picks.is_empty() else (o["pat_kept"] as Dictionary)["axis"]
 		body["count_angular"] = int(o["pat_count_ang"])
 		body["angle_total"] = float(o["pat_angle"])
 		body["reverse_angular"] = bool(o["pat_rev_ang"])
 		body["orientation_mode"] = str(o["pat_orient"])
 		return PartFeatures._good("pattern-features", body)
 	if str(o["pat_dir1"]) == "line" and ed.curve_picks.is_empty():
-		return PartFeatures._bad("Pick a line of an earlier sketch as the direction first.")
+		return PartFeatures._bad("Pick a line of an earlier sketch, or an axis of the Origin, as the direction first.")
 	if int(o["pat_count1"]) < 2 or float(o["pat_spacing1"]) <= 0.0:
 		return PartFeatures._bad("The count has to be at least 2 and the spacing more than zero.")
 	body["pattern_type"] = "rectangular"
@@ -189,7 +201,7 @@ func request(ed, _extra: Dictionary = {}) -> Dictionary:
 	body["spacing_1"] = float(o["pat_spacing1"])
 	body["reverse_1"] = bool(o["pat_rev1"])
 	if str(o["pat_dir2"]) != "none":
-		body["direction_2"] = {"fixed_axis": str(o["pat_dir2"])}
+		body["direction_2"] = (o["pat_kept"] as Dictionary)["d2"] if str(o["pat_dir2"]) == "kept" else {"fixed_axis": str(o["pat_dir2"])}
 		body["count_2"] = int(o["pat_count2"])
 		body["spacing_2"] = float(o["pat_spacing2"])
 		body["reverse_2"] = bool(o["pat_rev2"])
@@ -210,17 +222,23 @@ func load_from_row(ed, row: Dictionary) -> void:
 	o["pat_merge"] = str(row.get("merge", "keep_separate")) == "fuse_into_one"
 	ed.bodies = (row.get("source_body_ids", []) as Array).map(func(b): return {"kind": "body", "body_id": str(b), "index": -1, "key": "solid:%s" % str(b)})
 	ed.curve_picks = []
-	var d1: Dictionary = row.get("direction_1", {}) if row.get("direction_1") is Dictionary else {}
+	o["pat_kept"] = {}
+	var d1: Dictionary = PartFeatures.compact_ref(row["direction_1"]) if row.get("direction_1") is Dictionary else {}
 	if d1.get("fixed_axis") != null:
 		o["pat_dir1"] = str(d1["fixed_axis"])
 	elif d1.get("sketch_line_ref") != null:
 		o["pat_dir1"] = "line"
 		ed.curve_picks.append(_curve_from_ref(d1["sketch_line_ref"]))
+	elif not d1.is_empty():
+		o["pat_dir1"] = "kept" # an edge or a round face's axis (made in the flat app): shown, sent back as it was
+		(o["pat_kept"] as Dictionary)["d1"] = PartFeatures.compact_ref(d1)
 	o["pat_count1"] = float(row.get("count_1", 3))
 	o["pat_spacing1"] = float(row.get("spacing_1", 20.0))
 	o["pat_rev1"] = bool(row.get("reverse_1", false))
-	var d2: Dictionary = row.get("direction_2", {}) if row.get("direction_2") is Dictionary else {}
-	o["pat_dir2"] = str(d2["fixed_axis"]) if d2.get("fixed_axis") != null else "none"
+	var d2: Dictionary = PartFeatures.compact_ref(row["direction_2"]) if row.get("direction_2") is Dictionary else {}
+	o["pat_dir2"] = str(d2["fixed_axis"]) if d2.get("fixed_axis") != null else ("kept" if not d2.is_empty() else "none")
+	if o["pat_dir2"] == "kept":
+		(o["pat_kept"] as Dictionary)["d2"] = PartFeatures.compact_ref(d2)
 	o["pat_count2"] = float(row.get("count_2", 2))
 	o["pat_spacing2"] = float(row.get("spacing_2", 20.0))
 	o["pat_rev2"] = bool(row.get("reverse_2", false))
@@ -229,9 +247,17 @@ func load_from_row(ed, row: Dictionary) -> void:
 	o["pat_rev_ang"] = bool(row.get("reverse_angular", false))
 	o["pat_skip"] = (row.get("skip_indices", []) as Array).map(func(i): return int(i))
 	o["pat_orient"] = str(row.get("orientation_mode", "rotate_with_pattern"))
-	var axis: Dictionary = row.get("axis", {}) if row.get("axis") is Dictionary else {}
+	var axis: Dictionary = PartFeatures.compact_ref(row["axis"]) if row.get("axis") is Dictionary else {}
 	if axis.get("sketch_line_ref") != null:
 		ed.curve_picks.append(_curve_from_ref(axis["sketch_line_ref"]))
+	elif axis.get("fixed_axis") != null:
+		ed.curve_picks.append(ed._origin_entity(str(axis["fixed_axis"]))) # (the Origin axis lights again, and the Pick line count shows it)
+	elif not axis.is_empty():
+		(o["pat_kept"] as Dictionary)["axis"] = PartFeatures.compact_ref(axis)
+
+
+static func axis_text(ref: Dictionary) -> String:
+	return "an edge" if ref.get("edge_ref") != null else ("a round face's axis" if ref.get("face_ref") != null else ("the %s axis" % str(ref.get("fixed_axis", "")).to_upper() if ref.get("fixed_axis") != null else "an axis"))
 
 
 static func _curve_from_ref(ref: Dictionary) -> Dictionary:
@@ -240,8 +266,13 @@ static func _curve_from_ref(ref: Dictionary) -> Dictionary:
 
 func summary(f: Dictionary, _features: Array) -> String:
 	if str(f.get("pattern_type", "rectangular")) == "circular":
-		return "Circular, %d over %s deg" % [int(f.get("count_angular", 0)), String.num(float(f.get("angle_total", 360.0)), 1).trim_suffix(".0")]
+		var about := ""
+		if f.get("axis") is Dictionary and (f["axis"] as Dictionary).get("sketch_line_ref") == null and not (f["axis"] as Dictionary).is_empty():
+			about = " about " + axis_text(f["axis"]) # (a sketch line stays unnamed, as it always was)
+		return "Circular, %d over %s deg%s" % [int(f.get("count_angular", 0)), String.num(float(f.get("angle_total", 360.0)), 1).trim_suffix(".0"), about]
 	var text := "Rectangular, %d x %s mm" % [int(f.get("count_1", 0)), String.num(float(f.get("spacing_1", 0.0)), 2).rstrip("0").rstrip(".")]
+	if f.get("direction_1") is Dictionary and (f["direction_1"] as Dictionary).get("edge_ref") != null or f.get("direction_1") is Dictionary and (f["direction_1"] as Dictionary).get("face_ref") != null:
+		text += " along " + axis_text(f["direction_1"])
 	if f.get("direction_2") != null:
 		text += " by %d" % int(f.get("count_2", 1))
 	return text

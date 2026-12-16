@@ -113,6 +113,7 @@ const MeshIdentity := preload("res://scripts/mesh_identity.gd") ## occurrence/fa
 
 # Perf readout (see _process): the numbers milestone 1 exists to measure
 # on-headset. Timestamps are Time.get_ticks_msec() values.
+var world_origin: Node ## O5b: the Origin point and axes of the components in hand while Mates or Measure picks, see world_origin.gd
 var face_highlight: Node ## face-level hover / pick highlight for Mates and Measure — see face_highlight.gd
 var _two_hand: Node
 var _tablet: Node
@@ -171,6 +172,7 @@ func _ready() -> void:
 	_add_measure_tool()
 	_add_drive_tool()
 	_add_face_highlight()
+	_add_world_origin()
 	_add_appearance_tool()
 	_add_scenes_tool()
 	_add_section_tool()
@@ -287,6 +289,22 @@ func _add_face_highlight() -> void:
 	_measure_tool.picks_changed.connect(refresh)
 	for hand in [$XROrigin3D/LeftController, $XROrigin3D/RightController]:
 		hand.face_highlight = highlight
+
+
+func _add_world_origin() -> void:
+	## O5b: the Origin point and axes of the components in hand, drawn and hit while Mates or Measure picks (world_origin.gd); lit by what the tools picked.
+	var origin := preload("res://scripts/world_origin.gd").new()
+	origin.name = "WorldOrigin"
+	origin.assembly_root = assembly_root
+	origin.mates_tool = _mates_tool
+	origin.measure_tool = _measure_tool
+	add_child(origin)
+	world_origin = origin
+	_mates_tool.highlight_changed.connect(origin.sync)
+	_mates_tool.picks_changed.connect(origin.sync)
+	_measure_tool.picks_changed.connect(origin.sync)
+	for hand in [$XROrigin3D/LeftController, $XROrigin3D/RightController]:
+		hand.world_origin = origin
 
 
 func _add_appearance_tool() -> void:

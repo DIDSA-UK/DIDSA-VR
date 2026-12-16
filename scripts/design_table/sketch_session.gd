@@ -2861,25 +2861,55 @@ func delete_annotations() -> Dictionary:
 
 
 func _line_points(id: String) -> Array:
-	var l: Dictionary = lines.get(id, {})
+	var l: Dictionary = lines.get(id, axis_lines.get(id, {})) # (an axis Line answers too: its two ends are the origin Point and its tip)
 	return [l.get("a", ""), l.get("b", "")]
+
+
+func _has_pt(id: String) -> bool:
+	## A Point's place is known: a sketch point or an axis Line's tip (the tips are kept apart from `points`, but a dimension to an axis Line measures against the infinite line through it).
+	return points.has(id) or axis_tips.has(id)
+
+
+func _pt(id: String) -> Vector2:
+	return points[id] if points.has(id) else (axis_tips[id]["uv"] as Vector2)
 
 
 func _build_ghosts() -> Array:
 	return _ghosts_for(selection)
 
 
+func _axis_ghosts(picked: Array) -> Dictionary:
+	## O5b (docs/origin-scope.md 5.3): an axis Line is infinite in meaning, so what a dimension can say about it is its distance from a Point and its angle to a Line (the backend takes
+	## both: a point-line Distance and an Angle; Equal Length and Midpoint it refuses, and it lists no distance between two lines for it). Drawn against the infinite line (perp_spec
+	## and angle_spec use the Line's extension), never the tip. {axis: whether `picked` holds an axis Line, ghosts}. An axis Line alone, or with another piece of origin geometry
+	## (`pinned`: the catalogue's reference-only rule then applies, as for any pinned pair), says nothing new.
+	var axes: Array = picked.filter(func(e): return str(e.get("kind", "")) == "line" and axis_lines.has(str(e.get("id", ""))))
+	if axes.is_empty():
+		return {"axis": false, "ghosts": []}
+	if picked.size() != 2 or axes.size() != 1:
+		return {"axis": true, "ghosts": []}
+	var other: Dictionary = picked[1] if picked[0] == axes[0] else picked[0]
+	var line_id := str(axes[0]["id"])
+	var out: Array = []
+	match str(other.get("kind", "")):
+		"point":
+			if not is_origin(str(other["id"])):
+				out = _point_line_ghosts(str(other["id"]), line_id, "Distance", false) # (the Horizontal / Vertical / Aligned of a plain line measure to its nearer END: an axis Line has none)
+		"line":
+			if not _lines_parallel(str(other["id"]), line_id):
+				out = _line_pair_ghosts(str(other["id"]), line_id) # (parallel: the angle would say 0, and no distance between two lines is listed for an axis Line)
+	return {"axis": true, "ghosts": out}
+
+
 func _ghosts_for(picked: Array) -> Array:
-	for e in picked:
-		if str(e.get("kind", "")) == "line" and axis_lines.has(str(e.get("id", ""))):
-			return [] # (an axis Line has no ends on the sheet to dimension from: the origin Point is the thing to measure from)
 	## What `picked` can be dimensioned as: exactly the options of DIDSA-CAD's docs/sketch-dimension-catalogue.json (keys, labels, order, conditions;
 	## tests/sketch_dimension_catalogue.gd holds this to it). Each: {key, label, unit, value, uv (where the label floats), apply: {patch_id?, create?, factor},
 	## spec (how it is drawn), creates (the catalogue's `creates`), ref (the reference kind it would be), text_kind, side? ("pointer": which angle it is follows the
 	## pointer, frozen at the drop)}. When everything picked is already pinned (pieces of the part, the origin, or Fixed) nothing a dimension could say would move
 	## anything, so the catalogue's `pinned` block applies instead (PINNED_KINDS): the candidates whose reference kind it lists, each a DRIVEN (reference-only) one:
 	## `driven` true, it only measures, and keeping it (keep_driven) adds no constraint: it becomes a persistent reference dimension on the backend.
-	var out: Array = _ghosts_raw(picked)
+	var axis_pick := _axis_ghosts(picked)
+	var out: Array = axis_pick["ghosts"] if axis_pick["axis"] else _ghosts_raw(picked)
 	if not out.is_empty() and _all_pinned(picked):
 		var allowed: Array = PINNED_KINDS.get(pins_key(picked), [])
 		var seen := {}
@@ -3129,10 +3159,10 @@ func _lines_parallel(l1: String, l2: String) -> bool:
 	## The catalogue's lines_parallel: the unit directions' |cross| <= sin(0.02 rad).
 	var p1 := _line_points(l1)
 	var p2 := _line_points(l2)
-	if not points.has(p1[0]) or not points.has(p1[1]) or not points.has(p2[0]) or not points.has(p2[1]):
+	if not _has_pt(p1[0]) or not _has_pt(p1[1]) or not _has_pt(p2[0]) or not _has_pt(p2[1]):
 		return false
-	var d1: Vector2 = points[p1[1]] - points[p1[0]]
-	var d2: Vector2 = points[p2[1]] - points[p2[0]]
+	var d1: Vector2 = _pt(p1[1]) - _pt(p1[0])
+	var d2: Vector2 = _pt(p2[1]) - _pt(p2[0])
 	if d1.length() < 0.000001 or d2.length() < 0.000001:
 		return false
 	return absf(d1.normalized().cross(d2.normalized())) <= sin(0.02)
@@ -3169,16 +3199,16 @@ func _line_pair_ghosts(l1: String, l2: String) -> Array:
 		return []
 	var p1 := _line_points(l1)
 	var p2 := _line_points(l2)
-	if not points.has(p1[0]) or not points.has(p1[1]) or not points.has(p2[0]) or not points.has(p2[1]):
+	if not _has_pt(p1[0]) or not _has_pt(p1[1]) or not _has_pt(p2[0]) or not _has_pt(p2[1]):
 		return []
-	var mid: Vector2 = (points[p1[0]] + points[p1[1]] + points[p2[0]] + points[p2[1]]) * 0.25
+	var mid: Vector2 = (_pt(p1[0]) + _pt(p1[1]) + _pt(p2[0]) + _pt(p2[1])) * 0.25
 	if _lines_parallel(l1, l2):
 		var spec := line_distance_spec(l1, l2)
-		var d1: Vector2 = (points[p1[1]] - points[p1[0]]).normalized()
-		var dist: float = absf((points[p2[0]] - points[p1[0]]).cross(d1))
+		var d1: Vector2 = (_pt(p1[1]) - _pt(p1[0])).normalized()
+		var dist: float = absf((_pt(p2[0]) - _pt(p1[0])).cross(d1))
 		return [_cand("lineDistance", "Distance", "mm", dist, mid, _line_pair_apply("line_distance", l1, l2, "distance"), spec, "line_distance", "distance")]
-	var d1n: Vector2 = (points[p1[1]] - points[p1[0]]).normalized()
-	var d2n: Vector2 = (points[p2[1]] - points[p2[0]]).normalized()
+	var d1n: Vector2 = (_pt(p1[1]) - _pt(p1[0])).normalized()
+	var d2n: Vector2 = (_pt(p2[1]) - _pt(p2[0])).normalized()
 	var ang := rad_to_deg(acos(clampf(d1n.dot(d2n), -1.0, 1.0)))
 	return [_cand("angle", "Angle", "deg", ang, mid, _line_pair_apply("angle", l1, l2, "angle_degrees"), angle_spec(l1, l2), "angle", "angle", "pointer")]
 
@@ -3187,15 +3217,15 @@ func _point_line_ghosts(pt: String, ln: String, perpendicular_label: String, wit
 	## A point (or a circle's centre) against a line: the perpendicular distance; for a plain point also Horizontal / Vertical / Aligned to the line's nearer end.
 	## Nothing when the point is one of the line's own ends.
 	var lp := _line_points(ln)
-	if not points.has(pt) or not points.has(lp[0]) or not points.has(lp[1]) or pt == lp[0] or pt == lp[1]:
+	if not _has_pt(pt) or not _has_pt(lp[0]) or not _has_pt(lp[1]) or pt == lp[0] or pt == lp[1]:
 		return []
 	var perp := perp_spec(pt, ln)
-	var out: Array = [_cand("perpendicular", perpendicular_label, "mm", _spec_value(perp), ((perp["a"] + perp["b"]) * 0.5) if not perp.is_empty() else points[pt],
+	var out: Array = [_cand("perpendicular", perpendicular_label, "mm", _spec_value(perp), ((perp["a"] + perp["b"]) * 0.5) if not perp.is_empty() else _pt(pt),
 		_point_line_apply(pt, ln), perp, "point_line_distance", "distance")]
 	if with_axes:
-		var near: String = lp[0] if points[pt].distance_squared_to(points[lp[0]]) <= points[pt].distance_squared_to(points[lp[1]]) else lp[1]
-		var pa: Vector2 = points[pt]
-		var pb: Vector2 = points[near]
+		var near: String = lp[0] if _pt(pt).distance_squared_to(_pt(lp[0])) <= _pt(pt).distance_squared_to(_pt(lp[1])) else lp[1]
+		var pa: Vector2 = _pt(pt)
+		var pb: Vector2 = _pt(near)
 		out.append(_cand("h", "Horizontal", "mm", absf(pb.x - pa.x), Vector2((pa.x + pb.x) * 0.5, minf(pa.y, pb.y)), _distance_apply(pt, near, "horizontal"), {"kind": "horizontal", "a": pa, "b": pb}, "distance:horizontal", ""))
 		out.append(_cand("v", "Vertical", "mm", absf(pb.y - pa.y), Vector2(minf(pa.x, pb.x), (pa.y + pb.y) * 0.5), _distance_apply(pt, near, "vertical"), {"kind": "vertical", "a": pa, "b": pb}, "distance:vertical", ""))
 		out.append(_cand("linear", "Aligned", "mm", pa.distance_to(pb), (pa + pb) * 0.5, _distance_apply(pt, near, "linear"), {"kind": "linear", "a": pa, "b": pb}, "distance:linear", ""))
@@ -3429,12 +3459,12 @@ func angle_spec(l1: String, l2: String, value := -1.0, quadrant := -1, place := 
 	## the label sits on it. Without them (a candidate): the nearer sector.
 	var p1 := _line_points(l1)
 	var p2 := _line_points(l2)
-	if not points.has(p1[0]) or not points.has(p1[1]) or not points.has(p2[0]) or not points.has(p2[1]):
+	if not _has_pt(p1[0]) or not _has_pt(p1[1]) or not _has_pt(p2[0]) or not _has_pt(p2[1]):
 		return {}
-	var a0: Vector2 = points[p1[0]]
-	var a1: Vector2 = points[p1[1]]
-	var b0: Vector2 = points[p2[0]]
-	var b1: Vector2 = points[p2[1]]
+	var a0: Vector2 = _pt(p1[0])
+	var a1: Vector2 = _pt(p1[1])
+	var b0: Vector2 = _pt(p2[0])
+	var b1: Vector2 = _pt(p2[1])
 	var apex: Variant = Geometry2D.line_intersects_line(a0, a1 - a0, b0, b1 - b0)
 	if apex == null:
 		return {}
@@ -3605,10 +3635,10 @@ func line_circle_spec(line_id: String, curve_id: String, side: String, place := 
 
 func perp_spec(point_id: String, line_id: String, place := {}) -> Dictionary:
 	var lp := _line_points(line_id)
-	if not points.has(point_id) or not points.has(lp[0]) or not points.has(lp[1]):
+	if not _has_pt(point_id) or not _has_pt(lp[0]) or not _has_pt(lp[1]):
 		return {}
-	var p: Vector2 = points[point_id]
-	var foot := Geometry2D.get_closest_point_to_segment_uncapped(p, points[lp[0]], points[lp[1]]) # (the line's extension: a point beyond its end is measured to it)
+	var p: Vector2 = _pt(point_id)
+	var foot := Geometry2D.get_closest_point_to_segment_uncapped(p, _pt(lp[0]), _pt(lp[1])) # (the line's extension: a point beyond its end is measured to it)
 	var spec := {"kind": "perp", "a": p, "b": foot}
 	var lp_place := _linear_place(place)
 	if not lp_place.is_empty():

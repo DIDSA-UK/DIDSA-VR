@@ -27,7 +27,7 @@ func _initialize() -> void:
 	# Move Face
 	table.manager.activate("move_face")
 	await rig.frames(3)
-	print("SMOKE Move Face picks faces and lists Distance, Reverse, Clear, Apply (off): ", ed.state == "pick_faces" and table.props.option_ids() == ["mf_dir_normal", "mf_dir_x", "mf_dir_y", "mf_dir_z", "mf_offset", "mf_flip", "clear_faces", "apply"] and table.props.option_button("apply").disabled)
+	print("SMOKE Move Face picks faces and lists Pick axis, Distance, Reverse, Clear, Apply (off): ", ed.state == "pick_faces" and table.props.option_ids() == ["mf_dir_normal", "mf_dir_x", "mf_dir_y", "mf_dir_z", "mf_pick_axis", "mf_offset", "mf_flip", "clear_faces", "apply"] and table.props.option_button("apply").disabled)
 	print("SMOKE ...with no face it refuses: ", not ed.tools["move_face"].request(ed)["ok"])
 	ed.faces = [{"kind": "face", "body_id": "body_box", "index": 3, "key": "body_box:3"}]
 	ed.option_typed("mf_offset", "8")
@@ -46,7 +46,7 @@ func _initialize() -> void:
 	# Move Body
 	table.manager.activate("move_body")
 	await rig.frames(2)
-	print("SMOKE Move Body picks one body and lists X, Y, Z, Make a copy, Clear, Apply: ", ed.state == "pick_bodies" and ed.body_limit == 1 and table.props.option_ids() == ["mb_dx", "mb_dy", "mb_dz", "mb_copy", "clear_bodies", "apply"])
+	print("SMOKE Move Body picks one body and lists X, Y, Z, the turn (No turn / Turn X / Y / Z / Pick axis), Make a copy, Clear, Apply: ", ed.state == "pick_bodies" and ed.body_limit == 1 and table.props.option_ids() == ["mb_dx", "mb_dy", "mb_dz", "mb_rot_none", "mb_rot_x", "mb_rot_y", "mb_rot_z", "mb_rot_pick", "mb_copy", "clear_bodies", "apply"])
 	ed.bodies = [body("body_box")]
 	print("SMOKE ...a move of nothing is refused: ", not ed.tools["move_body"].request(ed)["ok"])
 	ed.option_typed("mb_dx", "-12.5")

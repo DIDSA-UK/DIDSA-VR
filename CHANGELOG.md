@@ -3,6 +3,13 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Origin O5b: the Origin picked in 3D, mates and Measure to it, Mate to origin, a dimension to an axis Line (16 Dec; DIDSA-CAD origin scope O5b; headless, Mesa and a local backend, **not run on a headset**)
+
+- The part's Origin point and axes can be picked with the laser (hit-tested by hand, as the planes are): on the design table they feed Revolve's axis, Pattern's direction and axis, Move Face and Move Body (which gained a rotation); in the world, while the Mates tool or Measure is on, the assembly's Origin and the Origin of the component under the laser are drawn and pickable. The World tree's Origin rows are pickable only while one of those tools is on.
+- Mates take `point_ref` / `axis_ref` / `plane_ref` `fixed_*` on any occurrence and on the root; Measure sends `origin_item`. **Mate to origin** is a button in the World tree's bar (three plane mates, DOF 0; a grounded component is refused, D1).
+- A Point and an axis Line, or a Line and an axis Line, can be dimensioned in the sketch (perpendicular Distance, Angle). Features made elsewhere with an edge / face / fixed axis or direction are read back, kept and sent unchanged; a stored `axis_ref` mate is lit, a fixed-plane one listed as skipped.
+- Tests: new `origin_picks`, `origin_tree_picks`, `design_table_origin_feeds`, `sketch_axis_dimensions`, `e2e_origin_mate`; `e2e_sketch_axes` gained the axis-Line dimensions. 7273 headless, 134 render and 1146 e2e (73 tests) SMOKE lines, no failures.
+
 ## Origin O5a: vectors v7 (seven Origin items), the sketch's axis lines kept apart, Revolve's `axis` (16 Dec; DIDSA-CAD origin scope O5a; headless, Mesa and a local backend, **not run on a headset**)
 
 - The Origin folder under every part row lists seven items (Origin point, X / Y / Z axis, XY / XZ / YZ plane), hidden by the "Origin, axes" and "Ref. planes" switches. Vectors are version 7 (191 cases), copied unchanged.

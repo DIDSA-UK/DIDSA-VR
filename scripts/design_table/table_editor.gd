@@ -57,10 +57,10 @@ const SelectMenuIds := ["horizontal", "vertical", "parallel", "perpendicular", "
 const EDIT_TOOLS := ["trim", "offset"] ## sketch tools that act on a picked entity (not on taps)
 const SELECT_TOOL := "select" ## picks any entity; the menu under the tool row says what the selection can do
 const CONSTRAIN_TOOLS := ["horizontal", "vertical", "parallel", "perpendicular", "coincident"]
-const PICK_STATES := ["pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch"] ## the states where the laser picks things on the part itself
-const PICK_FROM_STATES := ["sketch", "pick_plane", "extrude", "pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch"] ## where choosing a picking tool is allowed to switch the state
+const PICK_STATES := ["pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch", "pick_origin"] ## the states where the laser picks things on the part itself
+const PICK_FROM_STATES := ["sketch", "pick_plane", "extrude", "pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch", "pick_origin"] ## where choosing a picking tool is allowed to switch the state
 const CURVE_REACH := 0.012 ## world metres around the laser in which a curve of an earlier sketch is picked
-const SIGNED_OPTIONS := ["mb_dx", "mb_dy", "mb_dz", "text_rot", "g_helix", "g_shift"] ## settings that may be negative or zero (a move along an axis, a helix hand)
+const SIGNED_OPTIONS := ["mb_dx", "mb_dy", "mb_dz", "mb_rot_angle", "text_rot", "g_helix", "g_shift"] ## settings that may be negative or zero (a move along an axis, a helix hand)
 const NONNEGATIVE_OPTIONS := ["g_bore", "g_fillet", "g_backlash", "r_backlash", "r_backing", "b_bore", "b_spiral"] ## settings that may be zero (none) but not negative
 const PICK_RANGE := 4.0 ## metres: how far the laser reaches onto the table
 const SNAP_RADIUS := 0.012 ## world metres around the laser in which a snap is taken
@@ -92,7 +92,7 @@ var plane_base2: Dictionary = {} ## the second plane of a midplane (the first is
 var redo_stack: Array = [] ## what Undo took back, newest last: {kind: "create", type, route, body} (the create request, sent again by Redo: the feature gets a new id) or {kind: "edit", entry} (a Build-tree edit: its new value is put back). Any new action clears it
 var created_requests := {} ## id of a feature made here -> {type, route, body}: how to make it again
 var feature_stack: Array = [] ## what Undo takes back after the sketch is spent, newest last: the id of a feature made here (taken back by deleting it), or {kind: "edit", id, type, payload} for a value changed in the Build tree (taken back by putting the old value back)
-var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "text_font": "Open Sans", "text_size": 10.0, "text_rot": 0.0, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
+var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "text_font": "Open Sans", "text_size": 10.0, "text_rot": 0.0, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
 	"pat_type": "rectangular", "pat_dir1": "x", "pat_count1": 3.0, "pat_spacing1": 20.0, "pat_rev1": false, "pat_dir2": "none", "pat_count2": 2.0, "pat_spacing2": 20.0, "pat_rev2": false,
 	"pat_count_ang": 4.0, "pat_angle": 360.0, "pat_rev_ang": false, "pat_merge": false, "pat_pick": "bodies"}
 var faces: Array = [] ## picked face entities (Shell)
@@ -121,7 +121,9 @@ var editing: Dictionary = {} ## a feature opened from its Build row in its own t
 var plane_base: Dictionary = {} ## what Create Plane offsets from: {fixed} | {face} | {plane_feature_id, plane}
 var body_limit := 0 ## how many bodies one pick may hold (0 = any number); a pick over the limit replaces the oldest
 var revolve_axis_sketch := "" ## the sketch (its own id) the picked axis line is in, "" = the profile's own sketch
-var revolve_axis := "" ## the id of the sketch line Revolve spins the profile about ("" = not picked yet)
+const ORIGIN_AXIS_PREFIX := "origin:" ## O5b: a `revolve_axis` of "origin:z" is the part's Z axis (an Origin axis picked in 3D), not a sketch line's id
+var revolve_axis := "" ## the id of the sketch line Revolve spins the profile about, or "origin:x" / "origin:y" / "origin:z" (an Origin axis picked in 3D, O5b); "" = not picked yet
+var _origin_return := "" ## the state `pick_origin` returns to (Move Face's face picking): a tool that wants ONE origin axis from 3D (start_origin_pick) puts the laser on the origin until it has it
 var fixing: Dictionary = {} ## a flagged Build row being mended (begin_fix): {feature_id, type, kind ("edge" | "face"), paths, state_before}: the laser picks one replacement per path on the part as the feature saw it, then Apply fix
 var selection_first := true ## T6: a pull on the part (no tool chosen) SELECTS what it lights and the selection drawer offers what can be done with it; false: the older pull-on-a-face-starts-a-sketch
 var part_selection: Array = [] ## T6: what is selected on the part with no tool chosen: face / edge / vertex / body entities ({kind, body_id, index, key, planar})
@@ -380,6 +382,12 @@ func _process(_delta: float) -> void:
 			_hover_curves(origin, dir)
 		"pick_sketch":
 			_hover_sketch_pick(origin, dir)
+		"pick_origin":
+			_hover_origin(origin, dir)
+	if origin_axes != null and is_instance_valid(origin_axes):
+		origin_axes.set_picking(origin_pick_wanted()) # O5b: the Origin shows (unless the user hid it on purpose) while a feature wants one of its axes
+		if not origin_pick_wanted() or str(_hover_face.get("origin_axis", "")) == "":
+			origin_axes.set_hover("")
 	if state != "pick_plane" and markers != null:
 		markers.set_hover("")
 
@@ -641,11 +649,90 @@ func _hover_bodies(origin: Vector3, dir: Vector3) -> void:
 	highlight.set_hover_entity(table._right, table.table_copy, _hover_face)
 
 
+func origin_pick_wanted() -> bool:
+	## O5b (docs/origin-scope.md section 10): the laser may pick the part's own Origin axis now - Revolve choosing its axis (the profile is picked), Pattern choosing its direction or
+	## axis, or a tool that asked for one (Move Face, Move Body: start_origin_pick). A feature can only use its OWN part's Origin (owner decision D5), which is the one drawn here.
+	if state == "pick_origin":
+		return true
+	if state == "pick_sketch" and table.active_tool == "revolve" and seed_sketch != "" and session == null:
+		return true
+	return state == "pick_curves" and table.active_tool == "pattern"
+
+
+func _origin_under_laser(origin: Vector3, dir: Vector3) -> Dictionary:
+	## {item, distance} (world metres along the ray) of the Origin AXIS the laser is on, or {}: every pick here wants a direction or an axis, so the Origin point never counts.
+	if origin_axes == null or not is_instance_valid(origin_axes) or table.table_copy == null:
+		return {}
+	var to_local: Transform3D = table.table_copy.global_transform.affine_inverse()
+	var found: Dictionary = origin_axes.pick(to_local * origin, to_local.basis * dir)
+	if found.is_empty() or str(found["item"]) == "origin":
+		return {} # (every pick here wants a DIRECTION: the point is no axis)
+	return {"item": str(found["item"]), "distance": origin.distance_to(table.table_copy.global_transform * (found["point"] as Vector3))}
+
+
+func _origin_entity(item: String) -> Dictionary:
+	## What a hover or a pick of an Origin axis is, shaped like a picked curve so a tool that takes lines (Pattern) keeps it with them: {kind "curve", origin_axis, key}.
+	return {"kind": "curve", "origin_axis": item, "sketch_feature_id": "", "sketch_id": "", "entity_type": "line", "entity_id": "", "key": "origin:%s" % item}
+
+
+func _hover_origin(origin: Vector3, dir: Vector3) -> void:
+	## The state `pick_origin`: the laser picks an Origin axis and nothing else (Move Face's direction, Move Body's rotation axis).
+	_hover_face = {}
+	var found := _origin_under_laser(origin, dir)
+	if found.is_empty():
+		origin_axes.set_hover("")
+		return
+	hovering = _claim(float(found["distance"]))
+	if not hovering:
+		origin_axes.set_hover("")
+		return
+	_hover_face = {"kind": "origin", "origin_axis": str(found["item"]), "key": "origin:%s" % str(found["item"])}
+	origin_axes.set_hover(str(found["item"]))
+
+
+func start_origin_pick() -> void:
+	## A tool wants ONE Origin axis from 3D: the laser leaves what it was picking (faces, a body) for the axes until one is pulled, or it is called off. What was picked stays.
+	if not state in PICK_FROM_STATES or state == "pick_origin" or origin_axes == null or not is_instance_valid(origin_axes):
+		return
+	_origin_return = state
+	set_state("pick_origin")
+	table.set_status("Aim at the X, Y or Z axis of the part's Origin and pull the trigger.")
+
+
+func end_origin_pick() -> void:
+	if state == "pick_origin":
+		var back := _origin_return if _origin_return != "" else "pick_plane"
+		_origin_return = ""
+		set_state(back)
+		_refresh_lit()
+
+
+func _pick_origin() -> void:
+	## The trigger in `pick_origin`: the tool takes the axis (feature_tool.on_origin_pick) and the laser goes back to what it was picking.
+	if str(_hover_face.get("kind", "")) != "origin":
+		return
+	var item := str(_hover_face["origin_axis"])
+	end_origin_pick()
+	var feature_tool = tools.get(table.active_tool)
+	if feature_tool != null:
+		feature_tool.on_origin_pick(self, item)
+	_update_options()
+	schedule_preview()
+
+
 func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 	_hover_face = {}
 	if sketch_picks == null or not is_instance_valid(sketch_picks):
 		return
 	var hit: Dictionary = sketch_picks.nearest(origin, dir, CURVE_REACH)
+	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
+	if not origin_hit.is_empty() and (hit.is_empty() or float(origin_hit["distance"]) <= float(hit["distance"])):
+		hovering = _claim(float(origin_hit["distance"])) # (an Origin axis nearer than any sketch line: the line shown is the axis of the part itself)
+		highlight.set_hover_entity(table._right, table.table_copy, {})
+		if hovering:
+			_hover_face = _origin_entity(str(origin_hit["item"]))
+			origin_axes.set_hover(str(origin_hit["item"]))
+		return
 	if hit.is_empty():
 		highlight.set_hover_entity(table._right, table.table_copy, {})
 		return
@@ -752,6 +839,8 @@ func _on_right_pressed(action: String) -> void:
 			_toggle_curve()
 		"pick_sketch":
 			_pick_sketch()
+		"pick_origin":
+			_pick_origin()
 
 
 # --- T6: selection with no tool chosen, and the selection drawer -------------------------------------------------------
@@ -1072,7 +1161,8 @@ func sync_plane_markers() -> void:
 		markers.add_plane(key, wanted[key][0], str(wanted[key][1]))
 	# At rest (Visibility drawer): the reference planes follow their switch, each made plane its own hide state
 	if origin_axes != null and is_instance_valid(origin_axes):
-		origin_axes.visible = table.build.visibility.is_on(Visibility.ORIGIN_AXES)
+		origin_axes.set_rest(table.build.visibility.is_on(Visibility.ORIGIN_AXES))
+		origin_axes.set_user_hidden(table.build.visibility.is_hidden_by_user(Visibility.ORIGIN_AXES))
 	markers.set_rest_fixed(table.build.visibility.is_on(Visibility.REFERENCE_PLANES))
 	markers.set_fixed_hidden(table.build.visibility.is_hidden_by_user(Visibility.REFERENCE_PLANES))
 	for key in markers._custom.keys():
@@ -1158,6 +1248,14 @@ func _hover_sketch_pick(origin: Vector3, dir: Vector3) -> void:
 	if rest_sketches == null or not is_instance_valid(rest_sketches):
 		return
 	var hit: Dictionary = rest_sketches.nearest(origin, dir, CURVE_REACH) # only the sketches the Visibility model shows are candidates
+	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
+	if not origin_hit.is_empty() and (hit.is_empty() or float(origin_hit["distance"]) <= float(hit["distance"])):
+		hovering = _claim(float(origin_hit["distance"])) # (Revolve's axis: an Origin axis nearer than any sketch line)
+		highlight.set_hover_entity(table._right, table.table_copy, {})
+		if hovering:
+			_hover_face = {"kind": "origin", "origin_axis": str(origin_hit["item"]), "key": "origin:%s" % str(origin_hit["item"])}
+			origin_axes.set_hover(str(origin_hit["item"]))
+		return
 	if hit.is_empty():
 		highlight.set_hover_entity(table._right, table.table_copy, {})
 		return
@@ -1171,6 +1269,9 @@ func _hover_sketch_pick(origin: Vector3, dir: Vector3) -> void:
 
 func _pick_sketch() -> void:
 	## The trigger on a sketch line: that sketch is the seed (again: let it go). A sketch with no closed shape is refused with a reason.
+	if str(_hover_face.get("kind", "")) == "origin" and table.active_tool == "revolve" and seed_sketch != "":
+		_pick_origin_axis() # O5b: Revolve about an Origin axis
+		return
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "curve" or rest_sketches == null or not is_instance_valid(rest_sketches):
 		return
 	var id := str(_hover_face["sketch_feature_id"])
@@ -1234,6 +1335,8 @@ func _pick_axis() -> void:
 		return
 	var line := str(_hover_face["entity_id"])
 	var line_sketch := str(_hover_face["sketch_id"])
+	if origin_axes != null and is_instance_valid(origin_axes):
+		origin_axes.set_chosen([]) # (a sketch line replaces an Origin axis, or lets go of nothing)
 	if revolve_axis == line and seed_axis_sketch_id() == line_sketch:
 		revolve_axis = ""
 		revolve_axis_sketch = ""
@@ -1245,6 +1348,31 @@ func _pick_axis() -> void:
 		lit.append(_hover_face.duplicate())
 	highlight.set_set(table.table_copy, lit)
 	table.set_status("Axis set. Set the angle, then Apply." if revolve_axis != "" else "Axis let go. Pull the trigger on a line of a sketch to spin it about.")
+	_update_options()
+	schedule_preview()
+
+
+func _pick_origin_axis() -> void:
+	## O5b: Revolve's axis is an Origin axis of the part (X, Y or Z), picked in 3D; the same axis again lets it go. It must lie in the profile's sketch plane (the backend refuses one that
+	## does not: `invalid_axis_ref`, `axis_not_in_sketch_plane`), which is said here when the plane is known, so nothing is sent for an axis that cannot be.
+	var item := str(_hover_face["origin_axis"])
+	var wanted := ORIGIN_AXIS_PREFIX + item
+	if revolve_axis == wanted:
+		revolve_axis = ""
+		revolve_axis_sketch = ""
+	else:
+		var plane: Dictionary = rest_sketches.sketches.get(seed_sketch, {}).get("plane", {}) if rest_sketches != null and is_instance_valid(rest_sketches) else {}
+		if not plane.is_empty() and not SketchMath.axis_in_plane(item, plane):
+			table.set_status("The %s axis is not in that sketch's plane: a revolve axis has to lie in it. Pick a line of the sketch or an axis the plane contains." % item.to_upper())
+			UiFeedback.haptic(table._right, "error")
+			return
+		revolve_axis = wanted
+		revolve_axis_sketch = ""
+	var lit: Array = rest_sketches.candidates().filter(func(c): return str(c["sketch_feature_id"]) == seed_sketch)
+	highlight.set_set(table.table_copy, lit)
+	if origin_axes != null and is_instance_valid(origin_axes):
+		origin_axes.set_chosen([revolve_axis.trim_prefix(ORIGIN_AXIS_PREFIX)] if revolve_axis.begins_with(ORIGIN_AXIS_PREFIX) else [])
+	table.set_status("Axis set (the %s axis). Set the angle, then Apply." % item.to_upper() if revolve_axis != "" else "Axis let go. Pull the trigger on a line of a sketch, or an axis of the Origin, to spin it about.")
 	_update_options()
 	schedule_preview()
 
@@ -2522,7 +2650,7 @@ func on_tool_changed(tool_id: String) -> void:
 		return
 	if session != null:
 		session.set_tool(tool_id if (SKETCH_TOOLS.has(tool_id) or CONSTRAIN_TOOLS.has(tool_id) or tool_id == "dimension" or tool_id == SELECT_TOOL or tool_id == "revolve" or EDIT_TOOLS.has(tool_id)) else "")
-		if tool_id == "revolve" and revolve_axis != "":
+		if tool_id == "revolve" and revolve_axis != "" and not revolve_axis.begins_with(ORIGIN_AXIS_PREFIX):
 			session.selection = [{"kind": "line", "id": revolve_axis}]
 		_refresh_view()
 	if not editing.is_empty() and tool_id != str(editing["type"]):
@@ -2843,7 +2971,15 @@ func _refresh_lit() -> void:
 	var guide_lit: Array = guide_draft.duplicate()
 	for guide in guides:
 		guide_lit.append_array(guide)
-	highlight.set_set(table.table_copy, bodies + curve_picks + edges + vertices + guide_lit)
+	highlight.set_set(table.table_copy, bodies + curve_picks.filter(func(c): return not c.has("origin_axis")) + edges + vertices + guide_lit) # (an Origin axis has no mesh to light: origin_axes.gd lights it)
+	if origin_axes != null and is_instance_valid(origin_axes):
+		var origin_items: Array = []
+		for c in curve_picks:
+			if c.has("origin_axis"):
+				origin_items.append(str(c["origin_axis"]))
+		if revolve_axis.begins_with(ORIGIN_AXIS_PREFIX):
+			origin_items.append(revolve_axis.trim_prefix(ORIGIN_AXIS_PREFIX))
+		origin_axes.set_chosen(origin_items)
 
 
 func set_pick_mode(mode: String) -> void:
@@ -3315,7 +3451,7 @@ func selection_summary() -> Array:
 	if seed_sketch != "" and session == null:
 		lines.append("%s: closed shape ready" % table.build.name_of_feature(seed_sketch) if state == "pick_sketch" else "Profile: %s" % table.build.name_of_feature(seed_sketch))
 		if table.active_tool == "revolve":
-			lines.append("Axis: %s" % ("a sketch line, set" if revolve_axis != "" else "not picked yet"))
+			lines.append("Axis: %s" % (("the %s axis of the Origin, set" % revolve_axis.trim_prefix(ORIGIN_AXIS_PREFIX).to_upper() if revolve_axis.begins_with(ORIGIN_AXIS_PREFIX) else "a sketch line, set") if revolve_axis != "" else "not picked yet"))
 	if not edges.is_empty():
 		lines.append("Edges: %d" % edges.size())
 	if not vertices.is_empty():
@@ -3381,6 +3517,15 @@ func _plane_for_row(row: Dictionary) -> Dictionary:
 	if row.get("plane_feature_id") != null:
 		return SketchMath.with_frame(SketchMath.basis_from_plane_response(table.build.row(str(row["plane_feature_id"]))), row)
 	return {}
+
+
+func axis_refs() -> Array:
+	## O5b: the picked curves as AxisRefs for a tool that takes an axis or a direction (Pattern): an Origin axis is {fixed_axis}, a sketch line {sketch_line_ref}.
+	return curve_picks.map(func(c): return {"fixed_axis": str(c["origin_axis"])} if c.has("origin_axis") else {"sketch_line_ref": curve_refs_of([c])[0]})
+
+
+func curve_refs_of(picks: Array) -> Array:
+	return picks.map(func(c): return sketch_picks.entity_ref(c) if sketch_picks != null and is_instance_valid(sketch_picks) else {"sketch_id": c["sketch_id"], "entity_type": c["entity_type"], "entity_id": c["entity_id"]})
 
 
 func curve_refs() -> Array:

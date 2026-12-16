@@ -1,6 +1,9 @@
 extends "res://scripts/design_table/features/feature_tool.gd"
-## Move Body: translate a body by X / Y / Z mm (negative goes the other way), optionally leaving a copy behind. (Rotation about an axis is in the backend
-## but not offered here yet.)
+## Move Body: translate a body by X / Y / Z mm (negative goes the other way) and / or turn it about an axis of the part's Origin (X, Y or Z: a button, or picked in 3D with
+## "Pick axis", O5b), optionally leaving a copy behind. A rotation made elsewhere about an edge, a face's axis or a sketch line is kept as it is (shown, not editable here).
+
+
+const BuildTree := preload("res://scripts/design_table/build_tree.gd")
 
 
 func _init() -> void:
@@ -8,14 +11,26 @@ func _init() -> void:
 
 
 func options(ed) -> Array:
-	return [
-		{"id": "mb_dx", "text": "X %.2f mm" % float(ed.options["mb_dx"])},
-		{"id": "mb_dy", "text": "Y %.2f mm" % float(ed.options["mb_dy"])},
-		{"id": "mb_dz", "text": "Z %.2f mm" % float(ed.options["mb_dz"])},
-		{"id": "mb_copy", "text": "Make a copy", "toggle": true, "pressed": bool(ed.options["mb_copy"])},
+	var o: Dictionary = ed.options
+	var list := [
+		{"id": "mb_dx", "text": "X %.2f mm" % float(o["mb_dx"])},
+		{"id": "mb_dy", "text": "Y %.2f mm" % float(o["mb_dy"])},
+		{"id": "mb_dz", "text": "Z %.2f mm" % float(o["mb_dz"])},
+	]
+	if not (o["mb_rot_kept"] as Dictionary).is_empty():
+		list.append({"id": "mb_rot_odd", "text": "Turned about an axis made elsewhere (kept)", "toggle": true, "pressed": true, "disabled": true})
+	else:
+		for k in [["", "No turn"], ["x", "Turn X"], ["y", "Turn Y"], ["z", "Turn Z"]]:
+			list.append({"id": "mb_rot_" + (k[0] if k[0] != "" else "none"), "text": k[1], "toggle": true, "pressed": str(o["mb_rot_axis"]) == k[0]})
+		list.append({"id": "mb_rot_pick", "text": "Pick axis"})
+	if str(o["mb_rot_axis"]) != "" or not (o["mb_rot_kept"] as Dictionary).is_empty():
+		list.append({"id": "mb_rot_angle", "text": "Angle %s deg" % BuildTree.number(float(o["mb_rot_angle"]))})
+	list.append_array([
+		{"id": "mb_copy", "text": "Make a copy", "toggle": true, "pressed": bool(o["mb_copy"])},
 		{"id": "clear_bodies", "text": "Clear"},
 		{"id": "apply", "text": "Apply", "disabled": not can_apply(ed)},
-	]
+	])
+	return list
 
 
 func handle_option(ed, option_id: String) -> bool:
@@ -26,16 +41,34 @@ func handle_option(ed, option_id: String) -> bool:
 			ed.type_option("mb_dy", "Move Y (mm)")
 		"mb_dz":
 			ed.type_option("mb_dz", "Move Z (mm)")
+		"mb_rot_angle":
+			ed.type_option("mb_rot_angle", "Angle to turn by (deg, negative the other way)")
+		"mb_rot_pick":
+			ed.start_origin_pick()
 		"mb_copy":
 			ed.options["mb_copy"] = not bool(ed.options["mb_copy"])
 		"clear_bodies":
 			ed.clear_picks()
 		_:
-			return false
+			if option_id.begins_with("mb_rot_") and option_id.trim_prefix("mb_rot_") in ["none", "x", "y", "z"]:
+				var axis := option_id.trim_prefix("mb_rot_")
+				ed.options["mb_rot_axis"] = "" if axis == "none" else axis
+			else:
+				return false
 	return true
 
 
+func on_origin_pick(ed, axis: String) -> void:
+	## "Pick axis": the laser took an Origin axis for the turn.
+	ed.options["mb_rot_axis"] = axis
+	ed.options["mb_rot_kept"] = {}
+	ed.table.set_status("Turning about the %s axis. Set the angle, then Apply." % axis.to_upper())
+
+
 func on_activated(ed) -> void:
+	if not ed.activating_edit:
+		ed.options["mb_rot_axis"] = ""
+		ed.options["mb_rot_kept"] = {}
 	ed.start_body_picks(1)
 	ed.table.set_status("Pick the body to move, set X / Y / Z, then Apply.")
 
@@ -48,8 +81,14 @@ func preview_mode() -> String:
 	return "eager"
 
 
+func _rotation_axis(ed) -> Dictionary:
+	if not (ed.options["mb_rot_kept"] as Dictionary).is_empty():
+		return ed.options["mb_rot_kept"]
+	return {"fixed_axis": str(ed.options["mb_rot_axis"])} if str(ed.options["mb_rot_axis"]) != "" else {}
+
+
 func request(ed, _extra: Dictionary = {}) -> Dictionary:
-	return PartFeatures.move_body_request(str(ed.bodies[0]["body_id"]) if not ed.bodies.is_empty() else "", [ed.options["mb_dx"], ed.options["mb_dy"], ed.options["mb_dz"]], bool(ed.options["mb_copy"]))
+	return PartFeatures.move_body_request(str(ed.bodies[0]["body_id"]) if not ed.bodies.is_empty() else "", [ed.options["mb_dx"], ed.options["mb_dy"], ed.options["mb_dz"]], bool(ed.options["mb_copy"]), _rotation_axis(ed), float(ed.options["mb_rot_angle"]))
 
 
 func edits_in_tool() -> bool:
@@ -57,7 +96,7 @@ func edits_in_tool() -> bool:
 
 
 func patch_keys() -> Array:
-	return ["body_id", "delta", "make_copy"]
+	return ["body_id", "delta", "make_copy", "rotation_axis", "rotation_angle_degrees"]
 
 
 func load_from_row(ed, row: Dictionary) -> void:
@@ -66,13 +105,38 @@ func load_from_row(ed, row: Dictionary) -> void:
 	ed.options["mb_dy"] = float(d[1])
 	ed.options["mb_dz"] = float(d[2])
 	ed.options["mb_copy"] = bool(row.get("make_copy", false))
+	ed.options["mb_rot_axis"] = ""
+	ed.options["mb_rot_kept"] = {}
+	var axis: Variant = row.get("rotation_axis")
+	if axis is Dictionary:
+		if (axis as Dictionary).get("fixed_axis") != null:
+			ed.options["mb_rot_axis"] = str(axis["fixed_axis"])
+		else:
+			ed.options["mb_rot_kept"] = PartFeatures.compact_ref(axis) # (an edge, a face's axis or a sketch line: shown, kept as it is)
+		ed.options["mb_rot_angle"] = float(row.get("rotation_angle_degrees", 0.0))
 	var b := str(row.get("body_id", ""))
 	ed.bodies = [{"kind": "body", "body_id": b, "index": -1, "key": "solid:%s" % b}]
 
 
 func summary(f: Dictionary, _features: Array) -> String:
 	var d: Array = f.get("delta", [0, 0, 0])
-	return "by (%s, %s, %s)%s" % [d[0], d[1], d[2], ", copy" if bool(f.get("make_copy", false)) else ""]
+	var turn := ""
+	if f.get("rotation_axis") is Dictionary:
+		turn = ", turned %s deg about %s" % [String.num(float(f.get("rotation_angle_degrees", 0.0)), 2).rstrip("0").rstrip("."), axis_text(f["rotation_axis"])]
+	return "by (%s, %s, %s)%s%s" % [d[0], d[1], d[2], turn, ", copy" if bool(f.get("make_copy", false)) else ""]
+
+
+static func axis_text(ref: Dictionary) -> String:
+	## An AxisRef in words (docs/origin-scope.md section 4.2): the Origin's X / Y / Z axis, an edge, a cylinder face's axis or a sketch line.
+	if ref.get("fixed_axis") != null:
+		return "the %s axis" % str(ref["fixed_axis"]).to_upper()
+	if ref.get("edge_ref") != null:
+		return "an edge"
+	if ref.get("face_ref") != null:
+		return "a round face's axis"
+	if ref.get("sketch_line_ref") != null:
+		return "a sketch line"
+	return "an axis"
 
 
 func done_text() -> String:

@@ -51,8 +51,24 @@ static func extrude_request(sketch_feature_id: String, boss: bool, start_distanc
 	return _good("extrude-features", body)
 
 
+static func compact_ref(ref: Dictionary) -> Dictionary:
+	## An AxisRef as the backend answered it has every kind as a key, the unused ones null ({"fixed_axis": null, "edge_ref": {...}, ...}): kept as made and sent back, only the kind that is set.
+	var out := {}
+	for key in ref:
+		if ref[key] != null:
+			out[key] = (ref[key] as Dictionary).duplicate(true) if ref[key] is Dictionary else ref[key]
+	return out
+
+
+static func axis_of(sketch_id: String, axis_line_id: String) -> Dictionary:
+	## The AxisRef of a Revolve's axis: `{fixed_axis}` for an Origin axis ("origin:x" / "origin:y" / "origin:z", picked in 3D, O5b), else `{sketch_line_ref}` for a line of a sketch.
+	if axis_line_id.begins_with("origin:"):
+		return {"fixed_axis": axis_line_id.trim_prefix("origin:")}
+	return {"sketch_line_ref": {"sketch_id": sketch_id, "entity_type": "line", "entity_id": axis_line_id}}
+
+
 static func revolve_request(sketch_feature_id: String, sketch_id: String, axis_line_id: String, angle: float, boss: bool, target_body_ids: Array, extra: Dictionary = {}) -> Dictionary:
-	## Spins the sketch's closed profile `angle` degrees (0-360) about one of the sketch's lines, sent as `axis` ({sketch_line_ref}). Same Boss / Cut rule as extrude. `extra` may hold
+	## Spins the sketch's closed profile `angle` degrees (0-360) about one of the sketch's lines, sent as `axis` ({sketch_line_ref}), or about an Origin axis ({fixed_axis}: `axis_line_id` "origin:z"; it has to lie in the sketch's plane). Same Boss / Cut rule as extrude. `extra` may hold
 	## `thickness` (a thin wall, > 0) and `thickness_direction`: a closed profile's wall reads against its material, an open chain's (outward = away
 	## from the axis, inward = toward it) against the axis.
 	if not boss and target_body_ids.is_empty():
@@ -65,7 +81,7 @@ static func revolve_request(sketch_feature_id: String, sketch_id: String, axis_l
 		return _bad("The wall thickness has to be bigger than zero.")
 	var body := {
 		"sketch_feature_id": sketch_feature_id,
-		"axis": {"sketch_line_ref": {"sketch_id": sketch_id, "entity_type": "line", "entity_id": axis_line_id}}, # (an axis reference since DIDSA-CAD's origin work: also an Origin axis, picked in O5b; the old `axis_ref` is gone)
+		"axis": axis_of(sketch_id, axis_line_id), # (an axis reference since DIDSA-CAD's origin work: a sketch line, or since O5b an Origin axis; the old `axis_ref` is gone)
 		"angle": angle,
 		"mode": "boss" if boss else "cut",
 		"target_body_ids": target_body_ids}
@@ -292,12 +308,14 @@ static func split_request(target_body_id: String, plane_ref: Dictionary) -> Dict
 	return _good("split-features", {"target_body_id": target_body_id, "tool": {"plane_ref": plane_ref}})
 
 
-static func move_face_request(face_refs: Array, offset: float, direction_axis: String = "") -> Dictionary:
+static func move_face_request(face_refs: Array, offset: float, direction_axis: String = "", direction_ref: Dictionary = {}) -> Dictionary:
 	## Pushes (or pulls) the picked faces of one body by `offset` mm: along each face's own normal, or (with `direction_axis` "x" / "y" / "z") along that world axis.
 	if face_refs.is_empty():
 		return _bad("Pick the faces to move first.")
 	if is_zero_approx(offset):
 		return _bad("The distance can't be zero.")
+	if not direction_ref.is_empty():
+		return _good("move-face-features", {"face_refs": face_refs, "direction_ref": direction_ref, "direction_distance": offset}) # (a direction made elsewhere: an edge, a face's axis, a sketch line, kept as read)
 	if direction_axis != "":
 		if not direction_axis in ["x", "y", "z"]:
 			return _bad("A direction from a sketch line can't be set here yet; use X, Y or Z.")
@@ -311,12 +329,20 @@ static func delete_face_request(face_refs: Array) -> Dictionary:
 	return _good("delete-face-features", {"face_refs": face_refs})
 
 
-static func move_body_request(body_id: String, delta: Array, make_copy: bool) -> Dictionary:
+static func move_body_request(body_id: String, delta: Array, make_copy: bool, rotation_axis: Dictionary = {}, rotation_angle: float = 0.0) -> Dictionary:
+	## Moves a body by `delta` mm and / or turns it `rotation_angle` degrees about `rotation_axis` (an AxisRef: an Origin axis {fixed_axis} picked in 3D, O5b, or one made elsewhere that is kept as it was).
 	if body_id == "":
 		return _bad("Pick the body to move first.")
-	if is_zero_approx(float(delta[0])) and is_zero_approx(float(delta[1])) and is_zero_approx(float(delta[2])):
-		return _bad("Move it by something: set X, Y or Z.")
-	return _good("move-body-features", {"body_id": body_id, "delta": [float(delta[0]), float(delta[1]), float(delta[2])], "make_copy": make_copy})
+	var turned := not rotation_axis.is_empty()
+	if turned and is_zero_approx(rotation_angle):
+		return _bad("Set the angle to turn it by, or take the axis off.")
+	if not turned and is_zero_approx(float(delta[0])) and is_zero_approx(float(delta[1])) and is_zero_approx(float(delta[2])):
+		return _bad("Move it by something: set X, Y or Z, or turn it about an axis.")
+	var body := {"body_id": body_id, "delta": [float(delta[0]), float(delta[1]), float(delta[2])], "make_copy": make_copy}
+	if turned:
+		body["rotation_axis"] = rotation_axis
+		body["rotation_angle_degrees"] = rotation_angle
+	return _good("move-body-features", body)
 
 
 static func scale_body_request(body_id: String, factor: float) -> Dictionary:

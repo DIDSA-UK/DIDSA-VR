@@ -31,6 +31,7 @@ signal result_changed()
 
 const API_PREFIX := "/document"
 const MeshIdentity := preload("res://scripts/mesh_identity.gd")
+const OriginPick := preload("res://scripts/origin_pick.gd")
 
 var active := false ## wrist tablet's "Measure tool" toggle
 var backend_url := ""
@@ -89,6 +90,8 @@ func picked_entities() -> Array:
 	## [{part, kind, body_id, index, face_index, key}] for face_highlight.gd, in pick order (a face, edge or vertex).
 	var out := []
 	for p in _picks:
+		if p.has("origin_item"):
+			continue # (an Origin item is no face, edge or corner: world_origin.gd lights it)
 		var entity: Dictionary = (p.get("entity", {}) as Dictionary).duplicate()
 		entity["part"] = p.get("part")
 		if not entity.has("face_index"):
@@ -166,6 +169,61 @@ func try_pick(part: Node3D, face_index: int, entity: Dictionary = {}, hit_point:
 	await _run_measure()
 
 
+func try_pick_origin(part: Node3D, item: String, hit_point: Vector3 = Vector3.INF, root_part_id: String = "") -> void:
+	## O5b (docs/origin-scope.md sections 7 and 10, D5): an Origin point or axis of a placed component (`part`), or of the assembly itself (`part` null: occurrence "", the root Part
+	## `root_part_id`) is measured with `origin_item` where a face, edge or corner is measured with `subshape_ref` (DIDSA-CAD O3a: the Origin is analytic - an axis is an infinite
+	## line, a plane an infinite plane - and against a picked face, edge or corner the picked side stays finite). A third pick starts afresh, as try_pick does.
+	if part == null:
+		await pick_origin_item(root_part_id, "", item, "Assembly origin", null, hit_point)
+		return
+	var occ_ref := MeshIdentity.occurrence_ref_for(part)
+	if occ_ref.is_empty():
+		if active and not local_only:
+			_status = "This part has no backend identity yet (not loaded from the backend)."
+			picks_changed.emit()
+		return
+	await pick_origin_item(str(occ_ref["owner_part_id"]), str(occ_ref["occurrence_id"]), item, str(part.name), part, hit_point)
+
+
+func pick_origin_item(owner_id: String, occurrence_id: String, item: String, label: String, part: Node3D = null, hit_point: Vector3 = Vector3.INF) -> bool:
+	## The same pick by occurrence id: a tree row's Origin item (occurrence_tree_view.gd) comes in here. True when it counted.
+	if not active or local_only or OriginPick.measure_item(item) == "":
+		return false
+	if _picks.size() >= 2:
+		clear_picks()
+	if owner_id == "":
+		_status = "No assembly is loaded to measure."
+		picks_changed.emit()
+		return false
+	if not _picks.is_empty() and owner_id != _owner_part_id:
+		_status = "Both entities must belong to the same loaded assembly."
+		picks_changed.emit()
+		return false
+	_picks.append({
+		"occurrence_id": occurrence_id,
+		"origin_item": item,
+		"label": "%s (%s)" % [label, str(OriginPick.LABELS.get(item, item)).to_lower()],
+		"part": part,
+		"face_index": -1,
+		"entity": {},
+		"hit_local": part.to_local(hit_point) if part != null and hit_point.is_finite() and part.is_inside_tree() else Vector3.INF,
+	})
+	_owner_part_id = owner_id
+	_status = ""
+	picks_changed.emit()
+	await _run_measure()
+	return true
+
+
+func picked_origins() -> Array:
+	## [{part, occurrence_id, item}] for the Origin picks (world_origin.gd keeps them drawn and lit; `part` is null for the assembly's own).
+	var out := []
+	for p in _picks:
+		if p.has("origin_item"):
+			out.append({"part": p.get("part"), "occurrence_id": str(p["occurrence_id"]), "item": str(p["origin_item"])})
+	return out
+
+
 func _try_pick_local(part: Node3D, face_index: int, hit_point: Vector3) -> void:
 	## P4, an observer's own view: the pick is where the laser touched. No identity is needed (there is no server to name a face to), only the spot; the second pick gives the
 	## straight-line distance and the offset along each world axis, in millimetres of the model. Nothing is sent anywhere.
@@ -207,6 +265,13 @@ func _validate_pick(occ_ref: Dictionary, subshape: Dictionary) -> String:
 	return ""
 
 
+static func entity_ref(pick: Dictionary) -> Dictionary:
+	## Pure - one MeasureEntityRef: {occurrence_id, subshape_ref}, or {occurrence_id, origin_item} for an Origin pick (exactly one of the two, the backend's rule).
+	if pick.has("origin_item"):
+		return {"occurrence_id": pick["occurrence_id"], "origin_item": OriginPick.measure_item(str(pick["origin_item"]))}
+	return {"occurrence_id": pick["occurrence_id"], "subshape_ref": pick["subshape_ref"]}
+
+
 func _run_measure() -> void:
 	## A fresh token per call: if a *later* pick (and so a later call to this
 	## same function) completes and bumps _measure_token before this one's
@@ -221,7 +286,7 @@ func _run_measure() -> void:
 	_busy = true
 	var refs := []
 	for p in _picks:
-		refs.append({"occurrence_id": p["occurrence_id"], "subshape_ref": p["subshape_ref"]})
+		refs.append(entity_ref(p))
 	var api_result := await _api_request(HTTPClient.METHOD_POST, "/parts/%s/measure" % _owner_part_id, {"refs": refs})
 	if my_token != _measure_token:
 		return # superseded by a later pick/clear while this request was in flight

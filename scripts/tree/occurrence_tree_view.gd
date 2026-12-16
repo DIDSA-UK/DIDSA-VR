@@ -21,6 +21,7 @@ const ROW_HEIGHT := 56.0
 const REFRESH_DELAY_S := 0.4 ## live refresh: a burst of changes (a mate, then its solve) is one refresh
 const Scope := preload("res://scripts/tree/occurrence_tree_scope.gd")
 const Items := preload("res://scripts/tree/occurrence_tree_items.gd") ## D8: the level folders' items, the hover, the leader line and Frame (pure)
+const OriginPick := preload("res://scripts/origin_pick.gd") ## O5b: an Origin row's item and owner, and what a pick of it is on the wire
 const Cues := preload("res://scripts/tree/occurrence_tree_cues.gd") ## D8: the hover light, the leader line, Frame's comfort pulse (drawn in the world)
 const Nav := preload("res://scripts/session/session_navigation.gd") ## (yaw_of: Frame turns you as Go to presenter does)
 const LASER_TOOLS := ["mates_tool_active", "measure_tool_active", "hide_tool_active", "paint_active", "drive_tool_active"] ## a hand whose laser one of these owns: no hover linking
@@ -1024,7 +1025,7 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 			_show_arrow(arrow, false, false)
 			folder.visible = false
 			nb.visible = true
-			nb.toggle_mode = false # (read-only: pressing it selects nothing and offers nothing)
+			nb.toggle_mode = false # (read-only: pressing it selects nothing and offers nothing, except while the Mates tool or Measure is picking: O5b, D5)
 			nb.set_pressed_no_signal(false)
 			nb.icon = UiIcons.texture(ORIGIN_ITEM_ICONS.get(str(srow["kind"]), "feat_plane"), 28)
 			nb.text = str(srow["label"])
@@ -1223,6 +1224,48 @@ func _on_line_name(line: HBoxContainer) -> void:
 		_open_touched = true
 		_toggle_ufolder(str(d["srow"]["key"])) # (E4: the Origin's name opens it, as a folder's)
 		_store_open_keys()
+	elif str(d["kind"]) == "plane":
+		_on_origin_item_pressed(d)
+
+
+func origin_pick_tool() -> Object:
+	## O5b, owner decision D5: the tool an Origin row is picked for, or null. The rows of any part's Origin are read-only EXCEPT while the Mates tool (a mate's side) or Measure is
+	## picking; a feature picker (the design table's) keeps them locked, as a feature can only reference its own part's.
+	if _main == null or not is_instance_valid(_main):
+		return null
+	var mates = _main.get("_mates_tool")
+	if mates != null and bool(mates.get("active")):
+		return mates
+	var measure = _main.get("_measure_tool")
+	if measure != null and bool(measure.get("active")) and not bool(measure.get("local_only")):
+		return measure
+	return null
+
+
+func _on_origin_item_pressed(d: Dictionary) -> void:
+	## A press on an Origin row (the point, an axis or a plane of the assembly's own Origin or a component's): with the Mates tool or Measure picking it is the next pick, with
+	## the row's own occurrence id; with neither the row stays read-only and says what would make it pickable.
+	var key := str(d["srow"]["key"])
+	var item := OriginPick.item_of_key(key)
+	if item == "":
+		return
+	var tool := origin_pick_tool()
+	if tool == null:
+		_set_status("An Origin is read-only here. Turn on the Mates tool or Measure to pick it.")
+		return
+	var occ := OriginPick.owner_of_key(key)
+	var label := "Assembly origin"
+	if occ != "" and not _tree.is_empty():
+		var found := Model.find_row(_tree[0]["children"] as Array, occ.split("/") as Array)
+		label = str(found.get("name", occ)) if not found.is_empty() else occ
+	if tool.has_method("pick_origin_item") and tool == _main.get("_mates_tool"):
+		if tool.pick_origin_item(_root_part_id, occ, item, label):
+			_set_status("")
+		else:
+			_set_status(str(tool.status_text()))
+	else:
+		await tool.pick_origin_item(_root_part_id, occ, item, label)
+		_set_status("")
 
 
 func _on_line_eye(line: HBoxContainer) -> void:
@@ -2497,7 +2540,9 @@ func _rebuild_bar() -> void:
 	var manager = _main.get("room_manager") if _main != null and scope.offers_room else null
 	var room := room_action(row, manager)
 	var nodes: Array = scope.row_nodes(_main, row.get("path", []))
-	var ctx := {"has_nodes": not nodes.is_empty(), "hidden": scope.row_hidden(_main, row.get("path", [])), "room_text": str(room.get("text", ""))}
+	var mates_for_bar = _main.get("_mates_tool") if _main != null else null
+	var ctx := {"has_nodes": not nodes.is_empty(), "hidden": scope.row_hidden(_main, row.get("path", [])), "room_text": str(room.get("text", "")),
+		"relaxed": mates_for_bar != null and mates_for_bar.has_method("in_sandbox") and bool(mates_for_bar.in_sandbox())}
 	var greyed: PackedStringArray = []
 	var extras: Array = scope.extra_actions(_main, row)
 	var extra_why := ""
@@ -2505,6 +2550,8 @@ func _rebuild_bar() -> void:
 		extra_why = str(extras[0]["why"]) # (Table and Bring greyed for one reason: said once, "Table, Bring: ...", so the hint stays short on the PARTS tab's narrow bar)
 		greyed.append("%s: %s" % [", ".join(PackedStringArray(extras.map(func(a) -> String: return str(a["label"])))), extra_why])
 	var actions: Array = Model.actions_for(row, ctx)
+	if str(scope.kind) != "world":
+		actions = actions.filter(func(a) -> bool: return str(a["id"]) != "mate_origin") # (O5b: Mate to origin is the World tree's; the table's PARTS tab and a room's tree keep their bars, which have no room for another label)
 	var at_delete := actions.map(func(a) -> String: return str(a["id"])).find("delete")
 	for fa in _folder_row_actions(row): # (D9: before Delete, which stays the bar's last button)
 		actions.insert(at_delete if at_delete >= 0 else actions.size(), fa)
@@ -3087,6 +3134,15 @@ func _on_bar_action(action_id: String, row: Dictionary, room: Dictionary) -> voi
 			if mates != null and await mates.toggle_fixed_occurrence(owner, occ, label):
 				row["fixed"] = mates.group_fixed(owner, occ)
 				note_fixed_changed(path, bool(row["fixed"]))
+		"mate_origin":
+			var mates_o = _main.get("_mates_tool")
+			if mates_o != null:
+				var made: Dictionary = await mates_o.mate_to_origin(owner, occ, label)
+				if bool(made.get("ok", false)):
+					_set_status("%s is mated to the origin." % label)
+					request_refresh()
+				else:
+					_set_status("Couldn't mate %s to the origin: %s." % [label, str(made.get("error", ""))])
 		"hide":
 			scope.set_row_visible(_main, path, scope.row_hidden(_main, path), label)
 			_rebuild_rows()
