@@ -47,6 +47,11 @@ func on_plane_picked(_ed, _spec: Dictionary) -> void:
 	pass
 
 
+func on_origin_pick(_ed, _axis: String) -> void:
+	## the laser just picked an Origin axis ("x" / "y" / "z") for the tool, after it asked for one (table_editor.gd start_origin_pick)
+	pass
+
+
 func on_pick(_ed, _kind: String) -> void:
 	## the laser just picked something of this kind ("edge", "vertex") for the tool (a tool that needs one kind, then another, moves the pick on here)
 	pass

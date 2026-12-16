@@ -280,7 +280,7 @@ func _initialize() -> void:
 
 	var ctx := {"has_nodes": true, "hidden": false, "room_text": "Room"}
 	var nested: Array = Model.actions_for(rows[0], ctx)
-	check("a nested row gets Fix, Hide, Isolate, Rename, Room and Delete, in that order", nested.map(func(a): return a["id"]) == ["fix", "hide", "isolate", "rename", "room", "delete"] and action(nested, "fix")["label"] == "Fix")
+	check("a nested row gets Fix, Hide, Isolate, Mate to origin, Rename, Room and Delete, in that order", nested.map(func(a): return a["id"]) == ["fix", "hide", "isolate", "mate_origin", "rename", "room", "delete"] and action(nested, "fix")["label"] == "Fix")
 	check("a fixed row's action reads Float; a hidden row's reads Show", action(Model.actions_for(rows[1], ctx), "fix")["label"] == "Float" and action(Model.actions_for(rows[0], {"has_nodes": true, "hidden": true}), "hide")["label"] == "Show")
 	var root_actions: Array = Model.actions_for({"id": "", "path": []}, {"has_nodes": true})
 	check("the root row can't be fixed, renamed or deleted, and says why; it can be hidden and isolated", not action(root_actions, "fix")["enabled"] and str(action(root_actions, "fix")["why"]) != "" and not action(root_actions, "rename")["enabled"] and not action(root_actions, "delete")["enabled"] and action(root_actions, "hide")["enabled"] and action(root_actions, "isolate")["enabled"] and action(root_actions, "room").is_empty())

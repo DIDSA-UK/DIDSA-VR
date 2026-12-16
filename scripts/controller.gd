@@ -79,6 +79,8 @@ var mates_tool_active := false ## wrist tablet's Mates tab: trigger picks a mate
 var mates_tool = null ## set by main.gd; a shared mates_tool.gd instance
 var measure_tool_active := false ## wrist tablet's Measure tab: trigger picks a measure entity instead of selecting/hiding
 var measure_tool = null ## set by main.gd; a shared measure_tool.gd instance
+var world_origin = null ## set by main.gd; world_origin.gd: the Origin point and axes of the components in hand, drawn and hit while Mates or Measure picks (O5b)
+var _origin_hover := {} ## what the laser is on among those (world_origin.hover), refreshed every frame the Mates or Measure tool is on: {part, item, point, distance} or {}
 var drive_tool_active := false ## the Drive tool (tablet / wheel): trigger picks the axis to turn a part about; on the tool hand (wheel_enabled) the stick is the throttle, A keeps it going, B stops
 var drive_tool = null ## set by main.gd; the shared drive_tool.gd instance
 var paint_active := false ## the Appearance tool (tool wheel / tablet): a trigger click paints the body under the laser, a hold opens the paint breadcrumb
@@ -1257,6 +1259,10 @@ func _try_pick_mate_entity() -> void:
 	## try_pick() for validation (same-part, cross-assembly, no face
 	## identity, etc.).
 	var hit := _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance)
+	var origin_hit := _origin_under_laser(hit)
+	if not origin_hit.is_empty() and mates_tool != null:
+		mates_tool.try_pick_origin(origin_hit.get("part"), str(origin_hit["item"]), origin_hit["point"]) # (O5b: a point or an axis of a component's, or the assembly's, Origin)
+		return
 	var part: Node3D = hit.get("part")
 	if part == null or mates_tool == null:
 		return
@@ -1268,6 +1274,10 @@ func _try_pick_measure_entity() -> void:
 	## see that script's own try_pick()/_validate_pick() for its (looser
 	## than Mates') validation.
 	var hit := _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance)
+	var origin_hit := _origin_under_laser(hit)
+	if not origin_hit.is_empty() and measure_tool != null and not bool(measure_tool.get("local_only")):
+		measure_tool.try_pick_origin(origin_hit.get("part"), str(origin_hit["item"]), origin_hit["point"], _world_root()) # (O5b: measured as `origin_item`)
+		return
 	var part: Node3D = hit.get("part")
 	if part == null or measure_tool == null:
 		return
@@ -1281,6 +1291,17 @@ func _try_pick_drive_axis() -> void:
 	if part == null or drive_tool == null:
 		return
 	drive_tool.try_pick(part, hit.get("face_index", -1), _mate_entity(hit), hit.get("point", Vector3.INF))
+
+
+func _origin_under_laser(hit: Dictionary) -> Dictionary:
+	## O5b: the Origin item (point or axis) of the assembly or of the component under the laser / selected that the laser is on, nearer than the face it also meets: {part, item, point,
+	## distance} or {}. Nothing without a world_origin (a view-only build) or on an observer's own view (no backend to name the Origin to).
+	if world_origin == null or not is_inside_tree() or view_only:
+		return {}
+	var part: Node3D = hit.get("part")
+	var from := global_transform.origin
+	var distance := from.distance_to(hit["point"]) if hit.has("point") else -1.0
+	return world_origin.hover(self, from, -global_transform.basis.z.normalized(), part, distance, selected_node)
 
 
 func _mate_entity(hit: Dictionary) -> Dictionary:
@@ -1352,6 +1373,9 @@ func _update_aim_hover() -> void:
 	var hit := {}
 	if ((parts_enabled and laser_select_enabled) or hide_tool_active or paint_active or mates_tool_active or measure_tool_active or drive_tool_active) and held_node == null:
 		hit = _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance)
+	_origin_hover = _origin_under_laser(hit) if (mates_tool_active or measure_tool_active) and held_node == null else {}
+	if world_origin != null and not (mates_tool_active or measure_tool_active):
+		world_origin.release(self) # (no picking tool on this hand: its Origins are not wanted)
 	if face_highlight != null and paint_active and not mates_tool_active and not measure_tool_active and not drive_tool_active:
 		# The Appearance tool: outline the body a click would paint (the outline only, no colour, so sweeping across a model doesn't flicker).
 		_set_aim_hover(null, Vector3.ZERO)
@@ -1361,7 +1385,9 @@ func _update_aim_hover() -> void:
 		# A pick takes one CAD face (Mates) or face / edge / vertex (Measure), so light up just that, not the
 		# whole mesh (which says nothing about what the trigger is about to take).
 		_set_aim_hover(null, Vector3.ZERO)
-		if measure_tool_active:
+		if not _origin_hover.is_empty():
+			face_highlight.set_hover_entity(self, null, {}) # (the laser is on an Origin item, not on a face: world_origin.gd lights that)
+		elif measure_tool_active:
 			face_highlight.set_hover_entity(self, hit.get("part"), _measure_entity(hit))
 		else:
 			var mate_entity := _mate_entity(hit)

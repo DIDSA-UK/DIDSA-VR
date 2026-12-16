@@ -266,7 +266,12 @@ var highlight_id := "" ## the mate selected on the tablet ("" = none), or a tree
 var request_hook := Callable() ## tests only: (method, path, body) -> {ok, code, json, error}, answered instead of the backend
 var highlight_external := false ## the highlight is a tree's (highlight_resolved): highlight_id is not one of `mates`, so a re-read of them does not clear it
 var _highlight_entries: Array = []
+var _highlight_origins: Array = [] ## O5b: the Origin items the selected mate names (highlight_for's `origins`)
 var _pulse_sources: Array = []
+
+
+func mate_highlight_origins() -> Array:
+	return _highlight_origins
 
 
 func mate_highlight_entries() -> Array:
@@ -284,6 +289,7 @@ static func highlight_for(mate: Dictionary, nodes: Array, resolve: Callable = Ca
 	var entries: Array = []
 	var parts: Array = []
 	var skipped: Array = []
+	var origins: Array = [] ## O5b: the Origin items a mate names ({part (null: the assembly's), occurrence_id, item, colour_slot}): world_origin.gd lights them
 	var refs: Array = mate.get("references", [])
 	for side in refs.size():
 		var ref = refs[side]
@@ -301,11 +307,48 @@ static func highlight_for(mate: Dictionary, nodes: Array, resolve: Callable = Ca
 					_add_entity(entries, parts, skipped, nodes, occ_for, plane["face_ref"], side, resolve)
 				else:
 					skipped.append("a plane")
-		elif ref.get("plane_ref") != null:
-			skipped.append("a plane")
-		elif ref.get("point_ref") != null:
-			skipped.append("a point")
-	return {"entries": entries, "parts": parts, "skipped": skipped}
+		elif ref.get("plane_ref") is Dictionary:
+			var plane: Dictionary = ref["plane_ref"]
+			if plane.get("face_ref") is Dictionary:
+				_add_entity(entries, parts, skipped, nodes, occ, plane["face_ref"], side, resolve)
+			elif plane.get("fixed_plane") != null:
+				_add_origin(origins, skipped, nodes, occ, str(plane["fixed_plane"]), side, resolve)
+			else:
+				skipped.append("a plane")
+		elif ref.get("point_ref") is Dictionary:
+			var point: Dictionary = ref["point_ref"]
+			if point.get("vertex_ref") is Dictionary:
+				_add_entity(entries, parts, skipped, nodes, occ, point["vertex_ref"], side, resolve)
+			elif point.get("fixed_point") != null:
+				_add_origin(origins, skipped, nodes, occ, "origin", side, resolve)
+			else:
+				skipped.append("a point")
+		elif ref.get("axis_ref") is Dictionary:
+			var axis: Dictionary = ref["axis_ref"]
+			if axis.get("edge_ref") is Dictionary:
+				_add_entity(entries, parts, skipped, nodes, occ, axis["edge_ref"], side, resolve)
+			elif axis.get("face_ref") is Dictionary:
+				_add_entity(entries, parts, skipped, nodes, occ, axis["face_ref"], side, resolve)
+			elif axis.get("fixed_axis") != null:
+				_add_origin(origins, skipped, nodes, occ, str(axis["fixed_axis"]), side, resolve)
+			else:
+				skipped.append("a sketch line") # (an axis along a sketch's line: no face or edge of the part to light)
+	return {"entries": entries, "parts": parts, "skipped": skipped, "origins": origins}
+
+
+static func _add_origin(origins: Array, skipped: Array, nodes: Array, occurrence_id: String, item: String, side: int, resolve: Callable = Callable()) -> void:
+	## An Origin item a mate names (`fixed_point` / `fixed_axis` / `fixed_plane`). The assembly's own (occurrence "") has no node of its own; a placed one is found as a face is.
+	## An Origin PLANE is not drawn in the world (O5b draws the point and the axes), so it is said to be skipped.
+	if item in OriginPick.PLANES:
+		skipped.append("an Origin plane")
+		return
+	var part: Node3D = null
+	if occurrence_id != "":
+		part = resolve.call(occurrence_id) if resolve.is_valid() else _node_for(nodes, occurrence_id)
+		if part == null:
+			skipped.append("a part that is not on screen")
+			return
+	origins.append({"part": part, "occurrence_id": occurrence_id, "item": item, "colour_slot": side})
 
 
 static func _add_entity(entries: Array, parts: Array, skipped: Array, nodes: Array, occurrence_id: String, subshape: Dictionary, side: int, resolve: Callable = Callable()) -> void:
@@ -378,6 +421,7 @@ func highlight_mate(mate_id: String, camera: Camera3D = null) -> bool:
 		picks_changed.emit()
 	highlight_id = mate_id
 	_highlight_entries = result["entries"]
+	_highlight_origins = result["origins"]
 	highlight_changed.emit()
 	if camera != null:
 		for part in result["parts"]:
@@ -388,7 +432,7 @@ func highlight_mate(mate_id: String, camera: Camera3D = null) -> bool:
 				picks_changed.emit() # the tablet's status line reads status_text()
 				break
 	_pulse(result["entries"])
-	return not _highlight_entries.is_empty()
+	return not _highlight_entries.is_empty() or not _highlight_origins.is_empty()
 
 
 func highlight_resolved(key: String, mate: Dictionary, nodes: Array, resolve: Callable) -> bool:
@@ -403,18 +447,20 @@ func highlight_resolved(key: String, mate: Dictionary, nodes: Array, resolve: Ca
 	highlight_id = key
 	highlight_external = true
 	_highlight_entries = result["entries"]
+	_highlight_origins = result["origins"]
 	highlight_changed.emit()
 	_pulse(result["entries"])
-	return not _highlight_entries.is_empty()
+	return not _highlight_entries.is_empty() or not _highlight_origins.is_empty()
 
 
 func clear_highlight(announce: bool = true) -> void:
 	_stop_pulse()
 	highlight_external = false
-	if highlight_id == "" and _highlight_entries.is_empty():
+	if highlight_id == "" and _highlight_entries.is_empty() and _highlight_origins.is_empty():
 		return
 	highlight_id = ""
 	_highlight_entries = []
+	_highlight_origins = []
 	if announce:
 		highlight_changed.emit()
 
@@ -604,6 +650,8 @@ func picked_entities() -> Array:
 	var out := []
 	for i in _picks.size():
 		var p: Dictionary = _picks[i]
+		if is_origin_pick(p):
+			continue # (an Origin item is no face, edge or corner: world_origin.gd lights it)
 		var entity: Dictionary = (p.get("entity", {}) as Dictionary).duplicate()
 		entity["part"] = p.get("part")
 		if is_multi():
@@ -727,6 +775,109 @@ func try_pick(part: Node3D, face_index: int, entity: Dictionary = {}, hit_point 
 	picks_changed.emit()
 
 
+# --- O5b (docs/origin-scope.md section 8, owner decision D5): the Origin of a placed component, or of the assembly, as a mate's side ---------------------------------
+
+const OriginPick := preload("res://scripts/origin_pick.gd")
+const ORIGIN_TYPES_REFUSED := "A gear, rack-and-pinion, screw or limit mate is made from the round and straight faces of the parts, not from an Origin."
+
+
+static func origin_subshape(item: String) -> Dictionary:
+	## What an Origin pick keeps where a face pick keeps its `subshape_ref`: never sent as it is (build_create_payload turns it into a point_ref / axis_ref / plane_ref).
+	return {"origin_item": item}
+
+
+static func is_origin_pick(pick: Dictionary) -> bool:
+	return (pick.get("subshape_ref", {}) as Dictionary).has("origin_item")
+
+
+static func pick_reference(pick: Dictionary) -> Dictionary:
+	## Pure - the wire reference of one pick: a face, edge or corner's {occurrence_id, subshape_ref}, or an Origin item's {occurrence_id, point_ref | axis_ref | plane_ref}.
+	if is_origin_pick(pick):
+		var ref: Dictionary = OriginPick.wire_ref(str(pick["subshape_ref"]["origin_item"]))
+		ref["occurrence_id"] = pick["occurrence_id"]
+		return ref
+	return {"occurrence_id": pick["occurrence_id"], "subshape_ref": pick["subshape_ref"]}
+
+
+func try_pick_origin(part: Node3D, item: String, hit_point := Vector3.INF) -> void:
+	## controller.gd's trigger on an Origin point or axis drawn on a placed component (part != null) or on the assembly's own (part == null; world_origin.gd). The trigger on a tree
+	## row's Origin item comes in through pick_origin_item with the row's own occurrence id.
+	if part == null:
+		pick_origin_item(_current_owner_part_id, "", item, "Assembly origin", null, hit_point)
+		return
+	var occ_ref := MeshIdentity.occurrence_ref_for(part)
+	if occ_ref.is_empty():
+		_status = "This part has no backend identity yet (not loaded from the backend)."
+		picks_changed.emit()
+		return
+	var copy_ref := copy_occurrence_ref(part)
+	if not copy_ref.is_empty():
+		occ_ref = copy_ref # (a pattern copy: by its own segment, as a face pick does; its node's own occurrence_id is "")
+	elif str(occ_ref.get("occurrence_id", "")) == "":
+		pick_origin_item(str(occ_ref["owner_part_id"]), "", item, "Assembly origin", null, hit_point)
+		return
+	pick_origin_item(str(occ_ref["owner_part_id"]), str(occ_ref["occurrence_id"]), item, label_or(part, str(part.name)), part, hit_point)
+
+
+func pick_origin_item(owner_part_id: String, occurrence_id: String, item: String, label: String, part: Node3D = null, hit_point := Vector3.INF) -> bool:
+	## One Origin item (OriginPick.ITEMS or a plane id) of the occurrence `occurrence_id` of `owner_part_id` ("" = the assembly's own Origin) becomes the next pick. True when it
+	## counted; else the status line says why. A Width mate takes Origin planes only (it has no use for a point or an axis); a gear, rack or limit mate none.
+	if not active or _picks.size() >= pick_target():
+		return false
+	var ref := OriginPick.wire_ref(item)
+	if ref.is_empty():
+		return false
+	clear_highlight()
+	var occ_ref := {"owner_part_id": owner_part_id, "occurrence_id": occurrence_id}
+	var subshape := origin_subshape(item)
+	var rejection := _validate_pick(occ_ref, subshape)
+	if rejection == "":
+		rejection = origin_rejection(item, mate_type, is_multi())
+	if rejection != "":
+		_status = rejection
+		picks_changed.emit()
+		return false
+	_picks.append({
+		"owner_part_id": owner_part_id,
+		"occurrence_id": occurrence_id,
+		"subshape_ref": subshape,
+		"label": "%s: %s" % [label, str(OriginPick.LABELS.get(item, item))],
+		"part": part, # (null for the assembly's own Origin; world_origin.gd draws that one at the assembly's frame)
+		"face_index": -1,
+		"entity": {},
+		"kind": "origin",
+		"pick_point": local_pick_point(part, hit_point) if part != null else [],
+	})
+	_status = ""
+	_width_error = ""
+	reset_branch_choice()
+	if is_multi() and (_picks.size() == 2 or (is_width() and _picks.size() == 4)):
+		_check_width_pair(_picks[_picks.size() - 2], _picks[_picks.size() - 1])
+	else:
+		request_preview()
+	picks_changed.emit()
+	return true
+
+
+static func origin_rejection(item: String, type: String, multi: bool) -> String:
+	## Pure - why an Origin item cannot be a side of this kind of mate, or "". A gear, rack and screw turn about a real axis and a limit mate measures faces: none takes an Origin;
+	## a Width (and a Symmetric) mate is made from planes, so only an Origin PLANE is one.
+	if type in ["gear", "rack_pinion", "screw", "limit_distance", "limit_angle"]:
+		return ORIGIN_TYPES_REFUSED
+	if multi and not (item in OriginPick.PLANES):
+		return "A Width or Symmetric mate is made from planes: pick a face or an Origin plane (from the tree's Origin rows)."
+	return ""
+
+
+func picked_origins() -> Array:
+	## [{part, occurrence_id, item}] for the Origin picks, in pick order (world_origin.gd keeps their Origin drawn and lit; `part` is null for the assembly's own).
+	var out := []
+	for p in _picks:
+		if is_origin_pick(p):
+			out.append({"part": p.get("part"), "occurrence_id": str(p["occurrence_id"]), "item": str(p["subshape_ref"]["origin_item"])})
+	return out
+
+
 static func width_rejection(picks: Array, occ_ref: Dictionary, subshape: Dictionary, symmetric := false) -> String:
 	## Pure - why `subshape` (on `occ_ref`) cannot be the next face of a Width mate that has `picks`, or "". Either pair may be made of two
 	## parts (two loose bars; a plate of two parts); the part(s) to centre just must not be a part of the gap.
@@ -771,7 +922,7 @@ func _validate_pick(occ_ref: Dictionary, subshape: Dictionary) -> String:
 	## Pure, no network — "" means OK, else a user-facing rejection reason.
 	if occ_ref.is_empty():
 		return "This part has no backend identity yet (not loaded from the backend)."
-	if occ_ref.get("occurrence_id", "") == "":
+	if occ_ref.get("occurrence_id", "") == "" and not subshape.has("origin_item"):
 		return "Can't mate the assembly's own root content — pick a placed part."
 	if subshape.is_empty():
 		return "This part has no face identity yet (not loaded from the backend)."
@@ -945,6 +1096,10 @@ func _check_width_pair(first: Dictionary, second: Dictionary) -> void:
 	var seq := _width_seq
 	if backend_url == "" or not is_inside_tree():
 		request_preview()
+		return
+	if is_origin_pick(first) or is_origin_pick(second):
+		request_preview() # (an Origin plane: measure_tool's origin_item answers `faces_parallel` for two planes, but the mate preview refuses a pair that is not, and says why)
+		picks_changed.emit()
 		return
 	var refs := [
 		{"occurrence_id": first["occurrence_id"], "subshape_ref": first["subshape_ref"]},
@@ -1555,7 +1710,7 @@ func build_create_payload(with_branch_changes := false) -> Dictionary:
 		references = width_references(_picks)
 	else:
 		for p in _picks:
-			references.append({"occurrence_id": p["occurrence_id"], "subshape_ref": p["subshape_ref"]})
+			references.append(pick_reference(p))
 	var payload := {
 		"type": width_wire_type(width_offset) if is_width() else ("coincident" if is_symmetric() else mate_type), "references": references,
 		"allow_rotation": mate_allow_rotation,
@@ -1596,7 +1751,14 @@ static func width_wire_type(offset: float) -> String:
 static func symmetric_references(picks: Array) -> Array:
 	## Pure - the two references of three picked faces: [the mid-plane of faces 1 and 2, the mirror plane's face as an ordinary reference].
 	var pair: Dictionary = width_references([picks[0], picks[1], picks[1], picks[1]])[0]
-	return [pair, {"occurrence_id": picks[2]["occurrence_id"], "subshape_ref": picks[2]["subshape_ref"]}]
+	return [pair, pick_reference(picks[2])]
+
+
+static func mid_side(pick: Dictionary) -> Dictionary:
+	## Pure - one side of a mid-plane: a face's {face_ref}, or an Origin plane's {fixed_plane} (O4: the mid-plane takes `fixed_plane`).
+	if is_origin_pick(pick):
+		return {"fixed_plane": str(pick["subshape_ref"]["origin_item"])}
+	return {"face_ref": pick["subshape_ref"]}
 
 
 static func width_references(picks: Array) -> Array:
@@ -1606,7 +1768,7 @@ static func width_references(picks: Array) -> Array:
 	for pair in [[0, 1], [2, 3]]:
 		var a: Dictionary = picks[pair[0]]
 		var b: Dictionary = picks[pair[1]]
-		var midplane := {"a": {"face_ref": a["subshape_ref"]}, "b": {"face_ref": b["subshape_ref"]}}
+		var midplane := {"a": mid_side(a), "b": mid_side(b)}
 		if b["occurrence_id"] != a["occurrence_id"]:
 			midplane["b_occurrence_id"] = b["occurrence_id"]
 		out.append({"occurrence_id": a["occurrence_id"], "midplane": midplane})
@@ -1621,9 +1783,15 @@ func _driven_for_picks() -> String:
 	var order := [0, 1, 2] if is_symmetric() else [2, 3, 0, 1]
 	for i in order:
 		var occ: String = _picks[i]["occurrence_id"]
-		if not is_copy_id(occ) and not bool(occurrences.get(occ, {}).get("fixed", false)):
+		if occ != "" and not is_copy_id(occ) and not bool(occurrences.get(occ, {}).get("fixed", false)): # ("" = the assembly's own Origin: never moved)
 			return occ
-	return _picks[0]["occurrence_id"] if is_symmetric() else _picks[2]["occurrence_id"]
+	var fallback: String = _picks[0]["occurrence_id"] if is_symmetric() else _picks[2]["occurrence_id"]
+	if fallback != "":
+		return fallback # (every candidate grounded or a copy: the backend's order, as it always was)
+	for i in order:
+		if str(_picks[i]["occurrence_id"]) != "":
+			return _picks[i]["occurrence_id"]
+	return fallback
 
 
 func create_mate() -> Dictionary:
@@ -1669,6 +1837,44 @@ func create_mate() -> Dictionary:
 	if not in_sandbox() and driven_fixed:
 		_report("Mate created, but couldn't be applied: that part is grounded (fixed) — Float it first, or mate the other part to it")
 	return {"ok": true, "error": ""}
+
+
+static func mate_to_origin_refusal(fixed: bool, occurrence_id: String, in_relax: bool) -> String:
+	return OriginPick.mate_to_origin_refusal(fixed, occurrence_id, in_relax) ## (the words are origin_pick.gd's: the tree's bar says the same)
+
+
+func mate_to_origin(owner_part_id: String, occurrence_id: String, label: String) -> Dictionary:
+	## Mate to origin (docs/origin-scope.md section 8, D1; DIDSA-CAD O4): three COINCIDENT mates between the component's XY / XZ / YZ planes and the assembly's, solved together
+	## and stored only if they converge (`POST .../occurrences/{id}/mate-to-origin`, 201 with the mates it made), which fully defines the component at the assembly origin (DOF 0).
+	## The first component stays grounded (D1), so a grounded one is refused here before anything is sent. The component's current pose is written first, as create_mate does, so the
+	## solve starts where the part is. Returns {"ok":, "error":, "mates": Array}.
+	var refusal := mate_to_origin_refusal(group_fixed(owner_part_id, occurrence_id), occurrence_id, in_sandbox())
+	if refusal != "":
+		_report("Can't mate %s to the origin: %s." % [label, refusal])
+		return {"ok": false, "error": refusal, "mates": []}
+	if _busy:
+		return {"ok": false, "error": "busy", "mates": []}
+	clear_picks() # (a mate half-made: its preview would be left gliding under this one)
+	_busy = true
+	var part := _find_loaded_part(owner_part_id, occurrence_id)
+	if part != null:
+		var patched := await _api_request(HTTPClient.METHOD_PATCH, "/parts/%s/occurrences/%s" % [owner_part_id, occurrence_id], {"transform": pose_to_json(stored_pose(part))})
+		if not patched["ok"]:
+			_busy = false
+			_report("Couldn't mate %s to the origin: %s" % [label, _friendly_error(patched)])
+			return {"ok": false, "error": _friendly_error(patched), "mates": []}
+	var result := await _api_request(HTTPClient.METHOD_POST, "/parts/%s/occurrences/%s/mate-to-origin" % [owner_part_id, occurrence_id], {})
+	_busy = false
+	if not result["ok"]:
+		_report("Couldn't mate %s to the origin: %s" % [label, _friendly_error(result)])
+		return {"ok": false, "error": _friendly_error(result), "mates": []}
+	document_changed.emit()
+	await _adopt_backend_poses(owner_part_id, "mate %s to the origin" % label)
+	_commit_starts.clear()
+	await refresh_mates(owner_part_id)
+	var made: Array = result["json"] if result["json"] is Array else []
+	_report("%s is mated to the origin (%d mates)." % [label, made.size()])
+	return {"ok": true, "error": "", "mates": made}
 
 
 static func atomic_query(movement: String, occurrence_id: String) -> String:
@@ -2707,6 +2913,10 @@ func _choose_driven(first_occ: String, second_occ: String) -> String:
 	## By convention the second pick is driven, unless it's grounded (a grounded
 	## occurrence can never be the driven side — the backend 422s it) and the
 	## first isn't. A pattern copy is never driven either (it follows its source): the other pick is.
+	if second_occ == "" and first_occ != "":
+		return first_occ # (the assembly's own Origin, O5b: it is the root's, never moved)
+	if first_occ == "" and second_occ != "":
+		return second_occ
 	if is_copy_id(second_occ) and not is_copy_id(first_occ):
 		return first_occ
 	if is_copy_id(first_occ) and not is_copy_id(second_occ):
@@ -2728,6 +2938,8 @@ func _friendly_error(result: Dictionary) -> String:
 		match str(detail.get("type", "")):
 			"occurrence_is_fixed":
 				return "that part is grounded (fixed)"
+			"already_mated_to_origin":
+				return "it is already mated to the origin"
 			"mate_solve_did_not_converge":
 				return "the mates can't all be satisfied from there (over-constrained or conflicting)"
 			"branch_change_needed":

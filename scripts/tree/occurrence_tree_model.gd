@@ -15,6 +15,7 @@ extends RefCounted
 ## display names, grouping, the state slot, problem counts, visible_rows (section 7) and reveal_keys (section 8). tests/occurrence_tree_model.gd runs every case of
 ## tests/fixtures/assembly_tree_vectors.json (a byte-for-byte copy of the file DIDSA-CAD generates) against them.
 
+const OriginPick := preload("res://scripts/origin_pick.gd") ## O5b: Mate to origin's refusal words
 const BuildTree := preload("res://scripts/design_table/build_tree.gd") ## C9: the one naming of a part's features ("Extrude 1"), the design table's
 const KIND_ROOT := "root"
 const KIND_TOP := "top" ## a placed occurrence of the root
@@ -159,6 +160,15 @@ static func actions_for(row: Dictionary, ctx: Dictionary = {}) -> Array:
 	out.append({"id": "hide", "label": "Show" if bool(ctx.get("hidden", false)) else "Hide", "enabled": has_nodes,
 		"why": "" if has_nodes else "nothing of it is on screen"})
 	out.append({"id": "isolate", "label": "Isolate", "enabled": has_nodes, "why": "" if has_nodes else "nothing of it is on screen"})
+	var origin_why := "its file is missing"
+	match kind:
+		KIND_ROOT:
+			origin_why = OriginPick.mate_to_origin_refusal(false, "", false)
+		KIND_NESTED:
+			origin_why = OriginPick.mate_to_origin_refusal(false, "a/b", false)
+		KIND_TOP:
+			origin_why = OriginPick.mate_to_origin_refusal(bool(row.get("fixed", false)), str(row.get("id", "")), bool(ctx.get("relaxed", false)))
+	out.append({"id": "mate_origin", "label": "Mate to origin", "enabled": origin_why == "", "why": origin_why}) # (O5b, docs/origin-scope.md section 8, D1: three COINCIDENT mates to the assembly's planes; a grounded part says Float it first)
 	out.append({"id": "rename", "label": "Rename", "enabled": placed, "why": "" if placed else "only a placed part has its own name"})
 	var room_text := str(ctx.get("room_text", ""))
 	if room_text != "":

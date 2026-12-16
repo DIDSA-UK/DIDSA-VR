@@ -196,3 +196,13 @@ static func rect_from_three(p1: Vector2, p2: Vector2, p3: Vector2) -> Array:
 static func mirrored_end(centre: Vector2, end: Vector2) -> Vector2:
 	## The other end of a line drawn from its middle: the first end reflected through the centre.
 	return centre * 2.0 - end
+
+
+static func axis_in_plane(axis: String, plane: Dictionary) -> bool:
+	## O5b: does the part's world axis ("x" / "y" / "z", through the part origin) lie in this plane ({origin, n, ...} in the part's frame)? The backend's rule for a Revolve axis
+	## (`invalid_axis_ref`, `axis_not_in_sketch_plane`: 1e-6 angular and 1e-6 mm): the axis runs along the plane and the plane passes through the origin.
+	var dirs := {"x": Vector3(1, 0, 0), "y": Vector3(0, 1, 0), "z": Vector3(0, 0, 1)}
+	if not dirs.has(axis) or not (plane.get("n") is Vector3) or not (plane.get("origin") is Vector3):
+		return false
+	var n: Vector3 = (plane["n"] as Vector3).normalized()
+	return absf((dirs[axis] as Vector3).dot(n)) <= 1e-6 and absf(((plane["origin"] as Vector3)).dot(n)) <= 1e-6

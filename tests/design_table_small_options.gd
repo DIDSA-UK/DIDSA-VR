@@ -77,7 +77,7 @@ func _initialize() -> void:
 	mf.load_from_row(ed, {"type": "move_face", "face_refs": [PartFeatures.face_ref("body_box", 2)], "offset_distance": null, "delta": null, "direction_ref": {"fixed_axis": "z", "sketch_line_ref": null}, "direction_distance": 7.0})
 	print("SMOKE Edit loads an axis row: Z, 7 mm: ", str(ed.options["mf_dir"]) == "z" and float(ed.options["mf_offset"]) == 7.0 and not bool(ed.options["mf_flip"]))
 	mf.load_from_row(ed, {"type": "move_face", "face_refs": [PartFeatures.face_ref("body_box", 2)], "offset_distance": null, "delta": null, "direction_ref": {"fixed_axis": null, "sketch_line_ref": {"sketch_id": "s", "entity_type": "line", "entity_id": "l"}}, "direction_distance": 7.0})
-	print("SMOKE ...a row whose direction is a sketch line is shown as made elsewhere and refused with a reason, not overwritten: ", str(ed.options["mf_dir"]) == "line" and not mf.request(ed)["ok"] and str(mf.request(ed)["error"]).contains("sketch line"))
+	print("SMOKE ...a row whose direction is a sketch line is shown as made elsewhere and kept: sent back as it was (O5b; it was refused before), the null keys left out: ", str(ed.options["mf_dir"]) == "line" and mf.request(ed)["ok"] and mf.request(ed)["body"]["direction_ref"] == {"sketch_line_ref": {"sketch_id": "s", "entity_type": "line", "entity_id": "l"}} and mf.request(ed)["body"]["direction_distance"] == 7.0)
 	print("SMOKE ...the Build row names the axis: ", mf.summary({"face_refs": [1], "direction_ref": {"fixed_axis": "x"}, "direction_distance": 4.0}, []) == "1 face(s) by 4 mm along X")
 	ed.options["mf_dir"] = "normal"
 	ed.options["mf_flip"] = false
