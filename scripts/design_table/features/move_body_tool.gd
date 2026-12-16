@@ -100,11 +100,12 @@ func patch_keys() -> Array:
 
 
 func patch_body(req: Dictionary) -> Dictionary:
-	## "No turn" on a row that had one must take the turn away: the update route ignores what it is not sent.
+	## "No turn" on a row that had one must take the turn away. The update route ignores what it is not sent AND reads a null as "keep what it has"
+	## (DIDSA-CAD `update_move_body_feature`), so the way to say no turn is an angle of 0: the stored axis stays but resolves to no rotation. (An Undo
+	## back to a row with no turn sends the row's own `rotation_axis: null, rotation_angle_degrees: 0.0`, the same.)
 	var body: Dictionary = (req["body"] as Dictionary).duplicate()
 	if not body.has("rotation_axis"):
-		body["rotation_axis"] = null
-		body["rotation_angle_degrees"] = null
+		body["rotation_angle_degrees"] = 0.0
 	return body
 
 

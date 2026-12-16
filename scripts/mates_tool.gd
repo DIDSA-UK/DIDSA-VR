@@ -1785,10 +1785,13 @@ func _driven_for_picks() -> String:
 		var occ: String = _picks[i]["occurrence_id"]
 		if occ != "" and not is_copy_id(occ) and not bool(occurrences.get(occ, {}).get("fixed", false)): # ("" = the assembly's own Origin: never moved)
 			return occ
+	var fallback: String = _picks[0]["occurrence_id"] if is_symmetric() else _picks[2]["occurrence_id"]
+	if fallback != "":
+		return fallback # (every candidate grounded or a copy: the backend's order, as it always was)
 	for i in order:
 		if str(_picks[i]["occurrence_id"]) != "":
 			return _picks[i]["occurrence_id"]
-	return _picks[0]["occurrence_id"] if is_symmetric() else _picks[2]["occurrence_id"]
+	return fallback
 
 
 func create_mate() -> Dictionary:

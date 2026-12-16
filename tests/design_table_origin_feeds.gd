@@ -209,11 +209,12 @@ func _initialize() -> void:
 	print("SMOKE the Build rows say the turn: ", mb.summary(fixed_row, []) == "by (0, 0, 0), turned 45 deg about the Y axis" and mb.summary(turned_row, []) == "by (0, 0, 0), turned 45 deg about an edge" and mb.summary({"delta": [-12.5, 0, 0], "make_copy": true}, []) == "by (-12.5, 0, 0), copy", " ", mb.summary(fixed_row, []))
 	var no_turn := {"body_id": "body_box", "delta": [5.0, 0.0, 0.0], "make_copy": false}
 	var pb: Dictionary = mb.patch_body({"ok": true, "body": no_turn})
-	print("SMOKE an edit that says No turn on a row that had one sends both rotation fields as null (the update route ignores what it is not sent): ", pb.has("rotation_axis") and pb["rotation_axis"] == null and pb.has("rotation_angle_degrees") and pb["rotation_angle_degrees"] == null and pb["delta"] == [5.0, 0.0, 0.0], " ", pb)
+	print("SMOKE an edit that says No turn on a row that had one sends an angle of 0 (the backend reads null as keep, and ignores what is not sent), no axis null: ", pb.get("rotation_angle_degrees") == 0.0 and not pb.has("rotation_axis") and pb["delta"] == [5.0, 0.0, 0.0], " ", pb)
 	var with_turn := no_turn.duplicate()
 	with_turn["rotation_axis"] = {"fixed_axis": "z"}
 	with_turn["rotation_angle_degrees"] = 30.0
 	print("SMOKE ...and one that has a turn sends it as it is: ", mb.patch_body({"ok": true, "body": with_turn}) == with_turn)
+	print("SMOKE ...an Undo back to a row without a turn (as the backend answers it: axis null, angle 0) puts both back: ", mb.row_payload({"body_id": "body_box", "delta": [0, 0, 0], "make_copy": false, "rotation_axis": null, "rotation_angle_degrees": 0.0}).get("rotation_angle_degrees") == 0.0)
 	print("SMOKE ...and an edit patches the rotation fields too: ", mb.patch_keys().has("rotation_axis") and mb.patch_keys().has("rotation_angle_degrees"))
 	table.close()
 	await rig.frames(2)
