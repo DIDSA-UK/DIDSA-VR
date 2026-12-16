@@ -99,6 +99,15 @@ func patch_keys() -> Array:
 	return ["body_id", "delta", "make_copy", "rotation_axis", "rotation_angle_degrees"]
 
 
+func patch_body(req: Dictionary) -> Dictionary:
+	## "No turn" on a row that had one must take the turn away: the update route ignores what it is not sent.
+	var body: Dictionary = (req["body"] as Dictionary).duplicate()
+	if not body.has("rotation_axis"):
+		body["rotation_axis"] = null
+		body["rotation_angle_degrees"] = null
+	return body
+
+
 func load_from_row(ed, row: Dictionary) -> void:
 	var d: Array = row.get("delta", [0, 0, 0])
 	ed.options["mb_dx"] = float(d[0])

@@ -62,6 +62,10 @@ func _initialize() -> void:
 	ed._hover_face = origin_hover("z")
 	ed._pick_sketch()
 	print("SMOKE the same axis again lets it go: ", ed.revolve_axis == "" and ed.origin_axes.chosen.is_empty() and table.props.option_button("apply").disabled)
+	ed.revolve_axis = "origin:x"
+	var lit_x: bool = ed.origin_axes.chosen == ["x"]
+	ed.revolve_axis = "" # (a new profile resets it): the axis does not stay lit as if it were still the axis
+	print("SMOKE the lit Origin axis follows revolve_axis, also when it is cleared another way (a different profile): ", lit_x and ed.origin_axes.chosen.is_empty())
 	ed._hover_face = origin_hover("z")
 	ed._pick_sketch()
 	fake.calls.clear()
@@ -87,6 +91,7 @@ func _initialize() -> void:
 	await ed.on_option("pat_circ")
 	ed.curve_picks = [ed._origin_entity("z")]
 	var r2: Dictionary = pat.request(ed)
+	print("SMOKE the Selected list names an Origin axis pick as one, not as a 'sketch' line: ", ed.selection_summary().has("Origin axes: Z") and not ed.selection_summary().any(func(l): return str(l).begins_with("Sketch lines")), " ", ed.selection_summary())
 	print("SMOKE ...and the circular axis: axis {fixed_axis z}, applied with no sketch line picked: ", r2["ok"] and r2["body"]["axis"] == {"fixed_axis": "z"} and r2["body"]["pattern_type"] == "circular" and pat.can_apply(ed), " ", r2)
 	print("SMOKE ...an Origin axis and a sketch line stay told apart (axis_refs): ", ed.axis_refs() == [{"fixed_axis": "z"}] and ed.axis_refs() != [{"sketch_line_ref": {}}])
 	ed.curve_picks = [{"kind": "curve", "sketch_feature_id": "s1", "sketch_id": "sk1", "entity_type": "line", "entity_id": "L7", "key": "curve:sk1:L7"}]
@@ -181,6 +186,9 @@ func _initialize() -> void:
 	ed.options["mb_rot_axis"] = ""
 	await mb.handle_option(ed, "mb_rot_pick")
 	print("SMOKE Pick axis puts the laser on the Origin axes (state pick_origin, the axes shown) and keeps the body pick: ", ed.state == "pick_origin" and ed.origin_pick_wanted() and ed.bodies.size() == 1)
+	await mb.handle_option(ed, "mb_rot_pick")
+	print("SMOKE Pick axis again calls it off: the laser is back on the bodies, nothing was picked: ", ed.state == "pick_bodies" and ed.options["mb_rot_axis"] == "" and ed.bodies.size() == 1, " ", ed.state)
+	await mb.handle_option(ed, "mb_rot_pick")
 	ed._hover_face = origin_hover("x")
 	ed._pick_origin()
 	print("SMOKE ...a pull takes the X axis for the turn and returns to body picking: ", ed.options["mb_rot_axis"] == "x" and ed.state == "pick_bodies" and ed.bodies.size() == 1, " ", ed.state, " ", ed.options["mb_rot_axis"])
@@ -199,6 +207,13 @@ func _initialize() -> void:
 	mb.load_from_row(ed, fixed_row)
 	print("SMOKE ...about a fixed axis it loads onto the Y button with its angle: ", ed.options["mb_rot_axis"] == "y" and ed.options["mb_rot_angle"] == 45.0 and ed.options["mb_rot_kept"].is_empty())
 	print("SMOKE the Build rows say the turn: ", mb.summary(fixed_row, []) == "by (0, 0, 0), turned 45 deg about the Y axis" and mb.summary(turned_row, []) == "by (0, 0, 0), turned 45 deg about an edge" and mb.summary({"delta": [-12.5, 0, 0], "make_copy": true}, []) == "by (-12.5, 0, 0), copy", " ", mb.summary(fixed_row, []))
+	var no_turn := {"body_id": "body_box", "delta": [5.0, 0.0, 0.0], "make_copy": false}
+	var pb: Dictionary = mb.patch_body({"ok": true, "body": no_turn})
+	print("SMOKE an edit that says No turn on a row that had one sends both rotation fields as null (the update route ignores what it is not sent): ", pb.has("rotation_axis") and pb["rotation_axis"] == null and pb.has("rotation_angle_degrees") and pb["rotation_angle_degrees"] == null and pb["delta"] == [5.0, 0.0, 0.0], " ", pb)
+	var with_turn := no_turn.duplicate()
+	with_turn["rotation_axis"] = {"fixed_axis": "z"}
+	with_turn["rotation_angle_degrees"] = 30.0
+	print("SMOKE ...and one that has a turn sends it as it is: ", mb.patch_body({"ok": true, "body": with_turn}) == with_turn)
 	print("SMOKE ...and an edit patches the rotation fields too: ", mb.patch_keys().has("rotation_axis") and mb.patch_keys().has("rotation_angle_degrees"))
 	table.close()
 	await rig.frames(2)

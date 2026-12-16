@@ -810,12 +810,12 @@ func try_pick_origin(part: Node3D, item: String, hit_point := Vector3.INF) -> vo
 		_status = "This part has no backend identity yet (not loaded from the backend)."
 		picks_changed.emit()
 		return
-	if str(occ_ref.get("occurrence_id", "")) == "":
-		pick_origin_item(str(occ_ref["owner_part_id"]), "", item, "Assembly origin", null, hit_point)
-		return
 	var copy_ref := copy_occurrence_ref(part)
 	if not copy_ref.is_empty():
-		occ_ref = copy_ref # (a pattern copy: by its own segment, as a face pick does)
+		occ_ref = copy_ref # (a pattern copy: by its own segment, as a face pick does; its node's own occurrence_id is "")
+	elif str(occ_ref.get("occurrence_id", "")) == "":
+		pick_origin_item(str(occ_ref["owner_part_id"]), "", item, "Assembly origin", null, hit_point)
+		return
 	pick_origin_item(str(occ_ref["owner_part_id"]), str(occ_ref["occurrence_id"]), item, label_or(part, str(part.name)), part, hit_point)
 
 
@@ -1783,8 +1783,11 @@ func _driven_for_picks() -> String:
 	var order := [0, 1, 2] if is_symmetric() else [2, 3, 0, 1]
 	for i in order:
 		var occ: String = _picks[i]["occurrence_id"]
-		if not is_copy_id(occ) and not bool(occurrences.get(occ, {}).get("fixed", false)):
+		if occ != "" and not is_copy_id(occ) and not bool(occurrences.get(occ, {}).get("fixed", false)): # ("" = the assembly's own Origin: never moved)
 			return occ
+	for i in order:
+		if str(_picks[i]["occurrence_id"]) != "":
+			return _picks[i]["occurrence_id"]
 	return _picks[0]["occurrence_id"] if is_symmetric() else _picks[2]["occurrence_id"]
 
 

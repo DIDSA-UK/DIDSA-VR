@@ -122,7 +122,10 @@ var plane_base: Dictionary = {} ## what Create Plane offsets from: {fixed} | {fa
 var body_limit := 0 ## how many bodies one pick may hold (0 = any number); a pick over the limit replaces the oldest
 var revolve_axis_sketch := "" ## the sketch (its own id) the picked axis line is in, "" = the profile's own sketch
 const ORIGIN_AXIS_PREFIX := "origin:" ## O5b: a `revolve_axis` of "origin:z" is the part's Z axis (an Origin axis picked in 3D), not a sketch line's id
-var revolve_axis := "" ## the id of the sketch line Revolve spins the profile about, or "origin:x" / "origin:y" / "origin:z" (an Origin axis picked in 3D, O5b); "" = not picked yet
+var revolve_axis := "": ## the id of the sketch line Revolve spins the profile about, or "origin:x" / "origin:y" / "origin:z" (an Origin axis picked in 3D, O5b); "" = not picked yet
+	set(v):
+		revolve_axis = v
+		_light_origin_axes() # (the lit Origin axis follows it, also when it is cleared)
 var _origin_return := "" ## the state `pick_origin` returns to (Move Face's face picking): a tool that wants ONE origin axis from 3D (start_origin_pick) puts the laser on the origin until it has it
 var fixing: Dictionary = {} ## a flagged Build row being mended (begin_fix): {feature_id, type, kind ("edge" | "face"), paths, state_before}: the laser picks one replacement per path on the part as the feature saw it, then Apply fix
 var selection_first := true ## T6: a pull on the part (no tool chosen) SELECTS what it lights and the selection drawer offers what can be done with it; false: the older pull-on-a-face-starts-a-sketch
@@ -692,7 +695,11 @@ func _hover_origin(origin: Vector3, dir: Vector3) -> void:
 
 func start_origin_pick() -> void:
 	## A tool wants ONE Origin axis from 3D: the laser leaves what it was picking (faces, a body) for the axes until one is pulled, or it is called off. What was picked stays.
-	if not state in PICK_FROM_STATES or state == "pick_origin" or origin_axes == null or not is_instance_valid(origin_axes):
+	if state == "pick_origin":
+		end_origin_pick() # (pressing "Pick axis" again calls it off: the faces or the body come back)
+		table.set_status("Axis pick called off.")
+		return
+	if not state in PICK_FROM_STATES or origin_axes == null or not is_instance_valid(origin_axes):
 		return
 	_origin_return = state
 	set_state("pick_origin")
@@ -2972,6 +2979,10 @@ func _refresh_lit() -> void:
 	for guide in guides:
 		guide_lit.append_array(guide)
 	highlight.set_set(table.table_copy, bodies + curve_picks.filter(func(c): return not c.has("origin_axis")) + edges + vertices + guide_lit) # (an Origin axis has no mesh to light: origin_axes.gd lights it)
+	_light_origin_axes()
+
+
+func _light_origin_axes() -> void:
 	if origin_axes != null and is_instance_valid(origin_axes):
 		var origin_items: Array = []
 		for c in curve_picks:
@@ -3464,14 +3475,21 @@ func selection_summary() -> Array:
 		lines.append(("Targets: %d" if seed_tool_active() and session == null else "Bodies: %d") % bodies.size())
 	if not curve_picks.is_empty():
 		var names: Array = []
+		var origin_names: Array = []
 		for c in curve_picks:
+			if c.has("origin_axis"):
+				origin_names.append(str(c["origin_axis"]).to_upper())
+				continue
 			var info: Dictionary = {}
 			if sketch_picks != null and is_instance_valid(sketch_picks):
 				info = sketch_picks.sketches.get(str(c.get("sketch_feature_id", "")), {})
 			var label := str(info.get("name", "sketch"))
 			if not names.has(label):
 				names.append(label)
-		lines.append("Sketch lines: %d (%s)" % [curve_picks.size(), ", ".join(names)])
+		if not names.is_empty():
+			lines.append("Sketch lines: %d (%s)" % [curve_picks.size() - origin_names.size(), ", ".join(names)])
+		if not origin_names.is_empty():
+			lines.append("Origin axes: %s" % ", ".join(origin_names))
 	return lines
 
 

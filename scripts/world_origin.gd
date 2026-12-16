@@ -120,7 +120,9 @@ func _chosen() -> Dictionary:
 		lists.append(mates_tool.mate_highlight_origins())
 	for list in lists:
 		for o in list:
-			var node: Node3D = o.get("part")
+			var node = o.get("part") # (untyped: a part freed since the pick is no instance to assign)
+			if node != null and not is_instance_valid(node):
+				continue
 			if node == null:
 				node = assembly_root
 			if not _usable(node):

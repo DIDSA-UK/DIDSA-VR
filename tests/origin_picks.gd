@@ -161,6 +161,11 @@ func _initialize() -> void:
 	mates.pick_origin_item("root", "occ-a", "x", "A", a)
 	print("SMOKE of an occurrence and the root, the occurrence is the one that moves, whichever order they were picked in (never the root): ", mates._choose_driven("", "occ-a") == "occ-a" and mates._choose_driven("occ-a", "") == "occ-a")
 	mates.clear_picks()
+	mates.mate_type = "width"
+	mates._picks = [{"owner_part_id": "root", "occurrence_id": "occ-a"}, {"owner_part_id": "root", "occurrence_id": "occ-a"}, {"owner_part_id": "root", "occurrence_id": ""}, {"owner_part_id": "root", "occurrence_id": ""}]
+	print("SMOKE a Width mate whose part-to-centre picks are the assembly's Origin planes moves a real occurrence, never the root (\"\"): ", mates._driven_for_picks() == "occ-a", " ", mates._driven_for_picks())
+	mates._picks = [] # (stand-in picks: nothing to un-highlight, nothing for the type setter's preview to read)
+	mates.mate_type = "coincident"
 
 	# --- a mate's axis_ref is lit / listed, not silently dropped
 	var lit: Dictionary = MatesTool.highlight_for({"id": "mt", "type": "concentric", "references": [

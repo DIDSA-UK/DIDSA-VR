@@ -1264,8 +1264,10 @@ func _on_origin_item_pressed(d: Dictionary) -> void:
 		else:
 			_set_status(str(tool.status_text()))
 	else:
-		await tool.pick_origin_item(_root_part_id, occ, item, label)
-		_set_status("")
+		if await tool.pick_origin_item(_root_part_id, occ, item, label):
+			_set_status("")
+		else:
+			_set_status(str(tool.status_text()))
 
 
 func _on_line_eye(line: HBoxContainer) -> void:
