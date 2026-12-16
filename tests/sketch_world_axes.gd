@@ -96,7 +96,12 @@ func _initialize() -> void:
 	print("SMOKE Fix with only an axis Line selected sends nothing and says so (no silent success): ", not bool(fix_axis["ok"]) and str(fix_axis["message"]) != "" and fake.calls.filter(func(c): return str(c[0]).contains("/constraints")).is_empty())
 	s.selection = [{"kind": "point", "id": s.origin_id}]
 	var fix_origin: Dictionary = await s.apply_menu("fix")
-	print("SMOKE ...Fix on the origin Point still sends its Fixed constraint: ", fake.calls.filter(func(c): return str(c[0]).begins_with("POST") and str(c[0]).ends_with("/constraints")).size() == 1, " ", fix_origin.get("ok"))
+	var fix_posts: Array = fake.calls.filter(func(c): return str(c[0]).begins_with("POST") and str(c[0]).ends_with("/constraints"))
+	print("SMOKE ...Fix on the origin Point still sends its Fixed constraint, and it is taken: ", bool(fix_origin.get("ok")) and fix_posts.size() == 1 and fix_posts[0][1].get("type") == "fixed" and fix_posts[0][1].get("entity_id") == s.origin_id, " ", fix_posts)
+	fake.calls.clear()
+	s.selection = [{"kind": "line", "id": "L1"}, {"kind": "line", "id": x_line}]
+	var fix_mixed: Dictionary = await s.apply_menu("fix")
+	print("SMOKE ...Fix on a user Line together with an axis Line fixes neither (refused, nothing sent): ", not bool(fix_mixed["ok"]) and fake.calls.filter(func(c): return str(c[0]).contains("/constraints")).is_empty())
 	s.selection.clear()
 
 	# --- the view: each axis Line across the window in its colour, the (0, 0) cross a grey frame mark

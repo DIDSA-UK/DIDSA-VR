@@ -2104,6 +2104,8 @@ func apply_menu(option_id: String) -> Dictionary:
 		"construction":
 			return await toggle_construction()
 		"fix":
+			if selection.any(func(e): return axis_lines.has(str(e["id"])) or axis_tips.has(str(e["id"]))):
+				return {"ok": false, "message": "An axis of the origin is already held in place."} # (the menu does not offer Fix then; this is for any other caller)
 			return await _constrain_selection("fix", _fix_bodies())
 		"unfix":
 			return await unfix_selection()
@@ -2209,8 +2211,8 @@ func _chain(ids: Array, make: Callable) -> Array:
 
 
 func _fix_bodies() -> Array:
-	## Fix on the origin Point stays what it was; an axis Line and a tip are already held (and the menu does not offer Fix with an axis Line in the selection).
-	return selection.filter(func(e): return not axis_lines.has(str(e["id"])) and not axis_tips.has(str(e["id"]))).map(func(e): return {"type": "fixed", "entity_id": str(e["id"])})
+	## Fix on the origin Point stays what it was; `apply_menu` has already refused a selection holding an axis Line or a tip.
+	return selection.map(func(e): return {"type": "fixed", "entity_id": str(e["id"])})
 
 
 const ENTITY_ROUTES := {"line": "lines", "circle": "circles", "arc": "arcs", "ellipse": "ellipses", "ellipse_arc": "ellipse-arcs", "spline": "splines", "text": "texts"}
