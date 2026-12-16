@@ -207,7 +207,8 @@ Everything below is headless-, software-render- and (where stated) real-backend-
 
 - **Built:** the right thumbstick click opens the full keyboard, not the number pad. With the right laser on a Browser window it types into the page (`controller.gd` `hover_panel()`); elsewhere it is pre-filled with the scale, as before.
 - **Tests:** `popup_keyboard` (the full layout, and the Browser routing); `full_keyboard`, `browser_window`, `windows_tab` unchanged and still pass.
-- **Open, planned:** the Browser freezing on YouTube (B1: most likely a new-window link opening an orphan Chrome tab) and two start tabs (B2), in the plan.
+- **Open, planned:** the Browser freezing on YouTube (B1: most likely a new-window link opening an orphan Chrome tab) and two start tabs (B2), in the plan, with a worker brief. Owner, 16 Dec: the relay runs on a laptop in Docker Desktop, and "crash" means the Browser window freezes while the app keeps going.
+- **Reviewed:** the keyboard change was read again after the owner's answers (one keyboard is shared, so a second click closes the Browser's typing; a scale typed as letters is ignored); only a blank-line fix.
 - **Not verified:** anything on a headset.
 
 ## 2026-12-16: origin O7, two small VR follow-ups (DIDSA-CAD origin scope O7; this repo #126 and DIDSA-CAD #474, merged 16 Dec, DIDSA-CAD first)

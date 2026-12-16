@@ -50,8 +50,11 @@ screencast frames, `frameNavigated`, load events and errors.
 
 A live-relay check needs a relay with Chromium, run by hand: say what was and was not run.
 
-**Ask the owner first:** where does the relay run (the Pi 5 next to the backend?), and does "crashes" mean the app quits, or the page freezes
-while the app keeps going? An app quit points at Godot (memory or a texture), not at Chrome.
+**Owner's answer (16 Dec 2026):** the relay runs on the owner's laptop in Docker Desktop. "Crash" means the VR Browser window freezes and
+stops responding; the app itself keeps going. That fits causes 1 and 4 (a frozen screencast, a main-thread stall) better than a renderer
+crash, and rules out a Pi memory limit as such. Docker Desktop still applies the compose file's `mem_limit` (768m) and its own VM memory
+cap, so cause 2 stays possible: the fix for 2 is cheap, keep it. When reproducing, watch `docker stats` for the relay container while
+clicking through YouTube.
 
 ## B2. Two tabs at start: https://www.didsa.uk and https://www.google.com
 
@@ -65,7 +68,8 @@ Today one window is one page. Nothing sets a start page: `_start_url` is `about:
   those two.
 
 **Relay:** two tabs per window means `BROWSER_RELAY_MAX_SESSIONS` 2 refuses a second Browser window. Raise the default to 4 and say so in
-DIDSA-CAD `docker-compose.example.yml`. Check the 768m `mem_limit` against two idle pages plus one playing (owner decision on the Pi).
+DIDSA-CAD `docker-compose.example.yml`. Check the 768m `mem_limit` against two idle pages plus one playing (`docker stats`); raise it in the
+example if needed and say why (the owner's relay runs on a laptop in Docker Desktop, so memory is less tight than on a Pi).
 
 **Tests:**
 - start tabs from the setting;
@@ -76,3 +80,33 @@ DIDSA-CAD `docker-compose.example.yml`. Check the 768m `mem_limit` against two i
 **Docs:** `docs/servers.md` ("Setting up the Browser"), `docs/status.md`.
 
 Order: B1 then B2, in one session. B1 is small and the likely cause of the freeze.
+
+## Worker session brief (B1 + B2, one session)
+
+Size: medium (two repos: the Godot client and the relay in DIDSA-CAD; protocol work with pure tests, plus a hand check against a real
+relay). After the session, its PRs get `/code-review high` and the fix commit `/code-review medium`.
+
+```
+Repos DIDSA-UK/DIDSA-VR (Godot 4.7 VR client, GDScript) and DIDSA-UK/DIDSA-CAD (the browser-relay service lives there). Read
+DIDSA-VR CLAUDE.md, docs/status.md, tests/README.md, docs/servers.md ("Setting up the Browser") and
+docs/bug-report-2026-12-16-browser-plan.md (B1, B2, the owner's answer). Start from main once branch claude/epic-cannon-g6ctic is
+merged (until then, from that branch).
+
+Problem (owner, 16 Dec 2026): in the VR Browser, opening a YouTube link freezes the window (it stops responding; the app keeps
+running). The relay runs on the owner's laptop in Docker Desktop. Also: the Browser should open with two tabs, https://www.didsa.uk
+(active) and https://www.google.com.
+
+B1 (do first): in scripts/browser_window.gd, keep new windows in the same tab (Page.addScriptToEvaluateOnNewDocument that turns
+window.open and target=_blank into same-tab navigation; handle Page.windowOpen); handle Inspector.targetCrashed ("The page crashed:
+Reload"); answer Page.javascriptDialogOpening; decode only the newest queued frame per _process (ack all); everyNthFrame 2; throttle
+mouseMoved to 50 ms; filter frameStoppedLoading to the top frame; treat Page.navigatedWithinDocument as an address update. In the
+relay (DIDSA-CAD browser-relay), close Chrome tabs it did not create.
+B2: real tabs in one Browser window (per-tab socket state, a tab strip with titles, + and x, only the active tab screencasts), start
+tabs from a setting browser_start_urls defaulting to the two above; relay default BROWSER_RELAY_MAX_SESSIONS 4 and the compose example.
+
+Tests: extend tests/browser_window.gd with every case listed under B1/B2 "Tests" in the plan; relay tests in DIDSA-CAD for closing
+foreign tabs and the new cap. Run DIDSA-VR tests/ci.sh and the relay's tests. Try a real relay (DIDSA-CAD docker compose, or the relay
+run directly with Chromium) and YouTube by hand if you can, with `docker stats` open; say exactly what was and was not run. Never claim
+it works on the headset. Update docs/status.md and docs/servers.md in DIDSA-VR. Commit on your branches, push, open one PR per repo.
+```
+
