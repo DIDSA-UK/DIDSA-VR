@@ -218,11 +218,11 @@ func _initialize() -> void:
 	mates.pick_origin_item("root", "occ-a", "XY", "A", a)
 	mates.pick_origin_item("root", "", "XY", "Assembly origin")
 	await process_frame
-	mates.relaxed = true # (Relax all mates: nothing is solved, the mate is stored as it always was)
+	mates.relaxed = true # (Relax all mates: the mate would be solved when the parts return, and could not be)
 	log.clear()
 	var relaxed_try: Dictionary = await mates.create_mate()
 	mates.relaxed = false
-	print("SMOKE ...with Relax all mates on it is not refused (nothing is solved there; the mate is stored): ", relaxed_try["ok"] and log.any(func(e): return e["method"] == HTTPClient.METHOD_POST and str(e["path"]).ends_with("/mates")), " ", relaxed_try)
+	print("SMOKE ...also with Relax all mates on (the sandbox solves it when the parts return, and it could not converge): ", not relaxed_try["ok"] and log.is_empty(), " ", relaxed_try)
 	mates.clear_picks()
 	mates.occurrences = {}
 	log.clear()

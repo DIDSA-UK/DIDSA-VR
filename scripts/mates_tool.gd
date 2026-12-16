@@ -1803,7 +1803,7 @@ func create_mate() -> Dictionary:
 	if not can_create():
 		return {"ok": false, "error": ("Pick the three faces first." if is_symmetric() else "Pick the four faces first.") if is_multi() else "Pick two entities first."}
 	var owner_part_id: String = _picks[0]["owner_part_id"]
-	var grounded := "" if in_sandbox() else grounded_to_own_origin(_picks, occurrence_state(owner_part_id).get("occurrences", {})) # (Relax all mates and a sandbox solve nothing: the mate is stored as it always was)
+	var grounded := grounded_to_own_origin(_picks, occurrence_state(owner_part_id).get("occurrences", {})) # (in a sandbox too: the mate would be solved when the parts return, and could not be)
 	if grounded != "": # (O7: stored but never solved, and the remedy the old message gave, mate the other part to it, does not exist for the assembly's own Origin)
 		var who := _find_loaded_part(owner_part_id, grounded)
 		var refusal := "Can't mate %s to the origin: %s." % [label_or(who, grounded) if who != null else grounded, OriginPick.mate_to_origin_refusal(true, grounded, false)]
