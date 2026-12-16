@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Origin O7: `origin.mates` read, a grounded component against the assembly's Origin refused (16 Dec; DIDSA-CAD origin scope O7; headless and a local backend, **not run on a headset**)
+
+- The World tree's bar leaves out Mate to origin when `/health` answers without `origin.mates` (asked once at the server's root, kept per server; unanswered hides nothing).
+- A manual mate of a grounded component to the assembly's own Origin is refused before anything is sent, in Mate to origin's words ("grounded: Float it first").
+- Tests: `origin_picks`, `origin_tree_picks` and `e2e_origin_mate` gained checks, no new file. 7290 headless and 1148 e2e (73 tests) SMOKE lines, no failures.
+
 ## Origin O5b: the Origin picked in 3D, mates and Measure to it, Mate to origin, a dimension to an axis Line (16 Dec; DIDSA-CAD origin scope O5b; headless, Mesa and a local backend, **not run on a headset**)
 
 - The part's Origin point and axes can be picked with the laser (hit-tested by hand, as the planes are): on the design table they feed Revolve's axis, Pattern's direction and axis, Move Face and Move Body (which gained a rotation); in the world, while the Mates tool or Measure is on, the assembly's Origin and the Origin of the component under the laser are drawn and pickable. The World tree's Origin rows are pickable only while one of those tools is on.

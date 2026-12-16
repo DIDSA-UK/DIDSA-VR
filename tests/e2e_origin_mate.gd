@@ -60,6 +60,23 @@ func _initialize() -> void:
 	var refused: Dictionary = await tool.mate_to_origin(owner_id, str(g_ref["occurrence_id"]), str(grounded.name))
 	check("D1: a grounded component is refused (Float it first), and nothing was sent", not refused["ok"] and str(refused["error"]).contains("Float it first") and tool.stat_requests == before_requests)
 
+	# --- O7: a MANUAL mate of the grounded component to the assembly's own Origin is refused up front too, and nothing is sent
+	tool.set_active(true)
+	tool.mate_type = "coincident"
+	var g_picked: bool = tool.pick_origin_item(owner_id, str(g_ref["occurrence_id"]), "XY", str(grounded.name), grounded) and tool.pick_origin_item(owner_id, "", "XY", "Assembly origin")
+	var mates_before: int = tool.mates.size()
+	var before_manual: int = tool.stat_requests
+	var manual: Dictionary = await tool.create_mate()
+	check("O7: the grounded component's XY plane against the assembly's is refused in Mate to origin's words, nothing sent, no mate stored (%s)" % str(manual.get("error", "")),
+		g_picked and not manual["ok"] and str(manual["error"]).contains("Float it first") and tool.stat_requests == before_manual and tool.mates.size() == mates_before)
+	tool.set_active(false)
+
+	# --- O7: the real backend lists origin.mates, so the World tree keeps its Mate to origin button
+	var win = main._assembly_tree_window
+	win.forget_backend_features()
+	await win._ask_origin_mates()
+	check("O7: the real backend's /health lists origin.mates (the tree window read it: %d)" % win.origin_mates_known(), win.origin_mates_known() == 1)
+
 	# --- Mate to origin (the component first moved well away: the mate has something to do)
 	free.position = Vector3(25.0, 10.0, 5.0) # mm, under the assembly root
 	check("the component stands off the origin before it", free.position.length() > 20.0)
