@@ -90,6 +90,13 @@ func _initialize() -> void:
 	await s.toggle_construction()
 	print("SMOKE ...nor does Construction (nothing sent for the axis): ", fake.calls.filter(func(c): return str(c[0]).begins_with("PATCH")).is_empty())
 	print("SMOKE ...and no dimension candidates are offered for it: ", s._ghosts_for([{"kind": "line", "id": x_line}]).is_empty())
+	# Fix (review finding): on an axis Line it sends nothing and says so (no empty undo step), on the origin Point it still sends its constraint as it did before O5a
+	fake.calls.clear()
+	var fix_axis: Dictionary = await s.apply_menu("fix")
+	print("SMOKE Fix with only an axis Line selected sends nothing and says so (no silent success): ", not bool(fix_axis["ok"]) and str(fix_axis["message"]) != "" and fake.calls.filter(func(c): return str(c[0]).contains("/constraints")).is_empty())
+	s.selection = [{"kind": "point", "id": s.origin_id}]
+	var fix_origin: Dictionary = await s.apply_menu("fix")
+	print("SMOKE ...Fix on the origin Point still sends its Fixed constraint: ", fake.calls.filter(func(c): return str(c[0]).begins_with("POST") and str(c[0]).ends_with("/constraints")).size() == 1, " ", fix_origin.get("ok"))
 	s.selection.clear()
 
 	# --- the view: each axis Line across the window in its colour, the (0, 0) cross a grey frame mark

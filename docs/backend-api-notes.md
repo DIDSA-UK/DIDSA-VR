@@ -895,7 +895,7 @@ The colours and the drag gates are the backend's word, not a count of constraint
   and has no vectors. `build_tree.gd` fills `origin_items_hidden` from the session switches: **"Origin, axes"** (`Visibility.ORIGIN_AXES`) hides the point and the three axes, **"Ref. planes"**
   (`Visibility.REFERENCE_PLANES`) the three planes; the PARTS tab's eyes toggle the same two switches (a row eye toggles its switch, the Origin folder's sets both). These are session
   display switches: nothing is sent to the backend's visibility route (this client never sent `reference_planes` / `hidden_origin_items`).
-- **The sketch's axis geometry stays apart** (`sketch_session.gd`): `world_axis_lines` is read from the sketch (and the export), the axis Lines go to `axis_lines` (id -> `{a, b, construction, axis}`) and
+- **The sketch's axis geometry stays apart** (`sketch_session.gd`): `world_axis_lines` is read from the sketch's export (the whole geometry is ingested from it, so with no export there are no lines either), the axis Lines go to `axis_lines` (id -> `{a, b, construction, axis}`) and
   the tips to `axis_tips`; neither is in `lines` / `points` / `point_xy` / `free_point_ids`, so tests and tools that count or index a sketch's lines read only the user's. The origin Point stays in
   `points` at its own coordinates (the projected part origin); `is_origin` is true for the Point and the tips, `is_axis_line(id)` / `is_origin_geometry(id)` tell the rest.
   `all_lines()` hands the drag projector every line including the axis Lines (their tips pinned).

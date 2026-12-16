@@ -2116,6 +2116,8 @@ func apply_menu(option_id: String) -> Dictionary:
 
 
 func _constrain_selection(label: String, bodies: Array) -> Dictionary:
+	if bodies.is_empty():
+		return {"ok": false, "message": "Nothing in the selection can take that."} # (no empty undo step, no silent success)
 	busy = true
 	var calls: Array = []
 	var was_converged := converged
@@ -2207,7 +2209,8 @@ func _chain(ids: Array, make: Callable) -> Array:
 
 
 func _fix_bodies() -> Array:
-	return selection.filter(func(e): return not is_origin_geometry(str(e["id"]))).map(func(e): return {"type": "fixed", "entity_id": str(e["id"])})
+	## Fix on the origin Point stays what it was; an axis Line and a tip are already held (and the menu does not offer Fix with an axis Line in the selection).
+	return selection.filter(func(e): return not axis_lines.has(str(e["id"])) and not axis_tips.has(str(e["id"]))).map(func(e): return {"type": "fixed", "entity_id": str(e["id"])})
 
 
 const ENTITY_ROUTES := {"line": "lines", "circle": "circles", "arc": "arcs", "ellipse": "ellipses", "ellipse_arc": "ellipse-arcs", "spline": "splines", "text": "texts"}
