@@ -66,6 +66,7 @@ func _initialize() -> void:
 	r.button_pressed.emit("primary_click")
 	await process_frame
 	print("SMOKE opens on right thumbstick click: ", kb.is_open())
+	print("SMOKE it is the full keyboard, not the number pad (bug report 2026-12-16): ", kb._mode == "full")
 	print("SMOKE pre-filled with the model's current scale: ", kb._text, " (scale x", th.current_multiple(), ")")
 
 	# a second thumbstick click while open closes it without applying anything
@@ -100,6 +101,17 @@ func _initialize() -> void:
 	await type_number("42")
 	await aim_and_click(find_button(kb._viewport, func(b: Button) -> bool: return b.text == "<-"))
 	print("SMOKE backspace removes the last digit: ", kb._text)
+
+	# the right laser on a Browser window: the click types into the page (the Browser's live typing), not on the scale
+	if kb.is_open():
+		kb.close()
+	r._hover_panel = main._browser_window
+	r.button_pressed.emit("primary_click")
+	await process_frame
+	print("SMOKE with the laser on a Browser window it types into the page: open=", kb.is_open(), " full=", kb._mode == "full",
+			" live=", kb._live.is_valid())
+	kb.close()
+	r._hover_panel = null
 
 	# --- real-headset regression, same class of bug as tests/tablet_scene.gd's
 	# own drift check: a real trigger squeeze isn't instantaneous, and Godot's

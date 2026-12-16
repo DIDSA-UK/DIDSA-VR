@@ -2,8 +2,10 @@ extends Node3D
 ## The popup keyboard from the vision brief: "A popup keyboard opens on a
 ## click of the right thumbstick, everywhere, for any text entry." Reserved
 ## since milestone 1's wrist tablet was built (`primary_click` was left
-## deliberately unused there). This first real use is a numeric keypad for
-## typing an exact scale multiple (wired up by main.gd): press the right
+## deliberately unused there). Its first real use was a numeric keypad for
+## typing an exact scale multiple (wired up by main.gd; since 16 Dec 2026 the
+## click opens the full layout, and types into a Browser window when the
+## right laser is on one): press the right
 ## thumbstick to open it pre-filled with the model's current scale, type a
 ## new number, OK to apply it (goes through two_hand_model.gd's set_preset(),
 ## so it's undoable like any other scale change), Cancel/thumbstick-click-

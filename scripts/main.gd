@@ -786,8 +786,9 @@ func set_wheel_size(index: int) -> void:
 
 func _add_popup_keyboard() -> void:
 	## The vision brief's popup keyboard, reserved on the right thumbstick
-	## click since the wrist tablet was built. First real use: typing an
-	## exact scale multiple (see _on_right_stick_click below).
+	## click since the wrist tablet was built: the full keyboard, typing into
+	## a Browser window the right laser is on, else an exact scale multiple
+	## (see _on_right_stick_click below).
 	var keyboard := preload("res://scripts/popup_keyboard.gd").new()
 	keyboard.name = "PopupKeyboard"
 	add_child(keyboard)
@@ -802,7 +803,15 @@ func _on_right_stick_click(action_name: String) -> void:
 	if _keyboard.is_open():
 		_keyboard.close()
 		return
-	_keyboard.open_for(_trim_number(_two_hand.current_multiple()), _on_scale_typed)
+	# Bug report 2026-12-16: the click opened only the number pad. It opens the full keyboard: typing straight into the page when the
+	# right laser is on a Browser window (its "Aa" button's live typing), otherwise on the model's exact scale as before (the full
+	# layout's letters layer has the digit row, ".", "<-" and OK, so a scale is still typed the same way).
+	var panel: Node3D = $XROrigin3D/RightController.hover_panel()
+	if panel != null and panel.has_method("type_into_page"):
+		panel.type_into_page()
+		return
+	_keyboard.open_for(_trim_number(_two_hand.current_multiple()), _on_scale_typed,
+			{"mode": "full", "title": "Exact scale (x)", "confirm_label": "OK"})
 
 
 func _on_scale_typed(text: String) -> void:
