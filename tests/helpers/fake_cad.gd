@@ -59,6 +59,13 @@ var trim_fails := false ## POST .../trim (and a circle / arc trim) answers 422
 var view_filters := true ## whether the (fake) backend's OpenAPI lists the glb's hidden / rollback parameters
 var filtered_mesh_bytes := PackedByteArray() ## what a glb fetch WITH hidden_feature_ids / rollback_excluded_feature_ids answers
 var redundant: Callable = Callable() ## Callable(create body) -> "dimension" / "relation" / "": a constraint POST (one with no `number`) the backend refuses as already implied, 422 `redundant_constraint` (DIDSA-CAD plan part 4a)
+var axes: Array = [] ## docs/origin-scope.md 5.2 (O2): the world axes ("x" / "y" / "z") the sketch gets a locked construction Line for, as the real backend makes one for every axis parallel to the plane: from the origin Point to a pinned tip `AXIS_LENGTH` along it. Needs `origin`. The Lines and tips are in `entities` / `points` like the real backend's
+var axis_dirs := {"x": Vector2(1, 0), "y": Vector2(0, 1), "z": Vector2(0, 1)} ## each axis' direction in the sheet
+var origin_at := Vector2.ZERO ## where the part origin projects onto the sheet: the origin Point's place when `axes` (or a test) say so
+var axis_lines := {} ## axis -> the Line's id, as the real `world_axis_lines`
+var axis_tips := {} ## axis -> the tip Point's id
+var locked_attempts: Array = [] ## each PATCH / PUT / DELETE the client sent at an axis Line or a tip: the real backend answers 422 `origin_geometry_locked`; the fake does the same and keeps a note, so a test can say "nothing was sent"
+const AXIS_LENGTH := 10.0
 var auto_origin: Variant = null ## an Array [x, y, z]: where POST .../features/sketch with "origin": "auto" says the sketch's origin landed (the flat app's face default); null = the backend's answer is "no origin" (resolved_origin null)
 
 
@@ -86,9 +93,37 @@ func next_id(prefix: String) -> String:
 	return "%s%d" % [prefix, n]
 
 
+func make_axes() -> void:
+	## The origin Point at `origin_at` and, for each of `axes`, the locked construction Line and its pinned tip (idempotent). What the real refresh does for every Part sketch.
+	if origin_id == "":
+		origin_id = next_id("pt")
+	points[origin_id] = origin_at
+	pinned[origin_id] = true
+	for axis in axes:
+		if axis_lines.has(axis):
+			continue
+		var tip := next_id("pt")
+		var line := next_id("ln")
+		points[tip] = origin_at + (axis_dirs[axis] as Vector2) * AXIS_LENGTH
+		pinned[tip] = true
+		entities.append({"id": line, "type": "line", "start_point_id": origin_id, "end_point_id": tip, "construction": true})
+		axis_lines[axis] = line
+		axis_tips[axis] = tip
+
+
+func _axis_locked(verb: String, path: String) -> bool:
+	if verb == "POST" or verb == "GET" or not path.contains("/sketch/sketches/"):
+		return false
+	var id := path.get_file()
+	return axis_lines.values().has(id) or axis_tips.values().has(id)
+
+
 func handle(method: int, path: String, body) -> Dictionary:
 	var verb: String = {HTTPClient.METHOD_POST: "POST", HTTPClient.METHOD_GET: "GET", HTTPClient.METHOD_DELETE: "DELETE", HTTPClient.METHOD_PATCH: "PATCH", HTTPClient.METHOD_PUT: "PUT"}[method]
 	calls.append([verb + " " + path, body])
+	if _axis_locked(verb, path):
+		locked_attempts.append(verb + " " + path)
+		return {"ok": false, "code": 422, "json": {"detail": {"type": "origin_geometry_locked", "message": "The axis is part of the sketch's origin.", "ids": [path.get_file()]}}, "error": "origin_geometry_locked"}
 	if verb == "POST" and path.ends_with("/points/merge"):
 		return _merge_points(body["point_ids"])
 	if verb == "PUT" and path.ends_with("/state"):
@@ -200,7 +235,9 @@ func handle(method: int, path: String, body) -> Dictionary:
 		if origin_id == "":
 			origin_id = next_id("pt")
 			points[origin_id] = Vector2.ZERO
-		return _ok({"id": path.get_file(), "plane": sketch_plane, "origin_point_id": origin_id, "flip": sketch_flip, "rotation_quarter_turns": 0})
+		if not axes.is_empty():
+			make_axes()
+		return _ok({"id": path.get_file(), "plane": sketch_plane, "origin_point_id": origin_id, "flip": sketch_flip, "rotation_quarter_turns": 0, "world_axis_lines": axis_lines})
 	if path.ends_with("/features/sketch"):
 		var made_sketch := {"id": "feat1", "sketch_id": "sk1", "plane_feature_id": body.get("plane_feature_id")}
 		if body is Dictionary and str(body.get("origin", "")) == "auto":
@@ -448,7 +485,10 @@ func handle(method: int, path: String, body) -> Dictionary:
 				solve["free_point_ids"] = free_default
 		return _ok({"solve": solve, "points": plist, "constraints": cons.values(), "profile": {"status": "closed_loop" if has_loop else "no_loop", "open_chain": profile_open_chain and not has_loop}, "reference_dimensions": _reference_dimension_rows()})
 	if path.ends_with("/export"):
-		return _ok({"entities": entities, "reference_ids": reference_ids.keys(), "reference_dimensions": _reference_dimension_rows()})
+		var exported := {"entities": entities, "reference_ids": reference_ids.keys(), "reference_dimensions": _reference_dimension_rows()}
+		if not axis_lines.is_empty():
+			exported["world_axis_lines"] = axis_lines # (written only when not empty, as the native format does)
+		return _ok(exported)
 	if path.ends_with("/reference-dimensions") and verb == "POST":
 		for existing in reference_dimensions.values():
 			if existing["kind"] == body["kind"] and existing["refs"] == body["refs"]:

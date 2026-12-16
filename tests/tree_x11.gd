@@ -120,15 +120,15 @@ func select_feature(win, key: String) -> void:
 func _initialize() -> void:
 	# --- 1. pure
 	var live := {"key": "", "features": [{"id": "p1", "label": "Plane 1", "type": "create_plane"}, {"id": "e1", "label": "Extrude 1", "type": "extrude"}], "bodies": [], "surfaces": [], "curves": [],
-		"default_planes_hidden": {"xy": false, "xz": false, "yz": false}}
+		"origin_items_hidden": {"origin": false, "x": false, "y": false, "z": false, "xy": false, "xz": false, "yz": false}}
 	var asm := {"part_id": "A", "part_name": "Asm", "kind": "assembly", "children": [node("c1", "PC", "Child", [], [], 0)],
 		"mates": {"count": 2, "broken": 1, "near": 0, "suppressed": 0, "held": 0, "lost": 0}, "patterns": {"count": 0, "suppressed": 0}}
 	Model.normalise_tree(asm)
 	var at_root: Array = Model.visible_rows(asm, [], false, [], {}, {"live": live})
 	check("1. a live root lists Origin first (above its child occurrences), then the children, the Mates folder, Planes (plane features only), the features and (v5) the rollback bar after them (%s)" % str(at_root.map(func(r): return r["kind"])),
-		at_root.map(func(r): return r["kind"]) == ["root", "origin_folder", "part", "mates_folder", "planes_folder", "feature", "feature", "rollback_bar"] and at_root[1]["count"] == 3 and at_root[4]["count"] == 1)
+		at_root.map(func(r): return r["kind"]) == ["root", "origin_folder", "part", "mates_folder", "planes_folder", "feature", "feature", "rollback_bar"] and at_root[1]["count"] == 7 and at_root[4]["count"] == 1)
 	var opened: Array = Model.visible_rows(asm, ["#origin"], false, [], {}, {"live": live})
-	check("...Origin holds the three default planes with the old keys (#plane:xy / xz / yz), under it", opened.slice(1, 5).map(func(r): return r["key"]) == ["#origin", "#plane:xy", "#plane:xz", "#plane:yz"] and opened[2]["depth"] == 2)
+	check("...Origin holds the point, the three axes (v7: #point:origin, #axis:x / y / z) and the three default planes with the old keys (#plane:xy / xz / yz), under it", opened.slice(1, 9).map(func(r): return r["key"]) == ["#origin", "#point:origin", "#axis:x", "#axis:y", "#axis:z", "#plane:xy", "#plane:xz", "#plane:yz"] and opened[2]["depth"] == 2)
 	var no_plane_features := live.duplicate(true)
 	no_plane_features["features"] = [{"id": "e1", "label": "Extrude 1", "type": "extrude"}]
 	check("...no plane feature, no Planes folder (like Bodies)", not Model.visible_rows(asm, [], false, [], {}, {"live": no_plane_features}).any(func(r): return r["kind"] == "planes_folder"))

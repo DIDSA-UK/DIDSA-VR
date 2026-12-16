@@ -98,22 +98,32 @@ func run_names_v6() -> void:
 	check("a part row with no features can open (a chevron) before it is opened; an assembly row's opens to its children only", closed[1]["kind"] == "part" and closed[1]["expandable"] and not closed[1]["open"] and closed[2]["kind"] == "assembly"
 		and closed.map(func(r): return r["kind"]) == ["root", "part", "assembly", "part"] and closed[3]["expandable"])
 	var opened: Array = Model.visible_rows(tree, ["p", "p#origin"], true, [])
-	check("opened, a part with no features lists its Origin folder (count 3) and the three default planes, nothing else",
-		opened.map(func(r): return r["kind"]) == ["root", "part", "origin_folder", "default_plane", "default_plane", "default_plane", "assembly"] and opened[2]["key"] == "p#origin" and opened[2]["count"] == 3 and opened[2]["depth"] == 2
-		and opened.slice(3, 6).map(func(r): return r["label"]) == ["XY plane", "XZ plane", "YZ plane"] and opened.slice(3, 6).map(func(r): return r["key"]) == ["p#plane:xy", "p#plane:xz", "p#plane:yz"])
-	check("...read-only: a plane's state is none and it is not hidden, whatever the live part's planes are", opened.slice(3, 6).all(func(r): return r["state"] == "none" and not r["hidden"]))
+	check("opened, a part with no features lists its Origin folder (count 7, v7) and the point, the three axes and the three default planes, nothing else",
+		opened.map(func(r): return r["kind"]) == ["root", "part", "origin_folder", "origin_point", "origin_axis", "origin_axis", "origin_axis", "default_plane", "default_plane", "default_plane", "assembly"]
+		and opened[2]["key"] == "p#origin" and opened[2]["count"] == 7 and opened[2]["depth"] == 2
+		and opened.slice(3, 10).map(func(r): return r["label"]) == ["Origin point", "X axis", "Y axis", "Z axis", "XY plane", "XZ plane", "YZ plane"]
+		and opened.slice(3, 10).map(func(r): return r["key"]) == ["p#point:origin", "p#axis:x", "p#axis:y", "p#axis:z", "p#plane:xy", "p#plane:xz", "p#plane:yz"])
+	check("...read-only: an item's state is none and it is not hidden, whatever the live part's items are", opened.slice(3, 10).all(func(r): return r["state"] == "none" and not r["hidden"]))
 	var nested: Array = Model.visible_rows(tree, ["s", "s/q", "s/q#origin"], true, [])
-	check("a part under a sub-assembly gets its Origin too, at its own depth", nested.map(func(r): return r["key"]) == ["", "p", "s", "s/q", "s/q#origin", "s/q#plane:xy", "s/q#plane:xz", "s/q#plane:yz"] and nested[5]["depth"] == 4)
-	var with_live: Array = Model.visible_rows(tree, ["p", "p#origin", "s", "s/q", "s/q#origin"], true, [], {}, {"live": {"key": "s/q", "features": [], "default_planes_hidden": {"xy": true, "xz": false, "yz": false}}})
+	check("a part under a sub-assembly gets its Origin too, at its own depth", nested.map(func(r): return r["key"]) == ["", "p", "s", "s/q", "s/q#origin", "s/q#point:origin", "s/q#axis:x", "s/q#axis:y", "s/q#axis:z", "s/q#plane:xy", "s/q#plane:xz", "s/q#plane:yz"] and nested[5]["depth"] == 4)
+	var with_live: Array = Model.visible_rows(tree, ["p", "p#origin", "s", "s/q", "s/q#origin"], true, [], {}, {"live": {"key": "s/q", "features": [], "origin_items_hidden": {"xy": true, "x": true, "xz": false}}})
 	var by_key := {}
 	for r in with_live:
 		by_key[r["key"]] = r
-	check("with a live part elsewhere, only its planes read hidden; the other part's Origin planes stay read-only (never hidden)", by_key["s/q#plane:xy"]["hidden"] and by_key["s/q#plane:xy"]["state"] == "hidden" and not by_key["p#plane:xy"]["hidden"] and by_key["p#plane:xy"]["state"] == "none")
+	check("with a live part elsewhere, only its items read hidden (a missing key is false); the other part's Origin items stay read-only (never hidden)", by_key["s/q#plane:xy"]["hidden"] and by_key["s/q#plane:xy"]["state"] == "hidden" and not by_key["p#plane:xy"]["hidden"] and by_key["p#plane:xy"]["state"] == "none"
+		and by_key["s/q#axis:x"]["hidden"] and by_key["s/q#axis:x"]["state"] == "hidden" and not by_key["s/q#axis:y"]["hidden"] and not by_key["s/q#point:origin"]["hidden"] and not by_key["p#axis:x"]["hidden"] and not by_key["p#point:origin"]["hidden"])
+	check("the old input name is ignored (renamed in v7): default_planes_hidden hides nothing", not Model.visible_rows(tree, ["s", "s/q", "s/q#origin"], true, [], {}, {"live": {"key": "s/q", "features": [], "default_planes_hidden": {"xy": true}}}).any(func(r): return bool(r["hidden"])))
 	var kept: Array = Model.restore_open_keys(tree, ["p", "p#origin", "s", "x#origin"])
 	check("a part row's Origin key is a remembered open key; one for a row that is not there is dropped", kept == ["p", "p#origin", "s"])
 	var found: Dictionary = Model.filtered_rows(tree, "xy", [], true, [])
 	check("a filter on a default plane's name lists every part row with its Origin open (spec 13), the Origin folder never matches", found["rows"].filter(func(r): return r["match"]).map(func(r): return r["key"]) == ["p#plane:xy", "s/q#plane:xy"]
 		and found["rows"].filter(func(r): return r["kind"] == "origin_folder" and not r["match"]).size() == 2)
+	var axes: Dictionary = Model.filtered_rows(tree, "axis", [], true, [])
+	check("a filter on \"axis\" lists the three axes of every part row with its Origin open, and \"origin\" the origin point rows, never the folders (v7)", axes["rows"].filter(func(r): return r["match"]).map(func(r): return r["key"])
+		== ["p#axis:x", "p#axis:y", "p#axis:z", "s/q#axis:x", "s/q#axis:y", "s/q#axis:z"]
+		and Model.filtered_rows(tree, "origin", [], true, [])["rows"].filter(func(r): return r["match"]).map(func(r): return r["key"]) == ["p#point:origin", "s/q#point:origin"])
+	var kept_items: Array = Model.restore_open_keys(tree, ["p#origin", "p#axis:x", "p#point:origin", "p#plane:xy"])
+	check("a stored axis, point or plane key is never an open key (v7), the Origin folder's is", kept_items == ["p#origin"])
 
 
 const SKIPPED_KINDS := [] ## kinds this model does not implement, skipped by name, never by default (D9: vectors v5, still true of v6; every kind runs, so nothing is skipped)
@@ -123,7 +133,7 @@ func run_vectors() -> void:
 	## tests/fixtures/assembly_tree_vectors.json: DIDSA-CAD's golden vectors for docs/assembly-tree/spec.md, copied unchanged (tests/fixtures/README.md).
 	var f := FileAccess.open("res://tests/fixtures/assembly_tree_vectors.json", FileAccess.READ)
 	var doc: Dictionary = JSON.parse_string(f.get_as_text())
-	check("the vectors file is the version this model implements, with the same state order", int(doc["version"]) == 6 and doc["states"] == Model.STATES)
+	check("the vectors file is the version this model implements, with the same state order", int(doc["version"]) == 7 and doc["states"] == Model.STATES)
 	var failed := 0
 	var ran := {}
 	var skipped := 0
@@ -214,14 +224,14 @@ func run_vectors() -> void:
 			failed += 1
 			print("VECTOR FAILED ", c["name"], ": ", diff)
 		check("vector %s" % c["name"], ok)
-	var wanted := {"rows": 30, "reveal": 6, "filter": 35, "restore": 8, "live_part": 24, "live_part_filter": 19, "live_part_restore": 5, "level_folders": 7, "level_folders_filter": 11,
-		"level_folders_restore": 2, "root_name": 15, "mate_names": 1, "pattern_names": 1, "user_folders": 9, "user_folders_filter": 6, "user_folders_restore": 1, "user_folders_reveal": 4} ## the cases per kind in version 6: a kind that silently ran fewer fails here
+	var wanted := {"rows": 30, "reveal": 6, "filter": 36, "restore": 8, "live_part": 26, "live_part_filter": 21, "live_part_restore": 6, "level_folders": 7, "level_folders_filter": 11,
+		"level_folders_restore": 2, "root_name": 16, "mate_names": 1, "pattern_names": 1, "user_folders": 9, "user_folders_filter": 6, "user_folders_restore": 1, "user_folders_reveal": 4} ## the cases per kind in version 7: a kind that silently ran fewer fails here
 	var counts_ok := true
 	for kind in wanted:
 		if int(ran.get(kind, 0)) < int(wanted[kind]):
 			counts_ok = false
 			print("VECTOR KIND SHORT ", kind, ": ran ", ran.get(kind, 0), " want ", wanted[kind])
-	check("every one of the %d vector cases run passes (every v6 kind: rows, reveal, filter, restore, live_part x3, level_folders x3, user_folders x4, root_name, mate_names, pattern_names; %d skipped by name)" % [doc["cases"].size() - skipped, skipped], failed == 0 and skipped == 0 and counts_ok)
+	check("every one of the %d vector cases run passes (every v7 kind: rows, reveal, filter, restore, live_part x3, level_folders x3, user_folders x4, root_name, mate_names, pattern_names; %d skipped by name)" % [doc["cases"].size() - skipped, skipped], failed == 0 and skipped == 0 and counts_ok)
 
 
 func _initialize() -> void:

@@ -857,7 +857,7 @@ The colours and the drag gates are the backend's word, not a count of constraint
   a mate reference's new `axis_ref` take it. A Circular Pattern can now turn about a fixed axis.
 - **Revolve:** create and PATCH take `axis` (an axis reference) or the old `axis_ref` (a Sketch Line, still accepted until DIDSA-CAD's O5a); both or
   neither on create is 422, neither on PATCH keeps the axis. The response carries `axis` and, when the axis is a Sketch Line, `axis_ref`. A fixed,
-  edge or face axis must lie in the sketch plane, else 422 `invalid_axis_ref` with `reason: "axis_not_in_sketch_plane"`. This client still sends `axis_ref`.
+  edge or face axis must lie in the sketch plane, else 422 `invalid_axis_ref` with `reason: "axis_not_in_sketch_plane"`. This client sends `axis` since O5a (below); it sent `axis_ref` until then.
 - **Origin point:** a point reference may be `{fixed_point: "origin"}` (three-point planes, a sketch origin, a mate).
 - **Visibility:** `PATCH /document/parts/{id}/visibility` takes `origin_item_ids` (`origin`, `x`, `y`, `z`, `XY`, `XZ`, `YZ`) as well as the old plane
   fields, which keep working; the response and the Part row add `hidden_origin_items`. The native file stores `hidden_origin_items` only.
@@ -869,20 +869,45 @@ The colours and the drag gates are the backend's word, not a count of constraint
   turns, Pick origin still say where the sheet's `(0, 0)` and axes are); only the origin Point's local coordinates follow. On a fixed plane with
   no placement origin that is `(0, 0)` as before; on a face sketch whose frame sits at a corner it is wherever the part origin projects (the
   shipped `table/Frame_A.didsa` and `Frame_B.didsa` each have one at `(30, 0)`). This client reads the Point's coordinates for snapping and
-  `is_origin` (`sketch_session.gd` `origin_id`), but `sketch_view.gd` `rebuild` still draws the origin cross at sheet `(0, 0)`, which is now
-  the frame, not the origin, and the `origin_id` comment in `sketch_session.gd` still says "(0, 0)": both are O5a's.
+  `is_origin` (`sketch_session.gd` `origin_id`), but `sketch_view.gd` `rebuild` drew the origin cross at sheet `(0, 0)` until O5a, which is now
+  the frame, not the origin (O5a: the cross is a grey frame mark, the origin is the Point and the axis Lines).
 - **Axis lines:** for every world axis parallel to the plane, a construction Line from the origin Point to a pinned tip Point 10 mm along the
   axis, listed in the sketch response's `world_axis_lines` (`{"x": line_id, ...}`; native key `world_axis_lines`, no version bump). They are
-  ordinary entries of `lines` / `points`, so this client draws them today as short construction lines with a pinned end. The tip and the Line
+  ordinary entries of `lines` / `points` on the wire; this client held them as such until O5a, which keeps them apart (below). The tip and the Line
   cannot be moved, deleted, trimmed, split, offset, toggled or re-lengthened (422 `origin_geometry_locked`); nor can a constraint name a tip, or give an axis Line an
   Equal length or a Midpoint, or be a pattern or mirror source (an instance an older file holds with one can still be edited). An axis Line is
   usable in Coincident / Point on Line, Collinear, Parallel, Perpendicular, Angle, distances and as a mirror axis, and the backend's trim /
   extend / split treat it as infinite. New geometry landing on a tip (an offset, a trim or an extend ending at it) gets its own Point; the
   backend never reuses a tip. Drawing them infinite, never showing or snapping to the tips, and
-  refusing the edits here is DIDSA-CAD's O5a (`sketch_session.gd`, `sketch_view.gd`, `snap_resolver.gd`, `point_drag.gd`, `tests/helpers/fake_cad.gd`;
+  refusing the edits here is O5a's, done (`sketch_session.gd`, `sketch_view.gd`, `snap_resolver.gd`, `point_drag.gd`, `tests/helpers/fake_cad.gd`;
   the full handover is DIDSA-CAD `docs/origin-scope.md` 5.4, "Handed over by O2 to O5a").
 - The refresh that places them runs on every sketch from the features listing, the sketch create, the sketch-origin and sketch-alignment
   PATCHes and `PATCH /sketch/sketches/{id}/orientation`. A plane redefined so an axis is no longer parallel removes an unused axis Line; a used
   one (a constraint on its tip, a mirror or pattern, a reference dimension, a feature or a mate) stays, pinned, with its direction and length,
   and the sketch feature reports a lost reference `world_axis_lines.<axis>` (reason `axis_not_parallel`).
 - `GET /health` lists `origin.sketch_axes` in `api_features`.
+
+## O5a in this client: tree contract v7, the axis lines kept apart, Revolve's `axis` (DIDSA-CAD `docs/origin-scope.md` section 10; 16 Dec 2026)
+
+- **Assembly tree contract version 7** (`tests/fixtures/assembly_tree_vectors.json`, a copy of DIDSA-CAD's `docs/assembly-tree/vectors.json`; `occurrence_tree_model.gd`). A part's Origin folder holds
+  **seven** items: `origin_point` (key `#point:origin`), `origin_axis` x / y / z (`#axis:x` ...), then `default_plane` xy / xz / yz (`#plane:xy` ...). The live input
+  `live.origin_items_hidden` (`{origin, x, y, z, xy, xz, yz}`, booleans) replaces `default_planes_hidden`; the model ignores the old name. The picker rule of the scope's D5 is client-side
+  and has no vectors. `build_tree.gd` fills `origin_items_hidden` from the session switches: **"Origin, axes"** (`Visibility.ORIGIN_AXES`) hides the point and the three axes, **"Ref. planes"**
+  (`Visibility.REFERENCE_PLANES`) the three planes; the PARTS tab's eyes toggle the same two switches (a row eye toggles its switch, the Origin folder's sets both). These are session
+  display switches: nothing is sent to the backend's visibility route (this client never sent `reference_planes` / `hidden_origin_items`).
+- **The sketch's axis geometry stays apart** (`sketch_session.gd`): `world_axis_lines` is read from the sketch's export (the whole geometry is ingested from it, so with no export there are no lines either), the axis Lines go to `axis_lines` (id -> `{a, b, construction, axis}`) and
+  the tips to `axis_tips`; neither is in `lines` / `points` / `point_xy` / `free_point_ids`, so tests and tools that count or index a sketch's lines read only the user's. The origin Point stays in
+  `points` at its own coordinates (the projected part origin); `is_origin` is true for the Point and the tips, `is_axis_line(id)` / `is_origin_geometry(id)` tell the rest.
+  `all_lines()` hands the drag projector every line including the axis Lines (their tips pinned).
+- **Picking and snapping:** an axis Line is weighed after every other curve (`nearest_entity`) and wins only if closer by `AXIS_PICK_TIE_MARGIN` (1e-9, Flutter's `_axisPickTieMargin`), so a Line the
+  user drew on an axis wins the tie; a tip is never picked or snapped to. `snap_resolver.gd` snaps onto an axis Line along its **whole infinite length** (target `{kind: "line", id}`, so a tap
+  is held by a point-on-line), never onto a tip, losing ties to other curves; a Line started at the origin does not snap to its own axis Line.
+- **Drawing** (`sketch_view.gd`): the axis Lines are drawn across the sheet window (clipped to it, dashed) in the axis colours (X red, Y green, Z blue; picked = accent, hovered = lightened), re-clipped
+  when the window moves by a quarter of its smaller side; the old origin cross at the frame's `(0, 0)` is a **grey frame mark**, not the origin.
+- **Refused here before anything is sent:** dragging, moving, deleting, toggling construction on, Fix on, Equal length / Midpoint / Horizontal / Vertical on an axis Line (the menu does not offer them); an
+  axis Line's drag starts a pinned hold ("held in place"). The backend's own refusal is 422 `origin_geometry_locked` (`tests/helpers/fake_cad.gd` returns it for a PATCH / PUT / DELETE at an axis Line or tip, and
+  records the attempt in `locked_attempts`; the real backend is in `tests/e2e_sketch_axes.gd`).
+- **Revolve sends `axis`**, not `axis_ref`: `part_features.gd` `revolve_request` posts `"axis": {"sketch_line_ref": {sketch_id, entity_type: "line", entity_id}}`. **Helix is untouched**: its `axis_ref`
+  is a plane reference (`PlaneRef`), a different field. VR sends none of the transition fields of the scope's 4.2 (`hidden_reference_planes`, `reference_planes_hidden`, `reference_planes`, `reference_plane_ids`).
+- **Not built in O5a:** a dimension to an axis Line (the Dimension tool offers no ghost for a picked axis Line; the backend would take such a distance, nothing here sends it), the picks of the origin
+  point and axes in the 3D scene, mates and measure to them (O5b), the Z axis in a sketch (the backend lists none: it is normal to the plane).

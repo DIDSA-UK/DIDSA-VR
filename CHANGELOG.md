@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Origin O5a: vectors v7 (seven Origin items), the sketch's axis lines kept apart, Revolve's `axis` (16 Dec; DIDSA-CAD origin scope O5a; headless, Mesa and a local backend, **not run on a headset**)
+
+- The Origin folder under every part row lists seven items (Origin point, X / Y / Z axis, XY / XZ / YZ plane), hidden by the "Origin, axes" and "Ref. planes" switches. Vectors are version 7 (191 cases), copied unchanged.
+- A sketch's world axis Lines are read from the backend, kept apart from the user's lines and points, drawn across the sheet in the axis colours, snapped onto along their whole length and never to a tip; editing one is refused. The sketch's (0, 0) cross is a grey frame mark. The 12 e2e tests O2 left red are green.
+- Revolve sends `axis` (`sketch_line_ref`), not `axis_ref`. Tests: new `sketch_world_axes`, `e2e_sketch_axes`; the tree and Revolve tests follow.
+
 ## Tree E4, VR on vectors v6: file-first names and the Origin under every part row (DIDSA-CAD scope 15, answers 1 and 2; headless and Mesa, **not run on a headset**)
 
 - A row reads its file name first with the Part's name in round brackets when it differs (`bracket (Mount plate)`, placed twice `bracket (Mount plate) <1>` / `<2>`); the root of `Rover.didsa` reads `Rover (Part 1)`.

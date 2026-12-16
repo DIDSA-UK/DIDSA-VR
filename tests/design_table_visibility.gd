@@ -43,7 +43,7 @@ func rows_fixture() -> Array:
 		{"type": "sketch", "id": "sk_f", "sketch_id": "sF"},
 		{"type": "sketch", "id": "sk_g", "sketch_id": "sG"},
 		{"type": "sweep", "id": "sw_1", "sketch_feature_id": "sk_d", "path_refs": [{"sketch_id": "sE", "entity_type": "line", "entity_id": "l1"}]},
-		{"type": "revolve", "id": "rv_1", "sketch_feature_id": "sk_f", "axis_ref": {"sketch_id": "sF"}},
+		{"type": "revolve", "id": "rv_1", "sketch_feature_id": "sk_f", "axis": {"sketch_line_ref": {"sketch_id": "sF", "entity_type": "line", "entity_id": "l1"}, "fixed_axis": null, "edge_ref": null, "face_ref": null}},
 		{"type": "pattern", "id": "pa_1", "direction": {"sketch_id": "sG", "entity_id": "l9"}},
 		{"type": "fillet", "id": "fi_1"},
 		{"type": "surface", "id": "su_1"},

@@ -358,11 +358,11 @@ static func entity(kind: String, body_id: String, index: int) -> Dictionary:
 	return {"kind": kind, "body_id": body_id, "index": index, "key": TopologyPick.entity_key(kind, body_id, index)}
 
 
-static func live_part(features: Array, names: Array, body_ids: Array, hidden_ids: Array, rolled_ids: Array, planes_hidden: bool) -> Dictionary:
+static func live_part(features: Array, names: Array, body_ids: Array, hidden_ids: Array, rolled_ids: Array, planes_hidden: bool, origin_hidden: bool = false) -> Dictionary:
 	## C8: the part on the table as spec section 13's `live` input (the live row is the part opened alone, key ""): its features in build order with their state flags (a
 	## reference the backend says is lost carries the words for the bar; `moved_reference` is the amber one), and its bodies, surfaces and curves (a body id's feature
 	## says which: "Body 1", "Surface 1", "Curve 1"). A hidden feature's body is not in the table's copy, so a hidden feature that makes one is listed as a hidden row of its
-	## own. The three reference planes show and hide together (the visibility drawer's one switch), so they carry the one flag.
+	## own. VR keeps two session switches in the visibility drawer, not seven (tree contract 7, origin_items_hidden): "Ref. planes" is the flag of the three planes, "Origin, axes" the one of the origin point and the three axes.
 	var feats: Array = []
 	var by_id := {}
 	for i in features.size():
@@ -410,7 +410,7 @@ static func live_part(features: Array, names: Array, body_ids: Array, hidden_ids
 			item.erase("first")
 			item.erase("given")
 	return {"key": "", "features": feats, "bodies": made["bodies"], "surfaces": made["surfaces"], "curves": made["curves"],
-		"default_planes_hidden": {"xy": planes_hidden, "xz": planes_hidden, "yz": planes_hidden}}
+		"origin_items_hidden": {"origin": origin_hidden, "x": origin_hidden, "y": origin_hidden, "z": origin_hidden, "xy": planes_hidden, "xz": planes_hidden, "yz": planes_hidden}}
 
 
 static func _split_number(id: String) -> int:

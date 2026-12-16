@@ -81,6 +81,7 @@ var _open_touched := false ## the person opened or closed rows since the documen
 var _toolbar: Control
 
 const INDENT_PX := 24.0
+const ORIGIN_ITEM_ICONS := {"origin_point": "feat_origin_point", "origin_axis": "feat_origin_axis", "default_plane": "feat_plane"} ## tree contract 7: the Origin folder's rows
 const DELETE_CONFIRM_MS := 4000 ## how long a first press on Delete waits for its second
 
 var _delete_armed := "" ## the occurrence whose Delete has been pressed once
@@ -1025,7 +1026,7 @@ func _bind_line(line: HBoxContainer, index: int) -> void:
 			nb.visible = true
 			nb.toggle_mode = false # (read-only: pressing it selects nothing and offers nothing)
 			nb.set_pressed_no_signal(false)
-			nb.icon = UiIcons.texture("feat_plane", 28)
+			nb.icon = UiIcons.texture(ORIGIN_ITEM_ICONS.get(str(srow["kind"]), "feat_plane"), 28)
 			nb.text = str(srow["label"])
 			if bool(d.get("dim", false)):
 				nb.modulate = Color(1, 1, 1, 0.5)
@@ -2108,8 +2109,8 @@ func _add_spec_rows() -> void:
 				pass # (the BUILD tab's: _add_build_rows; the spec's World, Table and Room rows have no live part)
 			"origin_folder":
 				_descs.append({"kind": "origin", "srow": srow, "inert": filtering, "dim": dim}) # (E4, spec 13 v6: every part row opens to its Origin folder, read-only)
-			"default_plane":
-				_descs.append({"kind": "plane", "srow": srow, "inert": filtering, "dim": dim}) # (E4: a default plane away from the live part: no actions, no eye)
+			"origin_point", "origin_axis", "default_plane":
+				_descs.append({"kind": "plane", "srow": srow, "inert": filtering, "dim": dim}) # (E4: a default plane away from the live part: no actions, no eye; tree contract 7: the origin point and the axes are the same read-only rows)
 			"feature":
 				var info: Dictionary = feature_info.get(str(srow["key"]), {})
 				if not info.is_empty():

@@ -30,6 +30,7 @@ var _tab_scroll := {} ## tab -> the list's scroll position when it was left
 var _build_part_seen := "" ## the Part the open folders and the selection belong to
 var _pending_feature := {} ## C9: {part_id, id, node}: Table was pressed on a feature row; the feature is selected in BUILD once the part's features have been read
 const NO_KEY := "-" ## (no such row key: nothing of the other kinds is selected)
+const ORIGIN_KINDS := ["origin_point", "origin_axis", "default_plane"] ## tree contract 7: the Origin folder's rows; their eyes are the drawer's two switches and work on any backend
 @export var dock_position := Vector3(-0.50, 0.20, 0.06) ## in the console's frame
 @export var dock_yaw_degrees: float = 24.0 ## turns the panel in towards the slab
 
@@ -199,7 +200,8 @@ func _live() -> Dictionary:
 	if table.seated == null:
 		return {}
 	var planes_hidden: bool = not build.visibility.is_on(Visibility.REFERENCE_PLANES)
-	return BuildTree.live_part(build.features, build.names, build.body_ids(), build.hidden_ids(), build.rollback_excluded(), planes_hidden)
+	var origin_hidden: bool = not build.visibility.is_on(Visibility.ORIGIN_AXES)
+	return BuildTree.live_part(build.features, build.names, build.body_ids(), build.hidden_ids(), build.rollback_excluded(), planes_hidden, origin_hidden)
 
 
 func _build_response() -> Dictionary:
@@ -351,12 +353,12 @@ func _bind_build_line(line: HBoxContainer, d: Dictionary) -> void:
 	var eye_state := ""
 	if is_folder:
 		eye_state = _folder_eye(kind, build)
-	elif ["feature", "body", "surface", "curve", "default_plane"].has(kind):
+	elif ["feature", "body", "surface", "curve", "default_plane", "origin_point", "origin_axis"].has(kind):
 		eye_state = "none" if bool(srow["hidden"]) else "all"
 	eye.visible = eye_state != ""
 	if eye.visible:
 		eye.icon = UiIcons.texture({"all": "eye", "some": "eye_half"}.get(eye_state, "eye_off"), 28)
-		eye.disabled = not build.view_filters_ok and kind != "default_plane"
+		eye.disabled = not build.view_filters_ok and not ORIGIN_KINDS.has(kind)
 		eye.tooltip_text = "Hide or show"
 
 
@@ -369,6 +371,10 @@ func _build_glyph(srow: Dictionary, build) -> String:
 			return BuildTree.glyph(str(f.get("type", srow.get("type", ""))))
 		"default_plane":
 			return "feat_plane"
+		"origin_point":
+			return "feat_origin_point"
+		"origin_axis":
+			return "feat_origin_axis"
 		"body", "surface", "curve":
 			return "assembly"
 		"origin_folder", "planes_folder":
@@ -405,7 +411,9 @@ func _build_text(srow: Dictionary, build) -> String:
 func _folder_eye(kind: String, build) -> String:
 	## "all" / "some" / "none": how much of the folder's kind is visible ("" = nothing in it to hide).
 	if kind == "origin_folder":
-		return "all" if build.visibility.is_on(Visibility.REFERENCE_PLANES) else "none" # (X11, spec 13 v4: the three default planes show and hide together; Planes holds only the plane features)
+		var planes: bool = build.visibility.is_on(Visibility.REFERENCE_PLANES)
+		var axes: bool = build.visibility.is_on(Visibility.ORIGIN_AXES)
+		return "all" if planes and axes else ("none" if not planes and not axes else "some") # (X11, spec 13 v4, version 7: the point and the axes are the "Origin, axes" switch, the three planes the "Ref. planes" one; Planes holds only the plane features)
 	var category := _folder_category(kind)
 	var state: Dictionary = build.category_state(category)
 	return str(state["state"]) if int(state["total"]) > 0 else ""
@@ -535,6 +543,9 @@ func _build_detail(srow: Dictionary) -> String:
 		"default_plane":
 			parts.append("hidden" if bool(srow["hidden"]) else "shown")
 			parts.append("the three reference planes show and hide together")
+		"origin_point", "origin_axis":
+			parts.append("hidden" if bool(srow["hidden"]) else "shown")
+			parts.append("the origin point and the three axes show and hide together")
 		"root":
 			parts.append("%d feature(s)" % build.features.size())
 		"rollback_bar":
@@ -581,12 +592,16 @@ func _do_hide(srow: Dictionary) -> void:
 			build.toggle_hidden(BuildTree.base_id(id) if str(srow["kind"]) != "feature" else id)
 		"default_plane":
 			build.visibility.toggle(Visibility.REFERENCE_PLANES)
+		"origin_point", "origin_axis":
+			build.visibility.toggle(Visibility.ORIGIN_AXES) # (the drawer's "Origin, axes" tile: the point and the three axes are one switch)
 		_:
 			var kind := str(srow["kind"])
 			if not kind.ends_with("_folder"):
 				return
 			if kind == "origin_folder":
-				build.visibility.set_on(Visibility.REFERENCE_PLANES, _folder_eye(kind, build) != "all")
+				var show := _folder_eye(kind, build) != "all" # (all seven off when all are on, else all seven on)
+				build.visibility.set_on(Visibility.REFERENCE_PLANES, show)
+				build.visibility.set_on(Visibility.ORIGIN_AXES, show)
 			else:
 				build.toggle_category(_folder_category(kind))
 

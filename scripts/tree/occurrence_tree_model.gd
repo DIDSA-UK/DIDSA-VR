@@ -951,7 +951,9 @@ static func pattern_names(patterns: Array) -> Array:
 # --- the live part (spec section 13, C8) --------------------------------------------------------------------------------------------------------------------
 
 const FEATURE_STATES := ["lost_reference", "moved_reference", "pending_detail", "rolled_back", "hidden", "none"] ## section 13's state slot, most severe first
-const DEFAULT_PLANES := [["xy", "XY plane"], ["xz", "XZ plane"], ["yz", "YZ plane"]]
+## Version 7 (docs/origin-scope.md section 6): the Origin folder lists seven items, in this order: the origin point, the three axes, the three default planes. [id, kind, label, key part]
+const ORIGIN_ITEMS := [["origin", "origin_point", "Origin point", "point:origin"], ["x", "origin_axis", "X axis", "axis:x"], ["y", "origin_axis", "Y axis", "axis:y"],
+	["z", "origin_axis", "Z axis", "axis:z"], ["xy", "default_plane", "XY plane", "plane:xy"], ["xz", "default_plane", "XZ plane", "plane:xz"], ["yz", "default_plane", "YZ plane", "plane:yz"]]
 const LIVE_FOLDERS := [["bodies", "Bodies", "body"], ["planes", "Planes", ""], ["surfaces", "Surfaces", "surface"], ["curves", "Curves", "curve"]] ## [name, label, the item kind] (Origin is first and apart: _add_origin)
 
 
@@ -991,16 +993,17 @@ static func _add_tail(owner_key: String, depth: int, ctx: Dictionary, rows: Arra
 
 
 static func _add_origin(owner_key: String, depth: int, ctx: Dictionary, live, rows: Array) -> void:
-	## Spec 13, version 4: the Origin folder, always listed, the live row's FIRST child (above its child occurrences); it holds the three default planes. The Planes folder keeps only the
-	## plane features. Version 6: every open part row has one (`live` is then the live part's inputs or null); away from the live part its planes are read-only (never hidden, state "none").
+	## Spec 13, version 4: the Origin folder, always listed, the live row's FIRST child (above its child occurrences). Version 7: it holds seven items, the origin point, the three
+	## axes and the three default planes (ORIGIN_ITEMS). The Planes folder keeps only the plane features. Version 6: every open part row has one (`live` is then the live part's
+	## inputs or null); away from the live part its items are read-only (never hidden, state "none").
 	var fkey := "%s#origin" % owner_key
 	var opened := _is_open(ctx, fkey)
-	if not _emit(ctx, rows, _row(fkey, "origin_folder", depth, "Origin", "none", null, true, opened, DEFAULT_PLANES.size(), null, false, false), owner_key, false) or not opened:
+	if not _emit(ctx, rows, _row(fkey, "origin_folder", depth, "Origin", "none", null, true, opened, ORIGIN_ITEMS.size(), null, false, false), owner_key, false) or not opened:
 		return
-	var hidden: Dictionary = live.get("default_planes_hidden", {}) if live != null and owner_key == str(live["key"]) else {}
-	for p in DEFAULT_PLANES:
-		var h := bool(hidden.get(p[0], false))
-		_emit(ctx, rows, _row("%s#plane:%s" % [owner_key, p[0]], "default_plane", depth + 1, str(p[1]), "hidden" if h else "none", null, false, false, null, null, h, false), fkey, false)
+	var hidden: Dictionary = live.get("origin_items_hidden", {}) if live != null and owner_key == str(live["key"]) else {}
+	for item in ORIGIN_ITEMS:
+		var h := bool(hidden.get(item[0], false))
+		_emit(ctx, rows, _row("%s#%s" % [owner_key, item[3]], str(item[1]), depth + 1, str(item[2]), "hidden" if h else "none", null, false, false, null, null, h, false), fkey, false)
 
 
 static func _add_live(owner_key: String, depth: int, ctx: Dictionary, live: Dictionary, rows: Array) -> void:
@@ -1070,8 +1073,8 @@ static func build_actions(row: Dictionary, ctx: Dictionary) -> Array:
 			out.append(_act("delete", "Sure?" if bool(ctx.get("armed", false)) else "Delete"))
 		"body", "surface", "curve":
 			out.append(_act("hide", "Show" if hidden else "Hide", filters_ok, OLD_BACKEND_WHY)) # (it hides the feature that made it)
-		"default_plane":
-			out.append(_act("hide", "Show" if hidden else "Hide")) # (the three reference planes show and hide together)
+		"origin_point", "origin_axis", "default_plane":
+			out.append(_act("hide", "Show" if hidden else "Hide")) # (VR's two switches: "Origin, axes" shows the point and the axes together, "Ref. planes" the three planes)
 		"rollback_bar":
 			out.append(_act("roll_forward", "Roll forward", filters_ok and bool(ctx.get("rolled", false)), OLD_BACKEND_WHY if not filters_ok else "nothing is rolled back")) # (D9: Roll back to here is on a feature's bar; there is no drag in VR)
 		"origin_folder", "bodies_folder", "planes_folder", "surfaces_folder", "curves_folder":

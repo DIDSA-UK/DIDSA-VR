@@ -42,6 +42,7 @@ const TANGENT_DEGREES := 6.0
 const ALIGN_REACH := 0.5 ## alignment guides reach this multiple of the point radius (the flat app's 7 px against 14: 6 mm world against 12)
 const CURVE_REACH := 1.25 ## tangent, point-on-curve and concentric reach, as a multiple of the point snap radius (the flat app's 18 px against 14: 15 mm against 12)
 
+const AXIS_TIE_MARGIN := 1e-9 ## an origin axis Line wins a snap only when this much closer than another curve (a user Line drawn on it keeps the snap)
 const EDGE_POINT_REACH := 0.6 ## along-an-edge snaps only within this fraction of the snap radius, like the sketch's own curves: a stray aim near an edge should not grab it
 
 enum Kind { FREE, POINT, VERTEX, MIDPOINT, CURVE, ORIGIN, CENTRE, EDGE_MIDPOINT, EDGE_POINT, FACE_AXIS, PARALLEL, PERPENDICULAR, COLLINEAR, TANGENT, ON_CURVE, CONCENTRIC }
@@ -172,6 +173,23 @@ static func resolve(uv: Vector2, session, radius: float, enabled: bool, vertices
 		if d <= best:
 			best = d
 			out = {"uv": on_circle, "id": "", "kind": NAMES[Kind.CURVE], "infer": {}, "target": {"kind": "circle", "id": id}}
+	# The origin's world axis Lines (docs/origin-scope.md 5.4) are infinite: a point lands on one anywhere along it, held there by a point-on-line constraint (target {line, id}). They are weighed
+	# after every other curve and win only when closer by AXIS_TIE_MARGIN, so a user Line drawn on an axis is the one snapped to. Their tips are not points of the session: never snapped to.
+	var axis_map: Variant = session.get("axis_lines")
+	var axis_origin: Variant = session.axis_origin() if axis_map is Dictionary and not (axis_map as Dictionary).is_empty() else null
+	if axis_origin != null:
+		for id in axis_map:
+			var dir: Variant = session.axis_direction(str(id))
+			if dir == null:
+				continue
+			if ends_line and start_id != "" and start_id == session.origin_id:
+				continue # a line that leaves the origin and ends on an axis would lie along it: horizontal / vertical or collinear is what that means, found below
+			var along: float = (uv - (axis_origin as Vector2)).dot(dir as Vector2)
+			var near_axis: Vector2 = (axis_origin as Vector2) + (dir as Vector2) * along
+			var d_axis := uv.distance_to(near_axis)
+			if d_axis <= best and (out["kind"] == NAMES[Kind.FREE] or d_axis < best - AXIS_TIE_MARGIN):
+				best = d_axis
+				out = {"uv": near_axis, "id": "", "kind": NAMES[Kind.CURVE], "infer": {}, "target": {"kind": "line", "id": id}}
 	var arc_map: Variant = session.get("arcs")
 	if arc_map is Dictionary:
 		for id in arc_map:

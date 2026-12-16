@@ -573,7 +573,7 @@ func _initialize() -> void:
 	var gets_rev: int = calls_to("/assembly-mesh.glb").size()
 	await ed.apply_feature()
 	var revolve_call: Array = calls_to("/revolve-features").back() if not calls_to("/revolve-features").is_empty() else []
-	print("SMOKE Apply sends the sketch feature, the axis as a LINE ref of the sketch, the angle and Boss: ", not revolve_call.is_empty() and revolve_call[1]["sketch_feature_id"] == "feat1" and revolve_call[1]["axis_ref"] == {"sketch_id": "sk1", "entity_type": "line", "entity_id": rev_line} and revolve_call[1]["angle"] == 90.0 and revolve_call[1]["mode"] == "boss")
+	print("SMOKE Apply sends the sketch feature, the axis as an `axis` holding a LINE ref of the sketch, the angle and Boss: ", not revolve_call.is_empty() and revolve_call[1]["sketch_feature_id"] == "feat1" and revolve_call[1]["axis"] == {"sketch_line_ref": {"sketch_id": "sk1", "entity_type": "line", "entity_id": rev_line}} and not revolve_call[1].has("axis_ref") and revolve_call[1]["angle"] == 90.0 and revolve_call[1]["mode"] == "boss")
 	print("SMOKE ...fetches the new mesh, spends the sketch (back to choosing a plane) and forgets the axis: ", calls_to("/assembly-mesh.glb").size() > gets_rev and ed.state == "pick_plane" and ed.session == null and ed.revolve_axis == "")
 
 	# --- lifting while editing, and the part closing it all down

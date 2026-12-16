@@ -7,6 +7,7 @@ extends SceneTree
 
 const Rig := preload("res://tests/helpers/table_rig.gd")
 const Vis := preload("res://scripts/design_table/visibility.gd")
+const UiIcons := preload("res://scripts/ui/ui_icons.gd")
 
 
 func line_of(table, prefix: String) -> HBoxContainer:
@@ -79,7 +80,30 @@ func _initialize() -> void:
 	print("SMOKE the Origin folder's eye reads closed to start with (the reference planes are off): ", planes_eye != null and planes_eye.icon == eye_of(table, "Sketch 1").icon)
 	planes_eye.pressed.emit()
 	await rig.frames(4)
-	print("SMOKE ...one tap shows the reference planes (the drawer's one switch), and the folder reads open: ", table.build.visibility.is_on(Vis.REFERENCE_PLANES) and eye_of(table, "Origin").icon == eye_of(table, "Extrude 1").icon)
+	print("SMOKE ...one tap shows the reference planes (the drawer's one switch) and, v7, the origin point and axes (the other), and the folder reads open: ", table.build.visibility.is_on(Vis.REFERENCE_PLANES) and table.build.visibility.is_on(Vis.ORIGIN_AXES) and eye_of(table, "Origin").icon == eye_of(table, "Extrude 1").icon)
+	# tree contract 7: the Origin folder also lists the origin point and the three axes; their eyes are the drawer's "Origin, axes" switch, the planes' the "Ref. planes" one
+	table.build.visibility.set_on(Vis.ORIGIN_AXES, false) # (the drawer's Origin, axes tile)
+	await rig.frames(3)
+	print("SMOKE the folder (planes on, point and axes off) reads half open: ", eye_of(table, "Origin").icon == UiIcons.texture("eye_half", 28) and not table.build.visibility.is_on(Vis.ORIGIN_AXES))
+	table.tree._build_open["#origin"] = true
+	table.tree._rebuild_rows()
+	await rig.frames(3)
+	var axis_eye := eye_of(table, "X axis")
+	print("SMOKE the open Origin folder lists the point, the axes and the planes, each with an eye (the axes' closed: the switch is off, the planes' open): ", axis_eye != null and eye_of(table, "Origin point") != null and eye_of(table, "XY plane") != null
+		and axis_eye.icon == eye_of(table, "Sketch 1").icon and eye_of(table, "XY plane").icon == eye_of(table, "Extrude 1").icon)
+	axis_eye.pressed.emit()
+	await rig.frames(4)
+	print("SMOKE ...one tap on an axis's eye turns the drawer's Origin, axes switch on, for the point and the three axes together, and the planes stay as they were: ", table.build.visibility.is_on(Vis.ORIGIN_AXES) and table.build.visibility.is_on(Vis.REFERENCE_PLANES)
+		and eye_of(table, "Y axis").icon == eye_of(table, "Extrude 1").icon and eye_of(table, "Origin point").icon == eye_of(table, "Extrude 1").icon and eye_of(table, "Origin").icon == eye_of(table, "Extrude 1").icon)
+	eye_of(table, "XY plane").pressed.emit()
+	await rig.frames(4)
+	print("SMOKE ...a plane's eye switches only the planes: ", not table.build.visibility.is_on(Vis.REFERENCE_PLANES) and table.build.visibility.is_on(Vis.ORIGIN_AXES) and eye_of(table, "Origin").icon == UiIcons.texture("eye_half", 28))
+	eye_of(table, "Origin").pressed.emit()
+	await rig.frames(4)
+	print("SMOKE ...the folder's eye on a half-open Origin shows all seven, a second tap hides all seven: ", table.build.visibility.is_on(Vis.REFERENCE_PLANES) and table.build.visibility.is_on(Vis.ORIGIN_AXES))
+	eye_of(table, "Origin").pressed.emit()
+	await rig.frames(4)
+	print("SMOKE ...hidden again: ", not table.build.visibility.is_on(Vis.REFERENCE_PLANES) and not table.build.visibility.is_on(Vis.ORIGIN_AXES))
 	table.close()
 	await rig.frames(2)
 	quit()
