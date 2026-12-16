@@ -192,4 +192,78 @@ func _initialize() -> void:
 	mates.occurrences = {"occ_bare": {"fixed": true}} # (the mates tool's own state: this component is grounded)
 	await win._on_bar_action("mate_origin", fixed_row, {})
 	check("5. ...a grounded one posts nothing and the bar says why", posted.is_empty() and str(win._status_label.text).contains("Float it first"))
+
+	# --- 6. O7: a backend whose /health does not list `origin.mates` (an older one) is not offered the button (the tree window asks for itself, at the server's root)
+	var asked: Array = []
+	var health := {"answer": {"ok": true, "code": 200, "json": {"api_features": ["feature.insert_before", "origin.references"]}, "error": ""}}
+	win.request_hook = func(method: int, path: String, _b) -> Dictionary:
+		asked.append("%d %s" % [method, path])
+		if path == "/health":
+			return health["answer"]
+		return {"ok": true, "code": 200, "json": [] if method == HTTPClient.METHOD_GET else {}, "error": ""}
+	win.forget_backend_features()
+	check("6. nothing is known about origin.mates before the bar asks (%d); the earlier 404 on /health had said nothing" % win.origin_mates_known(), win.origin_mates_known() == -1)
+	win._rebuild_bar()
+	await frames(3)
+	var old_texts: Array = win._bar_buttons.get_children().map(func(b) -> String: return (b as Button).text)
+	check("6. a /health without origin.mates: the World tree's bar has no Mate to origin, the rest of the bar stays (%s)" % str(old_texts), win.origin_mates_known() == 0 and not old_texts.has("Mate to origin") and old_texts.has("Frame") and old_texts.has("Isolate"))
+	win._rebuild_bar()
+	await frames(2)
+	check("6. ...asked once, and remembered (%s)" % str(asked), asked.count("%d /health" % HTTPClient.METHOD_GET) == 1)
+	# a backend that lists it: the button is back (asked again after configure_backend: another server)
+	health["answer"] = {"ok": true, "code": 200, "json": {"api_features": ["origin.mates"]}, "error": ""}
+	win.configure_backend("http://example.invalid", "k")
+	win._rebuild_bar()
+	await frames(3)
+	var new_texts: Array = win._bar_buttons.get_children().map(func(b) -> String: return (b as Button).text)
+	check("6. another server that lists origin.mates: the button is back (%s)" % str(new_texts), win.origin_mates_known() == 1 and new_texts.has("Mate to origin"))
+	# an unanswered question (no network) hides nothing and is not remembered
+	health["answer"] = {"ok": false, "code": 0, "json": null, "error": "network error"}
+	win.forget_backend_features()
+	win._rebuild_bar()
+	await frames(3)
+	var offline_texts: Array = win._bar_buttons.get_children().map(func(b) -> String: return (b as Button).text)
+	check("6. a /health that cannot be reached hides nothing and keeps no answer (%s)" % str(offline_texts), win.origin_mates_known() == -1 and offline_texts.has("Mate to origin"))
+	asked.clear()
+	win._rebuild_bar()
+	win._rebuild_bar()
+	await frames(2)
+	check("6. ...and a bar rebuilt on every selection does not send it again at once (%s)" % str(asked), asked.is_empty())
+	win._origin_mates_retry_ms = 0 # (the wait is over: asked again, and now answered)
+	health["answer"] = {"ok": true, "code": 200, "json": {"api_features": ["origin.mates"]}, "error": ""}
+	win.request_hook = func(method: int, path: String, _b) -> Dictionary:
+		asked.append("%d %s" % [method, path])
+		return health["answer"] if path == "/health" else {"ok": true, "code": 200, "json": {}, "error": ""}
+	win._rebuild_bar()
+	await frames(2)
+	check("6. ...but again when the wait is over, and it is then known (%d)" % win.origin_mates_known(), win.origin_mates_known() == 1 and asked.has("%d /health" % HTTPClient.METHOD_GET))
+	# an answer still on its way from the old server is not taken for the new one's; the new one is asked
+	var late := {"release": false, "calls": 0}
+	win.request_hook = func(_m: int, path: String, _b) -> Dictionary:
+		if path == "/health":
+			late["calls"] += 1
+			if late["calls"] == 1: # the OLD server: slow, and no origin.mates
+				while not late["release"]:
+					await win.get_tree().process_frame
+				return {"ok": true, "code": 200, "json": {"api_features": []}, "error": ""}
+			return {"ok": true, "code": 200, "json": {"api_features": ["origin.mates"]}, "error": ""} # the NEW one lists it
+		return {"ok": true, "code": 200, "json": {}, "error": ""}
+	win.forget_backend_features()
+	win._rebuild_bar()
+	await frames(2)
+	win.configure_backend("http://example.invalid", "k") # another server meanwhile
+	win._rebuild_bar()
+	await frames(2)
+	late["release"] = true
+	await frames(4)
+	var late_texts: Array = win._bar_buttons.get_children().map(func(b) -> String: return (b as Button).text)
+	check("6. a /health answer from the server that was set aside is dropped, the new one is asked and its own answer kept (%d, %s)" % [win.origin_mates_known(), str(late_texts)], win.origin_mates_known() == 1 and late_texts.has("Mate to origin") and late["calls"] == 2)
+	# the table's PARTS tab and a room's tree never ask (their bars have no such button)
+	asked.clear()
+	win.forget_backend_features()
+	win.scope.kind = "table"
+	win._rebuild_bar()
+	await frames(2)
+	win.scope.kind = "world"
+	check("6. a scope that is not the World's does not ask (%s)" % str(asked), not asked.has("%d /health" % HTTPClient.METHOD_GET))
 	quit(0)

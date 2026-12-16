@@ -50,6 +50,10 @@ var _row_controls: Dictionary = {} ## path key -> the row's Control, for the row
 var _bar: Control ## the bottom action bar (never scrolls away)
 var _bar_buttons: HFlowContainer ## (wraps: the Table scope adds Table and Bring to the six)
 var _bar_hint: Label
+var _origin_mates := -1 ## see origin_mates_known()
+var _origin_mates_asking := false ## O7: the question to the backend (does /health list `origin.mates`?) is out
+var _origin_mates_retry_ms := 0 ## O7: an unanswered /health is asked again no sooner than this (Time.get_ticks_msec; a bar is rebuilt on every selection)
+var _origin_mates_gen := 0 ## O7: bumped when another server is set, so an answer from the old one is dropped
 var _bar_row: Dictionary = {} ## the row the bar describes (B8: its hint is composed in _set_bar_hint)
 var _bar_uses := "" ## "Placed N times..." for a row whose room is open
 var _bar_greyed := ""
@@ -157,7 +161,16 @@ func configure_backend(url: String, key: String) -> void:
 	backend_url = url
 	api_key = key
 	_endpoint_missing = false
+	forget_backend_features()
 	_sync_fold_button()
+
+
+func forget_backend_features() -> void:
+	## Another server may list other `api_features`: ask again (an answer still on its way from the old one is dropped).
+	_origin_mates = -1
+	_origin_mates_retry_ms = 0
+	_origin_mates_asking = false
+	_origin_mates_gen += 1
 
 
 func mark_stale() -> void:
@@ -2552,8 +2565,8 @@ func _rebuild_bar() -> void:
 		extra_why = str(extras[0]["why"]) # (Table and Bring greyed for one reason: said once, "Table, Bring: ...", so the hint stays short on the PARTS tab's narrow bar)
 		greyed.append("%s: %s" % [", ".join(PackedStringArray(extras.map(func(a) -> String: return str(a["label"])))), extra_why])
 	var actions: Array = Model.actions_for(row, ctx)
-	if str(scope.kind) != "world":
-		actions = actions.filter(func(a) -> bool: return str(a["id"]) != "mate_origin") # (O5b: Mate to origin is the World tree's; the table's PARTS tab and a room's tree keep their bars, which have no room for another label)
+	if str(scope.kind) != "world" or (actions.any(func(a) -> bool: return str(a["id"]) == "mate_origin") and _origin_mates_missing()):
+		actions = actions.filter(func(a) -> bool: return str(a["id"]) != "mate_origin") # (O5b: Mate to origin is the World tree's; the table's PARTS tab and a room's tree keep their bars, which have no room for another label. O7: nor is it offered by a backend whose /health does not list `origin.mates`)
 	var at_delete := actions.map(func(a) -> String: return str(a["id"])).find("delete")
 	for fa in _folder_row_actions(row): # (D9: before Delete, which stays the bar's last button)
 		actions.insert(at_delete if at_delete >= 0 else actions.size(), fa)
@@ -2581,6 +2594,42 @@ func _rebuild_bar() -> void:
 	_set_bar_hint()
 	if str(room.get("text", "")) == "Close room":
 		_refresh_bar_uses(row, str(room["part_id"]))
+
+
+const ORIGIN_MATES_RETRY_MS := 30000
+
+
+func origin_mates_known() -> int:
+	## What the backend's /health said about `origin.mates` (DIDSA-CAD O4, the Mate to origin route): 1 it lists it, 0 it answered without it (an older one), -1 not asked yet or the question could not be answered (no network, no server: not remembered).
+	return _origin_mates
+
+
+func _origin_mates_missing() -> bool:
+	## O7: true when the backend answered /health without `origin.mates` (an older one has no Mate to origin route). Until it has answered the button stays: it is asked once, here, and the bar is rebuilt if the answer is "no".
+	if _origin_mates < 0 and not _origin_mates_asking and Time.get_ticks_msec() >= _origin_mates_retry_ms and str(scope.kind) == "world":
+		_ask_origin_mates() # (a fake answers at once: the answer is read again below)
+	return _origin_mates == 0
+
+
+func _ask_origin_mates() -> void:
+	_origin_mates_asking = true
+	var gen := _origin_mates_gen
+	var r: Dictionary = await _request_json(HTTPClient.METHOD_GET, "/health", null, true)
+	if not is_instance_valid(self):
+		return
+	if gen != _origin_mates_gen: # (another server was set meanwhile: this answer is not about it; the bar asks the new one)
+		if is_inside_tree():
+			_rebuild_bar.call_deferred()
+		return
+	_origin_mates_asking = false
+	if not bool(r.get("ok", false)) or not (r.get("json") is Dictionary): # (not answered: nothing hidden, no answer kept, asked again in a while)
+		_origin_mates_retry_ms = Time.get_ticks_msec() + ORIGIN_MATES_RETRY_MS
+		return
+	var feats = (r["json"] as Dictionary).get("api_features")
+	var listed: bool = (feats is Array and (feats as Array).has("origin.mates")) or (feats is Dictionary and (feats as Dictionary).has("origin.mates"))
+	_origin_mates = 1 if listed else 0
+	if not listed and is_instance_valid(self) and is_inside_tree():
+		_rebuild_bar.call_deferred() # (not at once: the answer may have come inside the very rebuild that asked)
 
 
 func _rebuild_feature_bar() -> void:
@@ -3399,7 +3448,8 @@ func _get_json(path: String) -> Dictionary:
 var request_hook := Callable() ## tests only: (method, path, body) -> {ok, json, error}, answered instead of the backend
 
 
-func _request_json(method: int, path: String, body) -> Dictionary:
+func _request_json(method: int, path: String, body, at_root := false) -> Dictionary:
+	## `at_root`: the path is the server's own (`/health`), not under `/document`.
 	if request_hook.is_valid():
 		return await request_hook.call(method, path, body)
 	## Same fresh-HTTPRequest-per-call pattern as appearance_tool.gd/mates_tool.gd's
@@ -3409,7 +3459,7 @@ func _request_json(method: int, path: String, body) -> Dictionary:
 	var req := HTTPRequest.new()
 	add_child(req)
 	var headers := BackendSession.headers(api_key, body != null)
-	var err := req.request(backend_url + API_PREFIX + path, headers, method, JSON.stringify(body) if body != null else "")
+	var err := req.request(backend_url + ("" if at_root else API_PREFIX) + path, headers, method, JSON.stringify(body) if body != null else "")
 	if err != OK:
 		req.queue_free()
 		return {"ok": false, "json": null, "code": 0, "error": "request failed to start (error %d)" % err}

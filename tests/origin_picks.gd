@@ -187,6 +187,44 @@ func _initialize() -> void:
 	print("SMOKE the assembly itself is refused before anything is sent: ", not refused_root["ok"] and log.is_empty() and str(refused_root["error"]).contains("assembly"))
 	log.clear()
 	print("SMOKE (a grounded component is refused too: D1, covered by the pure refusal above and by the tree's bar): ", OriginPick.mate_to_origin_refusal(true, "occ-a", false) != "")
+
+	# --- O7: a MANUAL mate of a grounded component to the assembly's own Origin is refused up front (the backend stores it and never solves it; "mate the other part to it" does not exist for the root)
+	mates.clear_picks()
+	mates.occurrences = {"occ-a": {"fixed": true}, "occ-b": {"fixed": false}}
+	log.clear()
+	mates.pick_origin_item("root", "occ-a", "XY", "A", a)
+	mates.pick_origin_item("root", "", "XY", "Assembly origin")
+	var grounded_pure := MatesTool.grounded_to_own_origin(mates._picks, mates.occurrences)
+	await process_frame # (the second pick's preview asked the backend: not what is counted)
+	log.clear()
+	var grounded_try: Dictionary = await mates.create_mate()
+	print("SMOKE a grounded component's Origin plane picked with the assembly's: refused before anything is sent, in Mate to origin's words (%s)" % str(grounded_try.get("error")),
+		grounded_pure == "occ-a" and not grounded_try["ok"] and log.is_empty() and str(grounded_try["error"]).contains("grounded: Float it first") and str(grounded_try["error"]).begins_with("Can't mate") and mates.status_text() == grounded_try["error"] and mates._picks.size() == 2)
+	mates.clear_picks()
+	mates.pick_origin_item("root", "", "z", "Assembly origin")
+	mates.pick_origin_item("root", "occ-a", "z", "A", a)
+	await process_frame
+	log.clear()
+	print("SMOKE ...whichever pick is first: ", MatesTool.grounded_to_own_origin(mates._picks, mates.occurrences) == "occ-a" and not (await mates.create_mate())["ok"] and log.is_empty())
+	mates.clear_picks()
+	mates.pick_origin_item("root", "occ-b", "XY", "B", b)
+	mates.pick_origin_item("root", "", "XY", "Assembly origin")
+	print("SMOKE a FREE component to the assembly's Origin is not refused: ", MatesTool.grounded_to_own_origin(mates._picks, mates.occurrences) == "")
+	mates.clear_picks()
+	mates.pick_origin_item("root", "occ-a", "origin", "A", a)
+	mates.pick_origin_item("root", "occ-b", "origin", "B", b)
+	print("SMOKE ...nor a grounded component to ANOTHER component's Origin (the other part can move): ", MatesTool.grounded_to_own_origin(mates._picks, mates.occurrences) == "")
+	mates.clear_picks()
+	mates.pick_origin_item("root", "occ-a", "XY", "A", a)
+	mates.pick_origin_item("root", "", "XY", "Assembly origin")
+	await process_frame
+	mates.relaxed = true # (Relax all mates: the mate would be solved when the parts return, and could not be)
+	log.clear()
+	var relaxed_try: Dictionary = await mates.create_mate()
+	mates.relaxed = false
+	print("SMOKE ...also with Relax all mates on (the sandbox solves it when the parts return, and it could not converge): ", not relaxed_try["ok"] and log.is_empty(), " ", relaxed_try)
+	mates.clear_picks()
+	mates.occurrences = {}
 	log.clear()
 	mates.request_hook = func(method: int, path: String, _body) -> Dictionary:
 		log.append(path)

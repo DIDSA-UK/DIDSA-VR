@@ -246,7 +246,6 @@ func configure_backend(url: String, key: String) -> void:
 	api_key = key
 	_pattern_cache.clear() # another server, another document
 
-
 func is_busy() -> bool:
 	return _busy
 
@@ -1804,6 +1803,12 @@ func create_mate() -> Dictionary:
 	if not can_create():
 		return {"ok": false, "error": ("Pick the three faces first." if is_symmetric() else "Pick the four faces first.") if is_multi() else "Pick two entities first."}
 	var owner_part_id: String = _picks[0]["owner_part_id"]
+	var grounded := grounded_to_own_origin(_picks, occurrence_state(owner_part_id).get("occurrences", {})) # (in a sandbox too: the mate would be solved when the parts return, and could not be)
+	if grounded != "": # (O7: stored but never solved, and the remedy the old message gave, mate the other part to it, does not exist for the assembly's own Origin)
+		var who := _find_loaded_part(owner_part_id, grounded)
+		var refusal := "Can't mate %s to the origin: %s." % [label_or(who, grounded) if who != null else grounded, OriginPick.mate_to_origin_refusal(true, grounded, false)]
+		_report(refusal)
+		return {"ok": false, "error": refusal}
 	var driven_occurrence_id: String = _driven_for_picks()
 	var driven_fixed := bool(occurrence_state(owner_part_id).get("occurrences", {}).get(driven_occurrence_id, {}).get("fixed", false))
 	var atomic := not in_sandbox() and not driven_fixed
@@ -1837,6 +1842,20 @@ func create_mate() -> Dictionary:
 	if not in_sandbox() and driven_fixed:
 		_report("Mate created, but couldn't be applied: that part is grounded (fixed) — Float it first, or mate the other part to it")
 	return {"ok": true, "error": ""}
+
+
+static func grounded_to_own_origin(picks: Array, occurrences: Dictionary) -> String:
+	## Pure (O7) - the id of a grounded component the picks would mate to the assembly's OWN Origin (an Origin pick with occurrence id ""), or "". The backend stores such a mate and never
+	## solves it: the grounded part stays put and the Origin cannot move, so it is refused before anything is sent (the words are `mate_to_origin_refusal`'s). Another component's Origin is not this case.
+	## Two picks only: the Width and Symmetric mates (three or four picks, Origin planes only) are not looked at.
+	if picks.size() != 2:
+		return ""
+	for i in 2:
+		var a: Dictionary = picks[i]
+		var b: Dictionary = picks[1 - i]
+		if str(a["occurrence_id"]) == "" and is_origin_pick(a) and str(b["occurrence_id"]) != "" and bool(occurrences.get(str(b["occurrence_id"]), {}).get("fixed", false)):
+			return str(b["occurrence_id"])
+	return ""
 
 
 static func mate_to_origin_refusal(fixed: bool, occurrence_id: String, in_relax: bool) -> String:
