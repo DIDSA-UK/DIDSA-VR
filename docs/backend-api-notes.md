@@ -910,4 +910,4 @@ The colours and the drag gates are the backend's word, not a count of constraint
 - **Revolve sends `axis`**, not `axis_ref`: `part_features.gd` `revolve_request` posts `"axis": {"sketch_line_ref": {sketch_id, entity_type: "line", entity_id}}`. **Helix is untouched**: its `axis_ref`
   is a plane reference (`PlaneRef`), a different field. VR sends none of the transition fields of the scope's 4.2 (`hidden_reference_planes`, `reference_planes_hidden`, `reference_planes`, `reference_plane_ids`).
 - **Not built in O5a:** a dimension to an axis Line (the Dimension tool offers no ghost for a picked axis Line; the backend would take such a distance, nothing here sends it), the picks of the origin
-  point and axes in the 3D scene, mates and measure to them (O5b), the Z axis in a sketch (the backend lists none: it is normal to the plane).
+  point and axes in the 3D scene, mates and measure to them (O5b), (the Z axis in a sketch is not a gap: the backend lists no line when Z is the sheet's normal, as on an XY-parallel sketch).
