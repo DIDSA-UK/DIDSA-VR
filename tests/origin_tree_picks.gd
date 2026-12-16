@@ -223,7 +223,27 @@ func _initialize() -> void:
 	win._rebuild_bar()
 	await frames(3)
 	var offline_texts: Array = win._bar_buttons.get_children().map(func(b) -> String: return (b as Button).text)
-	check("6. a /health that cannot be reached hides nothing and is not remembered (%s)" % str(offline_texts), win.origin_mates_known() == -1 and offline_texts.has("Mate to origin"))
+	check("6. a /health that cannot be reached hides nothing and keeps no answer (%s)" % str(offline_texts), win.origin_mates_known() == -1 and offline_texts.has("Mate to origin"))
+	asked.clear()
+	win._rebuild_bar()
+	win._rebuild_bar()
+	await frames(2)
+	check("6. ...and a bar rebuilt on every selection does not send it again until another server is set (%s)" % str(asked), asked.is_empty())
+	# an answer still on its way from the old server is not taken for the new one's
+	var late := {"release": false}
+	win.request_hook = func(_m: int, path: String, _b) -> Dictionary:
+		if path == "/health":
+			while not late["release"]:
+				await win.get_tree().process_frame
+			return {"ok": true, "code": 200, "json": {"api_features": []}, "error": ""} # the OLD server: no origin.mates
+		return {"ok": true, "code": 200, "json": {}, "error": ""}
+	win.forget_backend_features()
+	win._rebuild_bar()
+	await frames(2)
+	win.configure_backend("http://example.invalid", "k") # another server meanwhile
+	late["release"] = true
+	await frames(3)
+	check("6. a /health answer from the server that was set aside is dropped (nothing known about the new one: %d)" % win.origin_mates_known(), win.origin_mates_known() == -1)
 	# the table's PARTS tab and a room's tree never ask (their bars have no such button)
 	asked.clear()
 	win.forget_backend_features()

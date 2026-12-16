@@ -7,7 +7,7 @@ Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones u
 
 - The World tree's bar leaves out Mate to origin when `/health` answers without `origin.mates` (asked once at the server's root, kept per server; unanswered hides nothing).
 - A manual mate of a grounded component to the assembly's own Origin is refused before anything is sent, in Mate to origin's words ("grounded: Float it first").
-- Tests: `origin_picks`, `origin_tree_picks` and `e2e_origin_mate` gained checks, no new file. 7290 headless and 1148 e2e (73 tests) SMOKE lines, no failures.
+- Tests: `origin_picks`, `origin_tree_picks` and `e2e_origin_mate` gained checks, no new file. 7293 headless and 1148 e2e (73 tests) SMOKE lines, no failures.
 
 ## Origin O5b: the Origin picked in 3D, mates and Measure to it, Mate to origin, a dimension to an axis Line (16 Dec; DIDSA-CAD origin scope O5b; headless, Mesa and a local backend, **not run on a headset**)
 

@@ -215,6 +215,15 @@ func _initialize() -> void:
 	mates.pick_origin_item("root", "occ-b", "origin", "B", b)
 	print("SMOKE ...nor a grounded component to ANOTHER component's Origin (the other part can move): ", MatesTool.grounded_to_own_origin(mates._picks, mates.occurrences) == "")
 	mates.clear_picks()
+	mates.pick_origin_item("root", "occ-a", "XY", "A", a)
+	mates.pick_origin_item("root", "", "XY", "Assembly origin")
+	await process_frame
+	mates.relaxed = true # (Relax all mates: nothing is solved, the mate is stored as it always was)
+	log.clear()
+	var relaxed_try: Dictionary = await mates.create_mate()
+	mates.relaxed = false
+	print("SMOKE ...with Relax all mates on it is not refused (nothing is solved there; the mate is stored): ", relaxed_try["ok"] and log.any(func(e): return e["method"] == HTTPClient.METHOD_POST and str(e["path"]).ends_with("/mates")), " ", relaxed_try)
+	mates.clear_picks()
 	mates.occurrences = {}
 	log.clear()
 	mates.request_hook = func(method: int, path: String, _body) -> Dictionary:
