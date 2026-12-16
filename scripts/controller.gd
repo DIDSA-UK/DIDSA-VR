@@ -138,6 +138,12 @@ var _grab_filter := OneEuro.new() ## smooths this hand's own position while it's
 var _camera: XRCamera3D
 
 
+
+func hover_panel() -> Node3D:
+	## The floating window (or the keyboard) this hand's laser is on, or null. main.gd's right-stick click reads it to type into
+	## a Browser window the laser is on.
+	return _hover_panel if is_instance_valid(_hover_panel) else null
+
 func _ready() -> void:
 	# Guarantees this node's own _process() (the ui_hover/ui_hit_distance
 	# reset below) runs before every UI panel's — including wrist_tablet.gd,
