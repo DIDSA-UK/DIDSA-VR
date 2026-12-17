@@ -80,6 +80,7 @@ var shapes := {} ## rectangle / polygon id -> {kind, point_ids}
 var _structure := {} ## shape id -> its structural constraint ids, as the last press read them (kept across refreshes, which rebuild `shape_records`)
 var shape_records := {} ## id -> the backend's whole entity dictionary plus "kind", for the seven closed-form shape families (F8: shape_proposals.gd reads these, including every circle / arc)
 var constraints := {} ## id -> the backend's constraint dictionary
+var offset_groups := {} ## id -> the backend's linked offset group ({id, number, source_entity_ids, offset_entity_ids, distance (signed), side, tangent_point_ids}); each one is drawn as ONE dimension label (W1c). Never in `constraints`: its value is edited through PATCH .../offset-groups/{id}
 var profile_status := ""
 var profile_open_chain := false ## no closed profile but exactly one open chain of lines / arcs (the backend's `open_chain`): a thin Revolve can use it
 var dof := -1 ## the backend's exact DOF count (structural pins only: the origin, references and Fixed points; never the drag's anchors), -1 until a solve answered
@@ -336,6 +337,8 @@ func name_of(kind: String, id: String) -> String:
 
 func _dimension_word(id: String) -> String:
 	## The kind of a dimension in a word, for its name (`D4 Length 40`).
+	if offset_groups.has(id):
+		return "Offset"
 	var c: Dictionary = constraints.get(id, {})
 	if is_size_dimension(id):
 		return "Diameter" if bool(diameter_shown.get(id, false)) else "Radius"
@@ -396,6 +399,13 @@ func _ingest_state(json: Dictionary) -> void:
 		_note_number(str(c["id"]), c.get("number"))
 		if c.get("label") is Dictionary and (c["label"] as Dictionary).has("show") and int(_show_writes.get(str(c["id"]), 0)) == 0:
 			_note_show(str(c["id"]), str((c["label"] as Dictionary)["show"])) # the saved reading (radius / diameter / semi / full), both apps' alike
+	offset_groups.clear() # (an older backend sends none)
+	var groups_in: Variant = json.get("offset_groups", [])
+	if groups_in is Array:
+		for g in groups_in:
+			if g is Dictionary and str(g.get("id", "")) != "":
+				offset_groups[str(g["id"])] = g
+				_note_number(str(g["id"]), g.get("number"))
 	ref_dims = json.get("reference_dimensions", [])
 	for d in ref_dims:
 		_note_number(str((d as Dictionary).get("id", "")), (d as Dictionary).get("number"))
@@ -733,7 +743,7 @@ func offset_entity(entity: Dictionary, distance: float) -> Dictionary:
 		return {"ok": false, "message": "The offset can't be zero."}
 	busy = true
 	var route := "/lines/%s/offset" % id if kind == "line" else "/arcs/%s/offset" % id
-	var r: Dictionary = await _post(SKETCH + sketch_id + route, {"distance": distance, "construction": false})
+	var r: Dictionary = await _post(SKETCH + sketch_id + route, {"distance": distance, "construction": false, "linked": true}) # (linked is the backend's default: said, so a change of default does not unlink the VR Offset)
 	busy = false
 	if not r["ok"]:
 		var message := "Couldn't offset that: %s" % str(r["error"])
@@ -2532,7 +2542,7 @@ func toggle_annotation(kind: String, id: String) -> void:
 			annotations.remove_at(i)
 			changed.emit()
 			return
-	if constraints.has(id):
+	if constraints.has(id) or (kind == "dimension" and offset_groups.has(id)):
 		annotations.append({"kind": kind, "id": id})
 		ghosts.clear() # dimension candidates belong to the geometry selection; the label's own menu takes over
 		changed.emit()
@@ -2540,12 +2550,14 @@ func toggle_annotation(kind: String, id: String) -> void:
 
 func prune_annotations() -> void:
 	## Drops the selected labels whose constraint is gone (deleted, or rebuilt by a refresh).
-	annotations = annotations.filter(func(a) -> bool: return constraints.has(str(a["id"])))
+	annotations = annotations.filter(func(a) -> bool: return constraints.has(str(a["id"])) or (str(a["kind"]) == "dimension" and offset_groups.has(str(a["id"]))))
 
 
 func dimension_value(id: String) -> Dictionary:
 	## The value of a dimension constraint as the label shows it: {ok, value, unit, kind}. Angles are degrees; everything else mm (a circle's size is its radius; an arc's length and
 	## the three distances to circles are their own fields: `length`, `distance`).
+	if offset_groups.has(id):
+		return {"ok": true, "value": absf(float((offset_groups[id] as Dictionary).get("distance", 0.0))), "unit": "mm", "kind": "distance"} # the SIZE; the sign (the side) is not shown: type a minus to flip it (the flat app's rule)
 	var c: Dictionary = constraints.get(id, {})
 	match str(c.get("type", "")):
 		"distance", "point_line_distance", "line_distance":
@@ -2790,6 +2802,8 @@ func edit_dimension(id: String, value: float) -> Dictionary:
 	var current := dimension_value(id)
 	if not current["ok"] or busy:
 		return {"ok": false, "message": "That isn't a dimension with a value."}
+	if offset_groups.has(id):
+		return await _edit_offset_group(id, value)
 	if value <= 0.0:
 		var msg := "A dimension has to be bigger than zero."
 		status.emit(msg)
@@ -2816,6 +2830,37 @@ func edit_dimension(id: String, value: float) -> Dictionary:
 	return {"ok": true, "message": message}
 
 
+func _edit_offset_group(id: String, typed: float) -> Dictionary:
+	## W1c: an offset group's one dimension. The label shows the SIZE, so a plain number keeps the members' side and a leading minus sends the other one (the flat app's
+	## `resolveDimensionSign`); zero is refused here, as the backend does (400). PATCH .../offset-groups/{id} {distance} (signed) answers like a constraint value PATCH; Undo
+	## PATCHes the old signed distance back. A solve that does not converge is KEPT and shown, as for any edited dimension. {ok, message}.
+	if absf(typed) < 1e-9:
+		var zero := "An offset can't be zero."
+		status.emit(zero)
+		return {"ok": false, "message": zero}
+	var old := float((offset_groups[id] as Dictionary).get("distance", 0.0))
+	var distance := (-1.0 if old < 0.0 else 1.0) * typed # (the members' own side, times the typed sign)
+	busy = true
+	var path := SKETCH + sketch_id + "/offset-groups/" + id
+	var r: Dictionary = await api.call(HTTPClient.METHOD_PATCH, path, {"distance": distance})
+	if not r["ok"]:
+		busy = false
+		var message := "Couldn't change that offset: %s" % str(r["error"])
+		status.emit(message)
+		return {"ok": false, "message": message}
+	_undo.append({"label": "offset distance", "calls": [[HTTPClient.METHOD_PATCH, path, {"distance": old}]]})
+	var read_back := await refresh(false)
+	var kept := "" if read_back and converged else "That distance conflicts with the other constraints. Change it again, or Undo."
+	if not read_back:
+		kept = "The offset was changed, but the sketch could not be read back: reopen it before the next edit."
+	if kept != "":
+		status.emit(kept)
+	annotations.clear()
+	busy = false
+	changed.emit()
+	return {"ok": true, "message": kept}
+
+
 func delete_annotations() -> Dictionary:
 	## T5: Delete with dimension labels / constraint glyphs selected: those constraints go (undo puts a deleted one back), and then, when geometry is
 	## selected too, that geometry with what depends on it (delete_selection: no undo, as there). {ok, message}.
@@ -2830,7 +2875,26 @@ func delete_annotations() -> Dictionary:
 	var calls: Array = []
 	var labels := {} ## index into calls -> the saved label placement of the constraint that call re-makes
 	var failed := ""
+	var snapshot := ""
+	var dissolved := false
+	if ids.any(func(i): return offset_groups.has(str(i))):
+		# W1c: deleting an offset's label dissolves the link (DELETE .../offset-groups/{id}); no route re-makes a group, so Undo is the whole sketch put back (the Point merge's pattern)
+		var exported: Dictionary = await api.call(HTTPClient.METHOD_GET, SKETCH + sketch_id + "/export", null)
+		if exported["ok"] and exported["json"] is Dictionary:
+			snapshot = str(exported.get("text", "")) # the answer's own text, never `JSON.stringify(json)`: Godot reads every number as a float, and a sketch whose `numbers` came back as 3.0 loses them all (native_format reads only ints)
+		if snapshot == "":
+			busy = false # no way back, so nothing is dissolved: a link that Undo cannot restore is not worth a failed read
+			var refused := "Couldn't delete that offset: the sketch could not be read first, so Undo would not bring it back."
+			status.emit(refused)
+			return {"ok": false, "message": refused}
 	for cid in ids:
+		if offset_groups.has(cid):
+			var gone: Dictionary = await api.call(HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/offset-groups/" + cid, null)
+			if gone["ok"]:
+				dissolved = true
+			elif int(gone.get("code", 0)) != 404:
+				failed = str(gone["error"])
+			continue
 		var c: Dictionary = (constraints.get(cid, {}) as Dictionary).duplicate(true)
 		var r: Dictionary = await api.call(HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/constraints/" + cid, null)
 		if r["ok"]:
@@ -2847,7 +2911,9 @@ func delete_annotations() -> Dictionary:
 			failed = str(r["error"])
 	annotations.clear()
 	var with_geometry := not selection.is_empty()
-	if not calls.is_empty() and not with_geometry:
+	if dissolved and snapshot != "" and not with_geometry:
+		_undo.append({"label": "dissolve offset", "calls": [[HTTPClient.METHOD_PUT, SKETCH + sketch_id + "/state", snapshot]]})
+	elif not calls.is_empty() and not with_geometry:
 		_undo.append({"label": "delete constraint", "calls": calls, "labels": labels})
 	await refresh(false)
 	busy = false
@@ -2857,7 +2923,7 @@ func delete_annotations() -> Dictionary:
 	changed.emit()
 	if failed != "":
 		status.emit("Couldn't delete: %s" % failed)
-	return {"ok": failed == "" and not calls.is_empty(), "message": failed}
+	return {"ok": failed == "" and (not calls.is_empty() or dissolved), "message": failed}
 
 
 func _line_points(id: String) -> Array:
@@ -3986,9 +4052,42 @@ func dimension_items() -> Array:
 		var item := _dimension_item(str(id), constraints[id], radius_of)
 		if not item.is_empty():
 			out.append(item)
+	for gid in offset_groups:
+		var group_item := _offset_group_item(str(gid))
+		if not group_item.is_empty():
+			out.append(group_item)
 	for item in driven_items():
 		out.append(item)
 	return out
+
+
+func _offset_group_item(id: String) -> Dictionary:
+	## W1c: a linked offset's ONE dimension, drawn at its first member that can be drawn (the backend keeps no placement for it yet, so the layout is automatic). A Line is
+	## measured as a point-to-line distance (the offset's first end to its source); an Arc or Circle across the rim, along the ray the two share from their common centre.
+	var g: Dictionary = offset_groups.get(id, {})
+	var offs: Array = g.get("offset_entity_ids", [])
+	var srcs: Array = g.get("source_entity_ids", [])
+	var spec := {}
+	for i in mini(offs.size(), srcs.size()):
+		var o := str(offs[i])
+		var s := str(srcs[i])
+		if lines.has(o) and (lines.has(s) or axis_lines.has(s)):
+			spec = perp_spec(str((lines[o] as Dictionary)["a"]), s)
+		elif arcs.has(o) and arcs.has(s):
+			spec = _rim_spec(str((arcs[s] as Dictionary)["s"]), str((arcs[o] as Dictionary)["s"]))
+		elif circles.has(o) and circles.has(s):
+			spec = _rim_spec(str((circles[s] as Dictionary)["p"]), str((circles[o] as Dictionary)["p"]))
+		if not spec.is_empty():
+			break
+	if spec.is_empty():
+		return {}
+	return {"id": id, "spec": spec, "text": dimension_text("linear", absf(float(g.get("distance", 0.0)))), "offset": true}
+
+
+func _rim_spec(source_point: String, offset_point: String) -> Dictionary:
+	if not points.has(source_point) or not points.has(offset_point):
+		return {}
+	return {"kind": "linear", "a": points[source_point], "b": points[offset_point]}
 
 
 func dimension_item_for(id: String) -> Dictionary:

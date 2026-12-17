@@ -164,7 +164,7 @@ func _send(method: int, path: String, body_dict, want_bytes: bool = false) -> Di
 	if want_bytes:
 		return {"ok": ok, "code": response_code, "json": null, "bytes": raw, "error": "" if ok else raw.get_string_from_utf8().left(300)}
 	var parsed = JSON.parse_string(raw.get_string_from_utf8()) if raw.size() > 0 else null
-	return {"ok": ok, "code": response_code, "json": parsed, "bytes": PackedByteArray(), "error": "" if ok else error_text(parsed)}
+	return {"ok": ok, "code": response_code, "json": parsed, "text": raw.get_string_from_utf8(), "bytes": PackedByteArray(), "error": "" if ok else error_text(parsed)} # `text`: the answer as it came (a snapshot sent back with PUT .../state must keep its integers, which `json` does not)
 
 
 static func error_text(parsed) -> String:
