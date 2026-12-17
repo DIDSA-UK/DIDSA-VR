@@ -62,7 +62,7 @@ func _initialize() -> void:
 	fake.calls.clear()
 	var done: Dictionary = await s.offset_entity({"kind": "line", "id": line_id}, 7.0 * -1.0)
 	var off: Array = rig.calls_to("/lines/%s/offset" % line_id)
-	print("SMOKE a pick on a line posts the offset with the signed distance (Reverse makes it negative): ", done["ok"] and off.size() == 1 and off[0][1] == {"distance": -7.0, "construction": false}, " ", off)
+	print("SMOKE a pick on a line posts the offset with the signed distance (Reverse makes it negative), linked (W1c): ", done["ok"] and off.size() == 1 and off[0][1] == {"distance": -7.0, "construction": false, "linked": true}, " ", off)
 	print("SMOKE ...it is one step on Undo and Undo deletes the new line: ", s.can_undo() and s.undo_label() == "offset")
 	fake.calls.clear()
 	await s.undo()

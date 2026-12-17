@@ -12,6 +12,7 @@ var calls: Array = [] ## ["POST /path", body]
 var points := {}
 var entities: Array = [] ## export-shaped dicts
 var cons := {}
+var offset_groups := {} ## id -> the linked offset groups (W1): what solve-and-refresh and export carry as `offset_groups`, PATCH / DELETE .../offset-groups/{id} change, and the state snapshot keeps (the fake moves no geometry: a test places the offset itself)
 var last_solve_body: Variant = null ## the body of the last solve-and-refresh (a drop's point_updates / anchor_point_ids)
 var n := 0
 var fail := "" ## a path fragment whose POST should fail with a 422
@@ -53,6 +54,7 @@ var reference_dimensions := {} ## id -> {id, kind, refs: [{type, id}]}: the refe
 var face_made := {} ## "body:face index" -> the answer that route gave (idempotent per face, like the real one)
 var coarse_bodies: Array = [] ## what POST .../coarse-preview answers with: [{body_id, source, mesh: {vertices, normals, triangle_indices, ...}}]
 var merge_refusal: Variant = null ## a Dictionary: POST .../points/merge answers 400 with {"detail": that} (the backend's structured refusal)
+var export_fails := false ## GET .../export answers 500
 var restores := 0 ## how many PUT .../state the fake has taken
 var split_trim_fails := false ## POST .../split-trim answers 422 (the client then falls back to trim)
 var trim_fails := false ## POST .../trim (and a circle / arc trim) answers 422
@@ -130,6 +132,18 @@ func handle(method: int, path: String, body) -> Dictionary:
 		return _restore_state(body)
 	if fail != "" and path.contains(fail) and (verb == "POST" or verb == "PATCH"):
 		return {"ok": false, "code": 422, "json": {"detail": "nope"}, "error": "nope"}
+	if path.contains("/offset-groups/"):
+		var group_id := path.get_file()
+		if not offset_groups.has(group_id):
+			return {"ok": false, "code": 404, "json": {"detail": "No such offset"}, "error": "No such offset"}
+		if verb == "PATCH":
+			if absf(float(body["distance"])) < 1e-9:
+				return {"ok": false, "code": 400, "json": {"detail": "An offset can't be zero"}, "error": "An offset can't be zero"}
+			offset_groups[group_id]["distance"] = float(body["distance"])
+			return _ok({"converged": converge})
+		if verb == "DELETE":
+			offset_groups.erase(group_id)
+			return {"ok": true, "code": 204, "json": null, "error": ""}
 	if verb == "GET" and path.contains("/sketch/sketches/"):
 		# F8: the per-family shape lists (the real routes carry structural_constraint_ids; this fake keeps none, so a drag is plain)
 		var families := {"circles": "circle", "arcs": "arc", "ellipses": "ellipse", "ellipse-arcs": "ellipse_arc", "rectangles": "rectangle", "polygons": "polygon", "slots": "slot"}
@@ -483,11 +497,18 @@ func handle(method: int, path: String, body) -> Dictionary:
 					if str(id) != origin_id and not pinned.has(id):
 						free_default.append(id)
 				solve["free_point_ids"] = free_default
-		return _ok({"solve": solve, "points": plist, "constraints": cons.values(), "profile": {"status": "closed_loop" if has_loop else "no_loop", "open_chain": profile_open_chain and not has_loop}, "reference_dimensions": _reference_dimension_rows()})
+		return _ok({"solve": solve, "points": plist, "constraints": cons.values(), "profile": {"status": "closed_loop" if has_loop else "no_loop", "open_chain": profile_open_chain and not has_loop}, "reference_dimensions": _reference_dimension_rows(), "offset_groups": offset_groups.values()})
+	if path.ends_with("/export") and export_fails:
+		return {"ok": false, "code": 500, "json": null, "error": "server error"}
 	if path.ends_with("/export"):
 		var exported := {"entities": entities, "reference_ids": reference_ids.keys(), "reference_dimensions": _reference_dimension_rows()}
+		var snap: Variant = JSON.parse_string(_snapshot()) # the real export is the sketch's whole native state (what PUT .../state takes back), the entity list among it
+		for key in ["id", "rotation_quarter_turns", "flip", "points", "constraints"]:
+			exported[key] = (snap as Dictionary)[key]
 		if not axis_lines.is_empty():
 			exported["world_axis_lines"] = axis_lines # (written only when not empty, as the native format does)
+		if not offset_groups.is_empty():
+			exported["offset_groups"] = offset_groups.values() # (so is this: the native format writes it only when there are some)
 		return _ok(exported)
 	if path.ends_with("/reference-dimensions") and verb == "POST":
 		for existing in reference_dimensions.values():
@@ -503,7 +524,10 @@ func _snapshot() -> String:
 	var pts := {}
 	for id in points:
 		pts[id] = [points[id].x, points[id].y]
-	return JSON.stringify({"id": "sk1", "rotation_quarter_turns": 0, "flip": false, "points": pts, "entities": entities, "constraints": cons})
+	var snap := {"id": "sk1", "rotation_quarter_turns": 0, "flip": false, "points": pts, "entities": entities, "constraints": cons}
+	if not offset_groups.is_empty():
+		snap["offset_groups"] = offset_groups.values()
+	return JSON.stringify(snap)
 
 
 func _restore_state(body) -> Dictionary:
@@ -516,6 +540,9 @@ func _restore_state(body) -> Dictionary:
 		points[id] = Vector2(float(data["points"][id][0]), float(data["points"][id][1]))
 	entities = data["entities"]
 	cons = data["constraints"]
+	offset_groups.clear()
+	for g in data.get("offset_groups", []): # (a snapshot without the key restores a sketch with no groups, as the native format reads it)
+		offset_groups[str(g["id"])] = g
 	return _ok({"id": "sk1"})
 
 
@@ -703,7 +730,7 @@ func _prune_reference_helpers() -> void:
 
 
 func _ok(json) -> Dictionary:
-	return {"ok": true, "code": 200, "json": json, "error": ""}
+	return {"ok": true, "code": 200, "json": json, "text": JSON.stringify(json), "error": ""}
 
 func paths() -> Array:
 	return calls.map(func(c): return c[0])

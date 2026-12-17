@@ -3,6 +3,11 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## W1c: linked offsets in the design table (17 Dec; DIDSA-CAD bug report 16 Dec plan, W1 item 6; backend #476 and Flutter #477 merged first; headless and a local backend, **not run on a headset**)
+
+- The design table reads a sketch's `offset_groups` and draws each group as one dimension label, edited with the existing dimension editor (`PATCH .../offset-groups/{id}`; a leading minus flips the side). Delete on the label dissolves the link, Undo restores it from the sketch's export. The Offset tool sends `linked: true`. Nothing in this client drops the groups on a read, a save, a copy or an undo; the tests pin it.
+- Tests: new `sketch_offset_groups` (headless) and `e2e_sketch_offset_group` (local backend, in `e2e_ci_list.txt`); `fake_cad.gd` gained `offset_groups`.
+
 ## Origin O7: `origin.mates` read, a grounded component against the assembly's Origin refused (16 Dec; this repo #126 and DIDSA-CAD #474, merged; DIDSA-CAD origin scope O7; headless and a local backend, **not run on a headset**)
 
 - The World tree's bar leaves out Mate to origin when `/health` answers without `origin.mates` (asked once at the server's root, kept per server; unanswered hides nothing).
