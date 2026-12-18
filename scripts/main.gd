@@ -2876,8 +2876,7 @@ func save_project(policy: String = "ask") -> Dictionary:
 			preset[part_id] = folder.path_join(str(_preset_save_paths[part_id]))
 	var result: Dictionary = await _project_save.save(session, fetch, folder, root_path, native_extras_to_add(parsed), policy, preset)
 	save_conflicts = result["conflicts"]
-	# Parts the root does not place were not written (W5): the document stays dirty and the suggested paths are kept, so nothing reads as saved that was not
-	var ok: bool = (result["failed"] as Array).is_empty() and (result["conflicts"] as Array).is_empty() and (result["outside"] as Array).is_empty()
+	var ok: bool = (result["failed"] as Array).is_empty() and (result["conflicts"] as Array).is_empty()
 	var root_file: String = _project_save.path_of(str(session["root_part_id"]))
 	if root_file != "":
 		var previous_file := _opened_native_path
@@ -2888,7 +2887,9 @@ func save_project(policy: String = "ask") -> Dictionary:
 			room_manager.note_document_changed(previous_file) # (C7-1: an open room's tree remembers its rows under the file, too)
 		last_saved_path = root_file
 		_native_root_id_cache.erase(root_file)
-	if ok:
+	if ok and (result["outside"] as Array).is_empty():
+		# (Parts the root does not place are not written, W5: the document stays dirty and their suggested paths are kept, so nothing reads as saved that was not.
+		# `ok` stays true: Save and continue is not stuck behind a Part that is not part of this assembly; the status line says what was left.)
 		mark_clean()
 		_preset_save_paths = {}
 	_set_status(ProjectSave.summary(result))
