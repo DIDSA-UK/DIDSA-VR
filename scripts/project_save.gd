@@ -16,7 +16,8 @@ extends RefCounted
 ##  4. a Part with no file yet gets `<its name>.didsa`, unique in the folder (next to the root file); the demos (res://) and a session with no file save there too;
 ##  5. a file that CHANGED ON DISK since it was read or last written (its modified time moved) is not overwritten unless the policy says so ("overwrite" /
 ##     "copy": written beside it as "<name> (copy).didsa" / "skip"); the default "ask" reports them and writes nothing for them.
-## The result says what happened per Part: {saved, unchanged, conflicts, failed, copies}.
+## 6. only the Parts reachable from the root (through occurrences' resolved_part_id) are saved; the others come back in `outside` and are never written.
+## The result says what happened per Part: {saved, unchanged, conflicts, failed, copies, outside}.
 
 const NativeCompose := preload("res://scripts/native_compose.gd")
 
@@ -71,6 +72,32 @@ static func placed_first(part_ids: Array, parts: Array) -> Array:
 	for id in part_ids:
 		_visit(str(id), placed, wanted, visited, ordered)
 	return ordered
+
+
+static func reachable_from(root_id: String, parts: Array) -> Dictionary:
+	## Part id -> true for `root_id` and every Part its occurrences place, directly or through other Parts (cycle-safe). Empty when `root_id` is "" or names no Part
+	## in `parts` (no usable root: the caller keeps every Part).
+	var placed := {}
+	for part in parts:
+		if part is Dictionary:
+			var kids: Array = []
+			for occ in (part.get("occurrences", []) if part.get("occurrences") is Array else []):
+				if occ is Dictionary and occ.get("resolved_part_id") != null and str(occ["resolved_part_id"]) != "":
+					kids.append(str(occ["resolved_part_id"]))
+			placed[str(part.get("id", ""))] = kids
+	var seen := {}
+	if root_id == "" or not placed.has(root_id):
+		return seen
+	var stack: Array = [root_id]
+	while not stack.is_empty():
+		var id: String = stack.pop_back()
+		if seen.has(id):
+			continue
+		seen[id] = true
+		for kid in placed.get(id, []):
+			if not seen.has(kid):
+				stack.append(kid)
+	return seen
 
 
 static func _visit(id: String, placed: Dictionary, wanted: Dictionary, visited: Dictionary, ordered: Array) -> void:
@@ -211,18 +238,23 @@ func save(session: Dictionary, fetch: Callable, folder: String, root_path: Strin
 	## `session`: {"root_part_id": String, "parts": [{id, name, occurrences: [{resolved_part_id}]}]} (the full session's export); `fetch(part_id) -> String` a coroutine
 	## returning that Part's own native text ("" = failed); `folder`: where new files go; `root_path`: the file the session came from (the folder refs are relative
 	## to; "" = `folder`); `extras`: the root file's client-only keys. `policy`: what to do with a file changed on disk since it was read: "ask" (report, write
-	## nothing), "overwrite", "copy" (beside it as "<name> (copy).didsa") or "skip". Returns {saved: [{id, name, path}], unchanged: [names], conflicts:
+	## nothing), "overwrite", "copy" (beside it as "<name> (copy).didsa") or "skip". Returns {outside: [ids of Parts the root doesn't place: never written], saved: [{id, name, path}], unchanged: [names], conflicts:
 	## [{id, name, path}], failed: [{id, name, path, reason}], copies: [{id, name, path}]}. A coroutine.
 	## `preset`: part id -> an absolute path chosen for a Part that has no file yet (an assembly import's suggested "<folder>/<File>.didsa"), used instead of `<name>.didsa`.
-	var result := {"saved": [], "unchanged": [], "conflicts": [], "failed": [], "copies": []}
+	var result := {"saved": [], "unchanged": [], "conflicts": [], "failed": [], "copies": [], "outside": []}
 	var parts: Array = session.get("parts", [])
 	var root_id := str(session.get("root_part_id", ""))
 	var root_folder := root_path.get_base_dir() if root_path != "" and not root_path.begins_with("res://") else folder
 	if root_path == "" and preset.has(root_id):
 		root_folder = str(preset[root_id]).get_base_dir() # a new root file: references are relative to where IT will be
 	var names := {}
+	var reachable := reachable_from(root_id, parts) # only the open assembly's Parts are saved; the rest of the shared document is not ours to write
 	for part in parts:
-		names[str(part.get("id", ""))] = str(part.get("name", "Part"))
+		var part_id := str(part.get("id", ""))
+		if not reachable.is_empty() and not reachable.has(part_id):
+			result["outside"].append(part_id)
+			continue
+		names[part_id] = str(part.get("name", "Part"))
 	# 1. every Part's file path: its own, or a new one named after it (the demos' res:// files are read-only: those Parts get new files too)
 	var taken := {}
 	var path_for := {}
@@ -306,9 +338,14 @@ static func summary(result: Dictionary) -> String:
 	for f in result.get("failed", []):
 		problems.append("%s: %s" % [str(f["name"]), str(f["reason"])])
 	var unchanged: Array = result.get("unchanged", [])
+	var outside: Array = result.get("outside", [])
+	var outside_note := "" if outside.is_empty() else "%d part%s not in this assembly %s not saved" % [outside.size(), "" if outside.size() == 1 else "s", "was" if outside.size() == 1 else "were"]
 	if bits.is_empty() and problems.is_empty():
-		return "Nothing to save: %d file%s unchanged." % [unchanged.size(), "" if unchanged.size() == 1 else "s"]
+		var nothing := "Nothing to save: %d file%s unchanged" % [unchanged.size(), "" if unchanged.size() == 1 else "s"]
+		return nothing + ("; " + outside_note if outside_note != "" else "") + "."
 	var out := "; ".join(bits)
 	if not problems.is_empty():
 		out += "%s%d skipped: %s" % ["; " if out != "" else "", problems.size(), "; ".join(problems)]
+	if outside_note != "":
+		out += "; " + outside_note
 	return out + "."

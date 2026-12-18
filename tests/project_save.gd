@@ -58,12 +58,12 @@ func _initialize() -> void:
 
 	# --- the first save: every Part gets a file
 	texts = {"R": part_text("R", "Assembly", "B"), "B": part_text("B", "Bracket"), "N": part_text("N", "New part")}
-	var session := {"root_part_id": "R", "parts": [{"id": "R", "name": "Assembly", "occurrences": [{"resolved_part_id": "B"}]}, {"id": "B", "name": "Bracket", "occurrences": []}, {"id": "N", "name": "New part", "occurrences": []}]}
+	var session := {"root_part_id": "R", "parts": [{"id": "R", "name": "Assembly", "occurrences": [{"resolved_part_id": "B"}, {"resolved_part_id": "N"}]}, {"id": "B", "name": "Bracket", "occurrences": []}, {"id": "N", "name": "New part", "occurrences": []}]}
 	var saver = ProjectSave.new()
 	var root_path := folder.path_join("Assembly.didsa")
 	var result: Dictionary = await saver.save(session, Callable(self, "fetch"), folder, "", {"hidden_feature_ids": ["f1"]})
 	var written: Array = (result["saved"] as Array).map(func(s): return str(s["name"]))
-	check("the first save writes one file per Part, the children first", written == ["Bracket", "Assembly", "New part"] and (result["failed"] as Array).is_empty() and (result["conflicts"] as Array).is_empty())
+	check("the first save writes one file per Part, the children first", written == ["Bracket", "New part", "Assembly"] and (result["outside"] as Array).is_empty() and (result["failed"] as Array).is_empty() and (result["conflicts"] as Array).is_empty())
 	check("...each named after its Part, in the folder", FileAccess.file_exists(root_path) and FileAccess.file_exists(folder.path_join("Bracket.didsa")) and FileAccess.file_exists(folder.path_join("New part.didsa")))
 	var root_text := read(root_path)
 	check("the root's occurrence says where its part is, relative to the root's folder, and which Part it is", root_text.contains("\"external_ref\":\"Bracket.didsa\"") and root_text.contains("\"ref_part_id\":\"B\""))
@@ -138,6 +138,21 @@ func _initialize() -> void:
 	check("...and the top's reference is relative to the top's own folder ('Pin.didsa', not 'Gearbox/Pin.didsa')", top_text.contains("\"external_ref\":\"Pin.didsa\""))
 	var reopened := NativeCompose.compose(imp_folder.path_join("Gearbox/Top.didsa"))
 	check("...so the folder reopens with every reference resolved", reopened["ok"] and int(reopened["resolved"]) == 1 and (reopened["unresolved"] as Array).is_empty())
+
+	# --- W5: only the open assembly is saved. A Part the root does not place (the shared document gained it from another client) is reported, never written
+	var o_folder := ProjectSettings.globalize_path("user://test_project_save_outside")
+	DirAccess.make_dir_recursive_absolute(o_folder)
+	for of in DirAccess.get_files_at(o_folder):
+		DirAccess.remove_absolute(o_folder.path_join(of))
+	texts = {"R": part_text("R", "Assembly", "B"), "B": part_text("B", "Bracket"), "Z": part_text("Z", "Stranger"), "Y": part_text("Y", "Looper", "Z")}
+	var o_session := {"root_part_id": "R", "parts": [{"id": "R", "name": "Assembly", "occurrences": [{"resolved_part_id": "B"}]}, {"id": "B", "name": "Bracket", "occurrences": [{"resolved_part_id": "R"}]}, {"id": "Z", "name": "Stranger", "occurrences": [{"resolved_part_id": "Y"}]}, {"id": "Y", "name": "Looper", "occurrences": [{"resolved_part_id": "Z"}]}]}
+	var o_saver = ProjectSave.new()
+	var outside_result: Dictionary = await o_saver.save(o_session, Callable(self, "fetch"), o_folder, "", {})
+	check("a Part the root does not place gets no file (a cycle among the others, or back to the root, changes nothing)", FileAccess.file_exists(o_folder.path_join("Assembly.didsa")) and FileAccess.file_exists(o_folder.path_join("Bracket.didsa")) and not FileAccess.file_exists(o_folder.path_join("Stranger.didsa")) and not FileAccess.file_exists(o_folder.path_join("Looper.didsa")) and (outside_result["saved"] as Array).size() == 2)
+	check("...and the result lists them as outside", (outside_result["outside"] as Array).size() == 2 and "Z" in outside_result["outside"] and "Y" in outside_result["outside"])
+	check("the summary counts them: '2 parts not in this assembly were not saved'", ProjectSave.summary(outside_result).contains("2 parts not in this assembly were not saved") and ProjectSave.summary({"saved": [], "conflicts": [], "failed": [], "copies": [], "unchanged": ["a"], "outside": ["Z"]}) == "Nothing to save: 1 file unchanged; 1 part not in this assembly was not saved.")
+	var no_root: Dictionary = await ProjectSave.new().save({"root_part_id": "", "parts": o_session["parts"]}, Callable(self, "fetch"), o_folder, "", {})
+	check("a session with no root keeps every Part, as before", (no_root["saved"] as Array).size() + (no_root["unchanged"] as Array).size() == 4 and (no_root["outside"] as Array).is_empty())
 
 	# --- a failure is per Part
 	texts = {"R": part_text("R", "Assembly", "B"), "B": part_text("B", "Bracket", "", "99")}

@@ -492,3 +492,11 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
   console or dragging a wall leaves it, carrying the whole room (`room.move_box`, Bring to me, also from minimised) takes it along. Minimise closes the tree, docked or
   carried (it was left open while hidden), and restore reopens it.
 - **Verified:** headless only, `tests/tree_c7.gd` 7b (eleven H-5 checks). **Not verified:** the headset (owner check in the scope's 15.3).
+
+## 2026-12-18: Save writes only the open assembly (DIDSA-CAD `docs/bug-report-2026-12-18-plan.md` W5)
+
+- **Built:** `project_save.gd` `save()` first takes the Parts reachable from `session.root_part_id` through occurrences' `resolved_part_id` (`reachable_from`, cycle-safe).
+  Only those get paths and are written; the rest come back in a new result list `outside` (part ids) and are never written. `summary()` adds "N part(s) not in this assembly
+  were not saved". A session with no root, or a root that is not among its Parts, keeps every Part as before.
+- **Tests:** `tests/project_save.gd` (the new cases failed first; the shared session now places "New part" from the root, as the old unreachable one is no longer written).
+- **Verified:** `tests/ci.sh` (7337 SMOKE lines, no failures). **Not verified:** nothing run on a headset or against a shared backend document that gained Parts from another client.
