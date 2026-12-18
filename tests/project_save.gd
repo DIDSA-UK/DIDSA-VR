@@ -154,6 +154,14 @@ func _initialize() -> void:
 	var no_root: Dictionary = await ProjectSave.new().save({"root_part_id": "", "parts": o_session["parts"]}, Callable(self, "fetch"), o_folder, "", {})
 	check("a session with no root keeps every Part, as before", (no_root["saved"] as Array).size() + (no_root["unchanged"] as Array).size() == 4 and (no_root["outside"] as Array).is_empty())
 
+	var unknown_root: Dictionary = await ProjectSave.new().save({"root_part_id": "NOPE", "parts": o_session["parts"]}, Callable(self, "fetch"), o_folder, "", {})
+	check("a root id that names no Part keeps every Part too", (unknown_root["outside"] as Array).is_empty() and (unknown_root["saved"] as Array).size() + (unknown_root["unchanged"] as Array).size() == 4)
+	var empty_edge := {"root_part_id": "R", "parts": [{"id": "R", "name": "Assembly", "occurrences": [{"resolved_part_id": ""}, {"resolved_part_id": null}]}, {"id": "Z", "name": "Stranger", "occurrences": []}]}
+	check("an occurrence with no resolved Part is no edge: only the root is reachable", ProjectSave.reachable_from("R", empty_edge["parts"]).keys() == ["R"])
+	texts.erase("B")
+	var failed_and_outside: Dictionary = await ProjectSave.new().save(o_session, Callable(self, "fetch"), o_folder, "", {})
+	check("a Part the backend can't send is 'failed', not 'outside'", (failed_and_outside["failed"] as Array).size() == 1 and failed_and_outside["failed"][0]["id"] == "B" and (failed_and_outside["outside"] as Array).size() == 2)
+
 	# --- a failure is per Part
 	texts = {"R": part_text("R", "Assembly", "B"), "B": part_text("B", "Bracket", "", "99")}
 	var failing: Dictionary = await saver.save(session, Callable(self, "fetch"), folder, "", {})

@@ -2876,7 +2876,8 @@ func save_project(policy: String = "ask") -> Dictionary:
 			preset[part_id] = folder.path_join(str(_preset_save_paths[part_id]))
 	var result: Dictionary = await _project_save.save(session, fetch, folder, root_path, native_extras_to_add(parsed), policy, preset)
 	save_conflicts = result["conflicts"]
-	var ok: bool = (result["failed"] as Array).is_empty() and (result["conflicts"] as Array).is_empty()
+	# Parts the root does not place were not written (W5): the document stays dirty and the suggested paths are kept, so nothing reads as saved that was not
+	var ok: bool = (result["failed"] as Array).is_empty() and (result["conflicts"] as Array).is_empty() and (result["outside"] as Array).is_empty()
 	var root_file: String = _project_save.path_of(str(session["root_part_id"]))
 	if root_file != "":
 		var previous_file := _opened_native_path
