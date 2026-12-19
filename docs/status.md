@@ -500,3 +500,5 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
   were not saved". A session with no root, or a root that is not among its Parts, keeps every Part as before.
 - **Tests:** `tests/project_save.gd` (the new cases failed first; the shared session now places "New part" from the root, as the old unreachable one is no longer written).
 - **Verified:** `tests/ci.sh` (7337 SMOKE lines, no failures). **Not verified:** nothing run on a headset or against a shared backend document that gained Parts from another client.
+- **Changed 19 Dec 2026 (owner's decision):** a save that leaves Parts outside the assembly marks the document clean (it used to stay dirty). Deleting a component
+  leaves its Part in the backend session, so every later save reported unsaved changes. Matches DIDSA-CAD. Not run: no Godot in that session (a one-line condition in `main.gd`).

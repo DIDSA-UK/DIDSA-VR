@@ -2887,9 +2887,10 @@ func save_project(policy: String = "ask") -> Dictionary:
 			room_manager.note_document_changed(previous_file) # (C7-1: an open room's tree remembers its rows under the file, too)
 		last_saved_path = root_file
 		_native_root_id_cache.erase(root_file)
-	if ok and (result["outside"] as Array).is_empty():
-		# (Parts the root does not place are not written, W5: the document stays dirty and their suggested paths are kept, so nothing reads as saved that was not.
-		# `ok` stays true: Save and continue is not stuck behind a Part that is not part of this assembly; the status line says what was left.)
+	if ok:
+		# (Parts the root does not place are not written, W5, and are not this assembly's: they do not keep the document unsaved, or a deleted component's
+		# Part, which stays in the backend session, would make every later save still report unsaved changes. The status line says what was left. Owner's
+		# decision 19 Dec 2026, as DIDSA-CAD does.)
 		mark_clean()
 		_preset_save_paths = {}
 	_set_status(ProjectSave.summary(result))
