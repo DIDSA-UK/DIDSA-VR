@@ -3190,6 +3190,7 @@ func _end_fix(message: String) -> void:
 	table.build.rollback_to = ""
 	await refresh_view()
 	set_state(before if before in ["pick_plane", "idle"] else "pick_plane")
+	table.build.relight() # (refresh_view leaves the lit faces alone while the fix is picking)
 	if message != "":
 		table.set_status(message)
 	table.build.changed.emit()
@@ -3617,8 +3618,8 @@ func rolled_back_glb_path() -> String:
 
 
 func at_rest() -> bool:
-	## No sketch and no tool: what is lit on the part is the selection, not a tool's picks.
-	return session == null and state in ["idle", "pick_plane"]
+	## No sketch and no tool (some tools pick in state pick_plane): what is lit on the part is the selection, not a tool's picks.
+	return session == null and str(table.active_tool) == "" and state in ["idle", "pick_plane"]
 
 
 func view_is_filtered() -> bool:

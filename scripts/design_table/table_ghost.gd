@@ -13,6 +13,7 @@ const LightShader := preload("res://shaders/tree_light_clip.gdshader") ## (one-s
 const RoomClip := preload("res://scripts/room/room_clip.gd")
 
 const FACE_ALPHA := 0.2
+const STATES := ["pick_plane", "idle"] ## a tool that picks on the part, or an open sketch, has its own picture
 
 var _table
 var _nodes: Array = []
@@ -46,7 +47,7 @@ func sync() -> void:
 	var editor = _table.editor
 	var build = _table.build
 	var copy: MeshInstance3D = _table.table_copy
-	var on: bool = copy != null and is_instance_valid(copy) and build.selection_lit and editor.at_rest()
+	var on: bool = copy != null and is_instance_valid(copy) and build.selection_lit and editor.session == null and editor.state in STATES
 	var plane := ""
 	var origin := ""
 	var feature_id := ""
@@ -130,6 +131,7 @@ func _fetch_rolled(key: String, path: String) -> void:
 	var parsed: Dictionary = _table._main.mesh_from_glb(fetched["bytes"]) if fetched["ok"] else {"ok": false}
 	if not parsed["ok"]:
 		_rolled_path = "" # (asked again the next time something changes)
+		_table.set_status("Couldn't show the hidden body as it is rolled back: %s" % str(fetched.get("error", "") if not fetched["ok"] else "the picture could not be read."))
 		return
 	if parsed["mesh"] == null:
 		return

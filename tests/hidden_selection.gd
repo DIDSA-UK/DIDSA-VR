@@ -128,6 +128,13 @@ func _initialize() -> void:
 	print("SMOKE a hidden body selected by its own id is drawn too: ", kinds(table) == ["faces", "lines"])
 	# --- rolled back: the see-through body is the rolled-back one, not the finished one
 	table.build.rollback_to = maker
+	fake.mesh_ok = false
+	table.build.select(maker)
+	await rig.frames(2)
+	print("SMOKE the rolled-back part could not be read: it says so: ", table.status().begins_with("Couldn't show the hidden body"), " ", table.status())
+	fake.mesh_ok = true
+	fake.calls.clear()
+	table.build.select("")
 	await rig.ed.refresh_view()
 	table.build.select(maker)
 	await rig.frames(4)
@@ -149,6 +156,21 @@ func _initialize() -> void:
 	await rig.frames(2)
 	print("SMOKE ...the picture replaced with a tool open: its faces are not lit again as if picked: ", rig.ed.highlight.set_nodes().is_empty())
 	rig.ed.state = "pick_plane"
+	table.active_tool = "split" # (it picks its plane in the resting state)
+	await rig.ed.refresh_view()
+	print("SMOKE ...nor with a tool that picks in the resting state: ", rig.ed.highlight.set_nodes().is_empty())
+	table.active_tool = ""
+	table.build.relight()
+	print("SMOKE ...with no tool it is lit again: ", rig.ed.highlight.set_nodes().size() > 0)
+	await table.build.toggle_hidden(maker)
+	# --- the fix flow ends: the row that was selected is lit again
+	await table.build.toggle_hidden(maker)
+	table.build.select(maker)
+	rig.ed.fixing = {"state_before": "pick_plane"}
+	rig.ed.state = "pick_edges"
+	await rig.ed._end_fix("")
+	await rig.frames(2)
+	print("SMOKE the fix flow left: the selected row's faces are lit again: ", rig.ed.highlight.set_nodes().size() > 0)
 	await table.build.toggle_hidden(maker)
 	# a made plane
 	await table.build.toggle_hidden("pl_a")
