@@ -29,6 +29,26 @@ class RefuseShow extends RefCounted:
 		return await _inner.fetch_bytes(path)
 
 
+class SlowRead extends RefCounted:
+	## The fake, but the answer to a read of the part's saved list (as it was when asked) waits for `go`.
+	var _inner
+	var reading := false
+	var go := false
+	func _init(inner) -> void:
+		_inner = inner
+	func is_configured() -> bool:
+		return true
+	func request(method: int, path: String, body = null) -> Dictionary:
+		var answer: Dictionary = await _inner.request(method, path, body)
+		if method == HTTPClient.METHOD_GET and path.count("/") == 3 and path.begins_with("/document/parts/"):
+			reading = true
+			while not go:
+				await Engine.get_main_loop().process_frame
+		return answer
+	func fetch_bytes(path: String) -> Dictionary:
+		return await _inner.fetch_bytes(path)
+
+
 func triangles(mesh: Mesh) -> int:
 	return mesh.get_faces().size() / 3
 
@@ -215,6 +235,26 @@ func _initialize() -> void:
 	rig.ed.api = fake
 	await table.build.reload()
 	print("SMOKE the saved list could not be read: the next reload has it: ", unknown and table.build.is_hidden(body_b))
+	# a press while the saved list is being read is not undone by the load rule or the answer
+	main.saved_hidden_read.clear()
+	main.visibility_ruled_parts.clear()
+	rig.ed.api = SlowRead.new(fake)
+	var reading := [false]
+	(func() -> void:
+		await table.build.reload()
+		reading[0] = true).call()
+	for i in 200:
+		if rig.ed.api.reading:
+			break
+		await process_frame
+	await table.build.set_hidden([])
+	rig.ed.api.go = true
+	for i in 200:
+		if reading[0]:
+			break
+		await process_frame
+	print("SMOKE Show all pressed while the saved list is being read stays: ", reading[0] and not main.hidden_feature_ids().any(func(id): return id in ["sk_a", "sk_b", body_a, body_b]))
+	rig.ed.api = fake
 	table.return_to_arena()
 	table.seat(clip)
 	table.return_to_arena()
