@@ -132,6 +132,7 @@ var _calculator_window: Node
 var _image_viewer_window: Node
 var _browser_window: Node
 var room_manager: Node ## Assembly Rooms: opens a Part in a clipped box of space — see scripts/room/room_manager.gd and docs/assembly-rooms-scope.md
+var hidden_selection: Node3D ## a selected part that is hidden, drawn see-through: scripts/hidden_selection.gd
 var design_table: Node ## milestone 2: the design table — see scripts/design_table/design_table.gd
 var _worst_frame_ms := 0.0 ## longest frame since the readout last refreshed: steady ~22 ms = pacing/cap, spikes = hitches
 var _perf_refresh_left := 0.0
@@ -183,6 +184,7 @@ func _ready() -> void:
 	_add_image_viewer_window()
 	_add_browser_window()
 	_add_design_table()
+	_add_hidden_selection() # after the rooms and the table: a part hidden because one of them shows it is not drawn
 	_add_wrist_tablet()
 	_add_tool_wheel()
 	_add_popup_keyboard()
@@ -365,6 +367,17 @@ func _add_view_modes() -> void:
 	view_modes.name = "ViewModes"
 	add_child(view_modes)
 	view_modes.setup(self, _settings.view_render_mode)
+
+
+func _add_hidden_selection() -> void:
+	hidden_selection = preload("res://scripts/hidden_selection.gd").new()
+	hidden_selection.hands = [$XROrigin3D/LeftController, $XROrigin3D/RightController]
+	hidden_selection.shown_elsewhere = func() -> Array:
+		var out: Array = room_manager.seed_hidden_parts()
+		if design_table.seated != null:
+			out.append(design_table.seated)
+		return out
+	add_child(hidden_selection)
 
 
 func app_settings() -> RefCounted:

@@ -132,6 +132,7 @@ var fit_scale := 0.0 ## metres per mm of the part at its fitted size
 var window_anchor_normal := Vector3.ZERO ## console frame: the sketch plane's normal at that pose
 var window_anchor := Vector3.ZERO ## console frame: the spot on the sketch plane that the sketch window is centred on (fixed while a sketch is open; the part slides under it)
 var user_scale := 1.0 ## how much bigger / smaller than fitted the part has been made with two hands (the pivot carries it; fit_scale does not change)
+var ghost := preload("res://scripts/design_table/table_ghost.gd").new() ## what is selected on the Build tab and hidden, drawn see-through
 var build ## table_build.gd: the Build tree of the part on the table (the tree window's Build tab is its view)
 var manip ## table_manip.gd: gripping, turning, scaling and nudging the part, and whether the table is engaged
 var world_preview ## table_preview.gd: the seated part's place in the world shown as a ghost or a preview while it is on the table
@@ -232,8 +233,12 @@ func setup(left: XRController3D, right: XRController3D, camera: XRCamera3D, main
 		mates_tool.enforce_finished.connect(_on_enforce_finished)
 	build = TableBuild.new()
 	build.setup(self)
+	ghost.setup(self)
 	tree.attach_build(build)
 	build.changed.connect(editor.sync_plane_markers)
+	editor.view_changed.connect(ghost.sync)
+	editor.geometry_changed.connect(ghost.sync)
+	editor.state_changed.connect(func(_state: String) -> void: ghost.sync())
 	build.changed.connect(editor.sync_rest_sketches) # a coroutine: the finished sketches the Visibility model shows are drawn at rest
 	build.visibility.changed.connect(editor.sync_plane_markers)
 	build.visibility.changed.connect(editor._refresh_view) # the open sketch's dimensions and constraint glyphs follow their tiles

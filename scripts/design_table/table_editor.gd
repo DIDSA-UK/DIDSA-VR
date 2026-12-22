@@ -907,7 +907,15 @@ func clear_part_selection() -> void:
 	_selected_build = {}
 	if highlight != null and table.table_copy != null:
 		highlight.set_set(table.table_copy, [])
+	_let_go_of_build_row()
 	_sync_part_selection()
+
+
+func _let_go_of_build_row() -> void:
+	## The Build row's faces are no longer lit on the part (its row stays marked in the tree): neither is its see-through picture, if it is hidden.
+	if table != null and table.build != null:
+		table.build.selection_lit = false
+		table.ghost.sync()
 
 
 func current_selection() -> Array:
@@ -952,6 +960,9 @@ func _sync_part_selection() -> void:
 	if table == null or table.drawer == null:
 		return
 	if highlight != null and table.table_copy != null and session == null and _selected_build.is_empty():
+		var lone_body: bool = part_selection.size() == 1 and str(part_selection[0].get("kind", "")) == "body" and str(part_selection[0].get("body_id", "")) == table.build.selected_body
+		if not lone_body:
+			_let_go_of_build_row()
 		highlight.set_set(table.table_copy, part_selection) # (a selected Build row keeps the faces build.select() lit)
 	var selection := current_selection()
 	var tool_running: bool = str(table.active_tool) != "" and session == null
@@ -1174,6 +1185,7 @@ func sync_plane_markers() -> void:
 	markers.set_fixed_hidden(table.build.visibility.is_hidden_by_user(Visibility.REFERENCE_PLANES))
 	for key in markers._custom.keys():
 		markers.set_rest_custom(key, not table.build.is_hidden(str(key).trim_prefix("plane:")))
+	table.ghost.sync()
 
 
 # --- A finished sketch as the seed (Extrude with no sketch open) ---------------------------------
@@ -1590,6 +1602,7 @@ func sync_rest_sketches() -> void:
 		rest_sketches = fresh
 	rest_sketches.apply_hidden(table.build.hidden_ids())
 	rest_sketches.visible = not (state in ["sketch", "pick_curves"])
+	table.ghost.sync() # (a hidden sketch that is selected: its curves may only have been read now)
 	if state == "pick_sketch":
 		if seed_sketch != "" and not bool(rest_sketches.sketches.get(seed_sketch, {}).get("included", false)):
 			seed_sketch = "" # the picked sketch was hidden (or is gone): it is no longer a seed
@@ -3177,6 +3190,7 @@ func _end_fix(message: String) -> void:
 	table.build.rollback_to = ""
 	await refresh_view()
 	set_state(before if before in ["pick_plane", "idle"] else "pick_plane")
+	table.build.relight() # (refresh_view leaves the lit faces alone while the fix is picking)
 	if message != "":
 		table.set_status(message)
 	table.build.changed.emit()
@@ -3595,6 +3609,19 @@ func glb_path(filtered: bool, quality := 0.5) -> String:
 	return path
 
 
+func rolled_back_glb_path() -> String:
+	## The part as it is rolled back, with what is hidden left in: a hidden body's see-through picture (table_ghost.gd) is taken from it.
+	var path := glb_path(false)
+	for id in table.build.rollback_excluded():
+		path += "&rollback_excluded_feature_ids=%s" % str(id).uri_encode()
+	return path
+
+
+func at_rest() -> bool:
+	## No sketch and no tool (some tools pick in state pick_plane): what is lit on the part is the selection, not a tool's picks.
+	return session == null and str(table.active_tool) == "" and state in ["idle", "pick_plane"]
+
+
 func view_is_filtered() -> bool:
 	return not table.build.mesh_hidden_ids().is_empty() or not table.build.rollback_excluded().is_empty()
 
@@ -3617,6 +3644,7 @@ func refresh_view() -> void:
 	edges.clear()
 	faces.clear()
 	bodies.clear()
+	table.build.relight()
 	view_changed.emit()
 
 

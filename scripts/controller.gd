@@ -1439,6 +1439,17 @@ func _set_selection(node: Node3D, pivot_point: Vector3) -> void:
 	selection_changed.emit(node, {})
 
 
+func selected_parts() -> Array:
+	## Everything this hand has selected: the part, or every member of the sub-assembly (hidden_selection.gd draws the hidden ones).
+	if selected_node == null or not is_instance_valid(selected_node):
+		return []
+	return _sel_group.members if _sel_group != null else [selected_node]
+
+
+func selection_colour() -> Color:
+	return _select_material.albedo_color
+
+
 func selected_group_prefix() -> Variant:
 	## The occurrence-id prefix of the selected sub-assembly (an empty array for the whole assembly), or null when no group is selected.
 	return (_sel_level["prefix"] as Array) if _sel_group != null and _sel_level.has("prefix") else null

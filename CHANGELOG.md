@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Selected and hidden: drawn see-through (22 Dec; owner's request; the flat app does the same on its own branch; headless and Mesa, **not run on a headset**)
+
+- A selected part that is hidden (Hide, Reverse, Isolate, or picked from its tree row while hidden) is drawn in its place in the selection's yellow, fainter, with its CAD edges: `scripts/hidden_selection.gd`. Before, it vanished on Hide and a hidden part selected from the tree showed nothing. Drawn only: it cannot be pointed at or gripped by its picture, and the part stays hidden for everything else. Not drawn for the part on the design table or a room's seed (hidden because shown there). Shoot to hide still lets go of the part it hides.
+- The design table's BUILD tab, in its orange: a hidden body, surface, curve, sketch, made plane, or a switched-off item of the Origin folder, while its row is selected (`scripts/design_table/table_ghost.gd`). A body stays lit after Hide then Show (the refreshed copy used to lose the highlight).
+- Tests: new `hidden_selection` (headless) and `hidden_selection_render` (Mesa).
+
 ## W1c: linked offsets in the design table (17 Dec; this repo #128, merged; DIDSA-CAD bug report 16 Dec plan, W1 item 6; backend #476 and Flutter #477 merged first; headless and a local backend, **not run on a headset**)
 
 - The design table reads a sketch's `offset_groups` and draws each group as one dimension label, edited with the existing dimension editor (`PATCH .../offset-groups/{id}`; a leading minus flips the side). Delete on the label dissolves the link, Undo restores it from the sketch's export. The Offset tool sends `linked: true`. Nothing in this client drops the groups on a read, a save, a copy or an undo; the tests pin it.
