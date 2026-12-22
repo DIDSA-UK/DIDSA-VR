@@ -14,6 +14,7 @@ const HOT_ALPHA := 0.42
 var extent := 100.0 ## mm, each square's side
 var hovered := ""
 var chosen := ""
+var ghost := "" ## see set_ghost
 
 var _quads := {}
 var _materials := {}
@@ -21,6 +22,7 @@ var _centres := {} ## plane name -> the square's middle in the part's frame
 var _scale_m_per_mm := 0.003
 var _part_centre := Vector3.ZERO
 var _custom := {} ## key ("plane:<feature id>") -> basis: the planes the user made with Create Plane, offered like the three fixed ones
+const GHOST_COLOUR := Color(1.0, 0.62, 0.22, 0.2) ## face_highlight.gd's second pick colour, as see-through as table_ghost.gd's faces
 const CUSTOM_COLOUR := Color(1.0, 0.82, 0.30)
 ## Two reasons for a square to be drawn: the editor is PICKING a plane (every square shows), or the Visibility drawer has it on AT REST (the three
 ## reference planes with one switch, each made plane with its own). Picking is set_markers_visible(); rest is set_rest_fixed / set_rest_custom.
@@ -191,6 +193,14 @@ func set_rest_custom(key: String, on: bool) -> void:
 	_apply_visibility()
 
 
+func set_ghost(plane_name: String) -> void:
+	## The square of a HIDDEN plane whose Build row is selected, drawn in the selection's colour; `shows` stays false for it, so it cannot be pointed at. "" = none.
+	if ghost != plane_name:
+		ghost = plane_name
+		_restyle()
+		_apply_visibility()
+
+
 func shows(plane_name: String) -> bool:
 	if picking:
 		# Picking shows every square, unless the user hid it on purpose (the reference planes' switch, a made plane's eye).
@@ -201,10 +211,12 @@ func shows(plane_name: String) -> bool:
 func _apply_visibility() -> void:
 	var any := false
 	for name in _quads:
-		var shown := shows(name)
+		var shown: bool = shows(name) or name == ghost
 		(_quads[name] as Node3D).visible = shown
 		any = any or shown
 	visible = any
+	if ghost != "":
+		_restyle() # (the ghost's colour goes when its plane is shown again)
 
 
 func _restyle() -> void:
@@ -213,4 +225,7 @@ func _restyle() -> void:
 		var alpha := IDLE_ALPHA
 		if name == hovered or name == chosen:
 			alpha = HOT_ALPHA
+		if name == ghost and not shows(name):
+			c = GHOST_COLOUR
+			alpha = GHOST_COLOUR.a
 		(_materials[name] as StandardMaterial3D).albedo_color = Color(c.r, c.g, c.b, alpha)

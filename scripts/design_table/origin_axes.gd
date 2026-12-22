@@ -12,6 +12,7 @@ const BALL_COLOUR := Color(0.92, 0.92, 0.95)
 const DIRECTIONS := {"X": Vector3(1, 0, 0), "Y": Vector3(0, 1, 0), "Z": Vector3(0, 0, 1)}
 const FaceHighlight := preload("res://scripts/face_highlight.gd")
 const HOT := Color(1.0, 0.95, 0.35) ## what the laser is on
+const GHOST := Color(1.0, 0.62, 0.22, 0.6) ## a switched-off item whose row is selected: the selection's orange (face_highlight.gd), see-through (a thin line needs more than a face)
 const CHOSEN := Color(1.0, 0.82, 0.30) ## what a feature or a mate has taken
 
 var length := 100.0 ## mm each axis reaches from the origin
@@ -20,10 +21,12 @@ var chosen: Array = [] ## items a feature or mate has taken (a few can be: a mat
 
 var _scale_m_per_mm := 0.003
 var _rest := true ## the Visibility drawer's "Origin, axes" tile (the part's origin and axes shown at rest)
+var ghost := "" ## see set_ghost
 var _picking := false ## a feature is PICKING an origin axis (Revolve's axis, a Pattern's direction or axis, Move Face / Move Body): the axes show whatever the tile says...
 var _user_hidden := false ## ...unless the user switched them off on purpose (the tile / the Origin rows' eyes), as for the reference planes
 var _materials := {} ## item -> StandardMaterial3D
 var _base := {} ## item -> Color
+var _labels := {} ## item -> Label3D
 var _meshes := {} ## item -> MeshInstance3D
 
 
@@ -53,6 +56,7 @@ func setup(p_length: float, scale_m_per_mm: float) -> void:
 		label.modulate = COLOURS[axis]
 		label.position = (DIRECTIONS[axis] as Vector3) * length * 1.04
 		add_child(label)
+		_labels[item] = label
 	var ball := MeshInstance3D.new()
 	ball.name = "Origin"
 	var sphere := SphereMesh.new()
@@ -80,14 +84,30 @@ func set_user_hidden(on: bool) -> void:
 	_apply_visibility()
 
 
+func set_ghost(item: String) -> void:
+	## The point or axis of a switched-off origin whose Build row is selected, alone and see-through in the selection's colour; it cannot be pointed at. "" = none.
+	if ghost != item:
+		ghost = item
+		_apply_visibility()
+
+
+func _shows() -> bool:
+	return _rest or (_picking and not _user_hidden)
+
+
 func _apply_visibility() -> void:
-	visible = _rest or (_picking and not _user_hidden)
+	visible = _shows() or ghost != ""
+	for item in _meshes:
+		(_meshes[item] as Node3D).visible = _shows() or item == ghost
+	for item in _labels:
+		(_labels[item] as Node3D).visible = _shows() or item == ghost
+	_restyle()
 
 
 func pick(origin_local: Vector3, dir_local: Vector3, reach_m := 0.02) -> Dictionary:
 	## The item a ray (in the part's frame) meets: {item, miss, along, point} or {} (origin_pick.gd). `reach_m` is how far from a drawn line the ray may pass, in world metres
 	## (the point gets twice that: it is a ball, and the three axes meet in it); nothing is hit while the node is hidden.
-	if not visible or length <= 0.0:
+	if not _shows() or not visible or length <= 0.0:
 		return {}
 	var reach := reach_m / _scale_m_per_mm
 	return OriginPick.hit(origin_local, dir_local, length, reach * 2.0, reach)
@@ -120,6 +140,10 @@ func _restyle() -> void:
 			colour = CHOSEN
 		if item == hovered:
 			colour = HOT
+		var see_through: bool = item == ghost and not _shows()
+		if see_through:
+			colour = GHOST
+		(_materials[item] as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if see_through else BaseMaterial3D.TRANSPARENCY_DISABLED
 		(_materials[item] as StandardMaterial3D).albedo_color = colour
 		if item == "origin" and _meshes.has(item):
 			(_meshes[item] as MeshInstance3D).scale = Vector3.ONE * (1.5 if item == hovered or chosen.has(item) else 1.0) # (the ball swells; a line only changes colour: a tube's thickness runs across its own axis)

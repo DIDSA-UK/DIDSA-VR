@@ -25,6 +25,8 @@ var features: Array = [] ## the backend's rows, build order
 var names: Array = [] ## "Sketch 1", "Extrude 1"... one per row
 var selected_id := ""
 var selected_body := ""
+var selected_origin := "" ## the selected row of the Origin folder ("xy" / "xz" / "yz" / "origin" / "x" / "y" / "z")
+var selection_lit := false ## the selection is shown on the part (off once the user lets go of it there, or picks something else): table_ghost.gd
 var _last_reference_warning := "" ## what the status line was last told about flagged references
 var rollback_to := "" ## feature id: everything after this row is rolled back ("" = not rolled back)
 var delete_armed_id := ""
@@ -55,6 +57,8 @@ func clear() -> void:
 	names = []
 	selected_id = ""
 	selected_body = ""
+	selected_origin = ""
+	selection_lit = false
 	rollback_to = ""
 	delete_armed_id = ""
 	loaded_part = ""
@@ -292,6 +296,8 @@ func armed(feature_id: String) -> bool:
 func select(feature_id: String) -> void:
 	selected_id = feature_id
 	selected_body = ""
+	selected_origin = ""
+	selection_lit = feature_id != ""
 	delete_armed_id = ""
 	_light_feature(feature_id)
 	changed.emit()
@@ -300,23 +306,61 @@ func select(feature_id: String) -> void:
 func select_body(body_id: String) -> void:
 	selected_id = ""
 	selected_body = body_id
+	selected_origin = ""
+	selection_lit = body_id != ""
 	delete_armed_id = ""
 	var copy: MeshInstance3D = _table.table_copy
-	var entities: Array = []
-	if copy != null and copy.has_meta("body_ids"):
-		for f in BuildTree.faces_of("", copy.get_meta("body_ids"), copy.get_meta("face_ids"), body_id):
-			entities.append(BuildTree.entity("face", f["body_id"], f["index"]))
-	_show(entities)
+	_show(_body_faces(body_id))
 	_table.set_status("%s." % BuildTree.body_names(copy.get_meta("body_ids") if copy != null and copy.has_meta("body_ids") else []).get(body_id, "Body"))
 	changed.emit()
 
 
+func select_origin(item: String) -> void:
+	## A row of the Origin folder. Nothing is lit on the part; one that is switched off is drawn see-through (table_ghost.gd).
+	selected_id = ""
+	selected_body = ""
+	selected_origin = item
+	selection_lit = item != ""
+	delete_armed_id = ""
+	_show([])
+	changed.emit()
+
+
+func relight() -> void:
+	## The copy's mesh was replaced (Hide / Show, rollback): what is selected is lit again on the new one.
+	if not selection_lit:
+		return
+	if selected_body != "":
+		_show(_body_faces(selected_body))
+	elif selected_id != "":
+		_show(_feature_entities(selected_id))
+
+
+func _body_faces(body_id: String) -> Array:
+	var copy: MeshInstance3D = _table.table_copy
+	if copy == null or not copy.has_meta("body_ids"):
+		return []
+	return BuildTree.faces_of("", copy.get_meta("body_ids"), copy.get_meta("face_ids"), body_id).map(func(f): return BuildTree.entity("face", f["body_id"], f["index"]))
+
+
 func _light_feature(feature_id: String) -> void:
+	var entities := _feature_entities(feature_id)
+	_show(entities)
 	var f := row(feature_id)
 	if f.is_empty():
-		_show([])
 		return
+	var text := "%s: %s." % [names[index_of(feature_id)], BuildTree.summary(features, index_of(feature_id))]
+	if str(f.get("type", "")) == "sketch" and entities.is_empty():
+		text = "%s is on a reference plane. (Opening an existing sketch to change it isn't built yet.)" % names[index_of(feature_id)]
+	_table.set_status(text)
+
+
+func _feature_entities(feature_id: String) -> Array:
+	## The faces and edges that stand for a feature on the table's copy.
+	var f := row(feature_id)
 	var entities: Array = []
+	if f.is_empty():
+		return entities
 	var copy: MeshInstance3D = _table.table_copy
 	var type := str(f.get("type", ""))
 	match type:
@@ -333,11 +377,7 @@ func _light_feature(feature_id: String) -> void:
 			var plane_id = f.get("plane_feature_id")
 			if plane_id != null and row(str(plane_id)).size() > 0:
 				entities = _plane_faces(row(str(plane_id)))
-	_show(entities)
-	var text := "%s: %s." % [names[index_of(feature_id)], BuildTree.summary(features, index_of(feature_id))]
-	if type == "sketch" and entities.is_empty():
-		text = "%s is on a reference plane. (Opening an existing sketch to change it isn't built yet.)" % names[index_of(feature_id)]
-	_table.set_status(text)
+	return entities
 
 
 func _plane_faces(plane_feature: Dictionary) -> Array:

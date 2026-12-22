@@ -258,6 +258,14 @@ func _build_query_hint() -> String:
 	return " ".join(hints)
 
 
+static func origin_item(key: String) -> String:
+	## Which of the Origin folder's seven a row key names: "xy" / "xz" / "yz" / "origin" / "x" / "y" / "z", "" for none of them.
+	for item in Model.ORIGIN_ITEMS:
+		if key.ends_with("#" + str(item[3])):
+			return str(item[0])
+	return ""
+
+
 static func id_of(srow: Dictionary) -> String:
 	## The feature, body, surface or curve id a row of the live part (key `#feature:<id>`, `#plane:feature:<id>`, `#body:<id>`...) stands for; "" for the rest. The live row's
 	## key is "" here (the part alone), so a prefix is all there is to strip.
@@ -308,7 +316,9 @@ func _on_build_name(srow: Dictionary) -> void:
 				table.editor.select_body_row(id)
 		_:
 			_build_key = str(srow["key"])
-			if build.selected_id != "" or build.selected_body != "":
+			if str(srow["kind"]) in ["default_plane", "origin_point", "origin_axis"]:
+				build.select_origin(origin_item(str(srow["key"]))) # (one that is switched off is drawn see-through while its row is selected)
+			elif build.selected_id != "" or build.selected_body != "" or build.selected_origin != "":
 				build.select("") # (clears the lit faces; the redraw follows its `changed`)
 			else:
 				_rebuild_rows()
