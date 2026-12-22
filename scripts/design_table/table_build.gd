@@ -153,18 +153,24 @@ func reload() -> void:
 	_warn_references()
 	if not _table._main.visibility_ruled_parts.has(pid) or not _table._main.saved_hidden_read.has(pid):
 		_changed_while_reading = {}
+		var late := false
 		var saved: Dictionary = await _table.editor.api.request(HTTPClient.METHOD_GET, "/document/parts/%s" % pid, null) # (the file's own list holds the root part's only)
 		if mine != _token or _table.editor.part_id != pid or _table.seated == null:
 			return
 		if saved["ok"] and saved["json"] is Dictionary:
 			var known: Array = _table._main.hidden_feature_ids()
-			var more: Array = (saved["json"].get("hidden_feature_ids", []) as Array).filter(func(id): return not known.has(id) and not _changed_while_reading.has(str(id)))
+			var more: Array = (saved["json"].get("hidden_feature_ids", []) as Array).filter(func(id): return not known.has(id) and not _changed_while_reading.has(str(id)) and Visibility.category_of(row(str(id))) != Visibility.SKETCHES) # (sketches follow the load rule, whatever was saved)
 			if not more.is_empty():
+				late = _table._main.visibility_ruled_parts.has(pid)
 				_table._main.set_hidden_feature_ids(known + more, false)
 			_table._main.saved_hidden_read.append(pid) # (if it could not be read, the next reload asks again)
 		if not _table._main.visibility_ruled_parts.has(pid):
 			_table._main.visibility_ruled_parts.append(pid)
 			apply_load_rule()
+		if late: # (read on a second try: the rows and the picture were made without it)
+			await _table.editor.hide_in_world(pid, _table.seated, [])
+			await _table.editor.refresh_view()
+			changed.emit()
 	if first_time and _table.editor.view_is_filtered():
 		await _table.editor.refresh_view() # a part seated with features already hidden: the copy shows it that way
 
@@ -295,6 +301,8 @@ func set_hidden(ids: Array) -> bool:
 		if not r["ok"] and not int(r.get("code", 0)) in [404, 405]: # (an older backend has no such route: its meshes take the list from the request alone)
 			failed = "Couldn't %s it: %s" % ["hide" if change[1] else "show", str(r["error"])]
 			break
+		if r["ok"]:
+			main.hidden_saved(pid)
 		if change[1]:
 			hidden_ok = true
 	if failed != "": # take back what the backend did not do (the show comes last: it is not done either way)
@@ -302,7 +310,7 @@ func set_hidden(ids: Array) -> bool:
 		now.append_array(show.filter(func(id): return not now.has(id)))
 		main.set_hidden_feature_ids(now)
 	if in_mesh:
-		await _table.editor.hide_in_world(pid, seated) # (also when the part has left the table meanwhile)
+		await _table.editor.hide_in_world(pid, seated if is_instance_valid(seated) else null, show if failed == "" else []) # (also when the part has left the table meanwhile)
 	if _table.editor.part_id == pid:
 		await _table.editor.refresh_view()
 	if failed != "":

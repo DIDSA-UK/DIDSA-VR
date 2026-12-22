@@ -3629,13 +3629,13 @@ func view_is_filtered() -> bool:
 	return not table.build.mesh_hidden_ids().is_empty() or not table.build.rollback_excluded().is_empty()
 
 
-func hide_in_world(pid: String, seated: MeshInstance3D) -> void:
+func hide_in_world(pid: String, seated: MeshInstance3D, shown: Array) -> void:
 	## Hide / Show of a body is the part's, not only the table's: every copy of it in the arena follows (the table's copy: refresh_view()). `pid`, `seated`: the part and
-	## its node when the user pressed it (either may have left the table since).
+	## its node when the user pressed it (either may have left the table since; null = freed). `shown`: the features just shown again.
 	var nodes := await arena_nodes_of(pid)
-	if is_instance_valid(seated) and not nodes.has(seated):
+	if seated != null and is_instance_valid(seated) and not nodes.has(seated):
 		nodes.append(seated)
-	table._main.hide_bodies_of(nodes, table._main.hidden_feature_ids())
+	table._main.hide_bodies_of(nodes, table._main.hidden_feature_ids(), shown)
 
 
 func refresh_view() -> void:

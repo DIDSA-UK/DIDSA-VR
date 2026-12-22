@@ -112,6 +112,7 @@ const DocumentRevision := preload("res://scripts/session/document_revision.gd") 
 const NativeCompose := preload("res://scripts/native_compose.gd") ## multi-file assemblies: the files an occurrence references, folded in before import
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd") ## the bodies a part has hidden, taken out of what is drawn
 const AppearanceLook := preload("res://scripts/appearance/appearance_look.gd")
+const ClipLook := preload("res://scripts/clip_look.gd")
 const MeshIdentity := preload("res://scripts/mesh_identity.gd") ## occurrence/face identity tagging for mates/measure — see mesh_identity.gd
 
 # Perf readout (see _process): the numbers milestone 1 exists to measure
@@ -2987,8 +2988,9 @@ func swap_part_mesh(nodes: Array, glb_bytes: PackedByteArray) -> int:
 	return updated
 
 
-func hide_bodies_of(nodes: Array, feature_ids: Array) -> void:
-	## Hide / Show on the design table: every arena copy of the part is drawn without the bodies these features made (all the others are drawn), from what it already has.
+func hide_bodies_of(nodes: Array, feature_ids: Array, shown: Array = []) -> void:
+	## Hide / Show on the design table: every arena copy of the part is drawn without the bodies these features made, from what it already has. A body that is not drawn now
+	## stays so unless its feature is in `shown` (the part may have saved hidden bodies that the list here does not have yet).
 	var by_mesh := {} # (the copies of one part share one mesh)
 	var changed: Array = []
 	for node in nodes:
@@ -2999,7 +3001,7 @@ func hide_bodies_of(nodes: Array, feature_ids: Array) -> void:
 		if (whole["body_ids"] as Array).is_empty():
 			continue
 		if not by_mesh.has(whole["mesh"]):
-			by_mesh[whole["mesh"]] = HiddenBodies.split(whole, HiddenBodies.bodies_of(whole, feature_ids))
+			by_mesh[whole["mesh"]] = HiddenBodies.split(whole, HiddenBodies.bodies_of(whole, feature_ids) + HiddenBodies.missing_from(part).filter(func(id): return not shown.has(str(id).get_slice("#", 0))))
 		_put_part_mesh(part, by_mesh[whole["mesh"]]["mesh"], by_mesh[whole["mesh"]]["metas"])
 		changed.append(part)
 	if not changed.is_empty():
@@ -3008,6 +3010,8 @@ func hide_bodies_of(nodes: Array, feature_ids: Array) -> void:
 
 
 func _put_part_mesh(part: MeshInstance3D, mesh: Mesh, metas: Dictionary) -> void:
+	ClipLook.unwrap_surfaces(part)
+	part.material_override = null # a paint over the old mesh, or a clip's copy of its look: the new mesh has its own looks (a repaint, a room and the section tool put theirs on again)
 	part.mesh = mesh
 	HiddenBodies.put_metas(part, metas)
 	if part.has_meta(AppearanceLook.SIGNATURE):
@@ -3046,6 +3050,12 @@ func set_feature_hidden(feature_id: String, hidden: bool) -> void:
 	else:
 		_native_extras["hidden_feature_ids"] = ids
 	mark_dirty() # the hidden set is written into a save
+
+
+func hidden_saved(part_id: String) -> void:
+	## The backend has this part's Hide / Show now and writes it on every save: the list its own file was read with is out of date.
+	if _project_save.files.has(part_id):
+		(_project_save.files[part_id].get("extras", {}) as Dictionary).erase("hidden_feature_ids")
 
 
 func set_hidden_feature_ids(ids: Array, dirty := true) -> void:

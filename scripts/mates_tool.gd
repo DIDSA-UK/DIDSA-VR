@@ -47,6 +47,7 @@ extends Node
 ##   * solve failures and grounded-part refusals are reported on the tablet
 ##     instead of being swallowed.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const BackendSession := preload("res://scripts/backend_session.gd") ## the API key and this app's own X-Document-Session on every call
 signal picks_changed()
 signal sandbox_changed(on: bool) ## Relax all mates turned on (the sandbox) or off (the parts went home): the tablet's toggle and the wheel follow it
@@ -424,7 +425,7 @@ func highlight_mate(mate_id: String, camera: Camera3D = null) -> bool:
 	highlight_changed.emit()
 	if camera != null:
 		for part in result["parts"]:
-			var centre: Vector3 = part.global_transform * (part as MeshInstance3D).get_aabb().get_center() if part is MeshInstance3D else part.global_position
+			var centre: Vector3 = part.global_transform * HiddenBodies.place_of(part).get_center() if part is MeshInstance3D else part.global_position
 			var hint := direction_hint(camera.global_transform, centre, str(part.name))
 			if hint != "":
 				_status = hint
@@ -2571,7 +2572,7 @@ func cue_count() -> Dictionary:
 
 static func _centre_of(node: Node3D, at: Transform3D) -> Vector3:
 	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
-		return at * (node as MeshInstance3D).mesh.get_aabb().get_center()
+		return at * HiddenBodies.place_of(node).get_center()
 	return at.origin
 
 

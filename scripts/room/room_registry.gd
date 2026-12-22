@@ -8,6 +8,7 @@ extends RefCounted
 ## Slots are stable: removing a room leaves a hole (its row's half extent goes negative) rather than renumbering the rest, so the slot a part
 ## carries stays right. `max_rooms` is the user-facing cap (default 4, a setting); HARD_MAX is what the texture holds.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const ClipGlobals := preload("res://scripts/clip_globals.gd")
 
 const HARD_MAX := 16 ## rows in the shader's texture
@@ -105,7 +106,7 @@ static func parts_in_room(tree: SceneTree, room_id: int) -> Array:
 
 static func part_centre(part: Node3D) -> Vector3:
 	if part is MeshInstance3D:
-		return part.global_transform * (part as MeshInstance3D).get_aabb().get_center()
+		return part.global_transform * HiddenBodies.place_of(part).get_center()
 	return part.global_position
 
 

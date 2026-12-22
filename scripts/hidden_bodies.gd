@@ -36,6 +36,23 @@ static func box_of(node: MeshInstance3D) -> AABB:
 	return (whole_of(node)["mesh"] as Mesh).get_aabb()
 
 
+static func place_of(node: MeshInstance3D) -> AABB:
+	## Where the part is, in its own frame: the bounds of what it shows, or of the whole of it when it shows nothing (it can still be selected, framed and pointed to).
+	return box_of(node) if shows_nothing(node) else node.get_aabb()
+
+
+static func missing_from(node: MeshInstance3D) -> Array:
+	## The ids of the bodies that are not drawn now.
+	var drawn := {}
+	for id in node.get_meta("body_ids", []):
+		drawn[id] = true
+	var out := {}
+	for id in whole_of(node)["body_ids"]:
+		if not drawn.has(id):
+			out[id] = true
+	return out.keys()
+
+
 static func split(whole: Dictionary, hidden_body_ids: Array) -> Dictionary:
 	## {mesh, metas}: what a part node gets with these bodies hidden.
 	var hidden := {}

@@ -71,13 +71,20 @@ func _initialize() -> void:
 	print("SMOKE nothing hidden: the whole mesh, not marked: ", got["mesh"] == mesh and not got["metas"].has(HiddenBodies.WHOLE))
 	print("SMOKE a feature's bodies, split ones too: ", HiddenBodies.bodies_of(whole, ["b", "c"]) == ["b#1", "c"])
 
-	print("SMOKE a placed part's file is not saved with the hidden list it was READ with (the backend writes the one of now): ", ProjectSave._kept_extras({"hidden_feature_ids": ["b"], "views": 1}) == {"views": 1})
+	print("SMOKE a placed part's file is not saved with the hidden list it was READ with (the backend writes the one of now): ", ProjectSave._kept_extras({"hidden_feature_ids": ["b"], "views": 1}, '{"hidden_feature_ids": ["c"]}') == {"views": 1}
+		and ProjectSave._kept_extras({"hidden_feature_ids": ["b"]}, "{}") == {"hidden_feature_ids": ["b"]})
 
 	var old_file := {"features": [{"id": "x"}, {"id": "y"}]}
 	NativeCompose._take_over_hidden(old_file, ["x", "gone"])
 	var newer := {"features": [{"id": "x"}, {"id": "y"}], "hidden_feature_ids": ["y"]}
 	NativeCompose._take_over_hidden(newer, ["x"])
 	print("SMOKE ...an older placed file's list is handed to the backend as the part's own; a newer file's own list wins: ", old_file["hidden_feature_ids"] == ["x"] and newer["hidden_feature_ids"] == ["y"])
+
+	var solo := MeshInstance3D.new()
+	solo.mesh = HiddenBodies.split(whole, ["a", "b#1", "c"])["mesh"]
+	HiddenBodies.put_metas(solo, HiddenBodies.split(whole, ["a", "b#1", "c"])["metas"])
+	print("SMOKE a part that shows nothing is still somewhere (Frame, the leader line): ", HiddenBodies.place_of(solo) == mesh.get_aabb())
+	solo.free()
 
 	# --- a file with things saved hidden
 	var rig = Rig.new()
@@ -181,6 +188,11 @@ func _initialize() -> void:
 	main._appearance_tool.world_root = plate_id
 	await table.build.set_hidden([])
 	print("SMOKE shown again with the paint it has now: ", plate.mesh.get_surface_count() == 2 and near(plate.mesh.get_aabb().size, Vector3(40, 10, 10)))
+	await table.build.set_hidden([body_b])
+	print("SMOKE one look left is worn over the part...: ", plate.material_override != null)
+	main._appearance_tool.forget() # (an edit does this)
+	await table.build.set_hidden([])
+	print("SMOKE ...and does not stay on when the other body is back: ", plate.material_override == null and table.table_copy.material_override == null)
 	# Return pressed before the backend has answered
 	table.build.toggle_hidden(body_b)
 	table.return_to_arena()
@@ -197,6 +209,9 @@ func _initialize() -> void:
 	await rig.settle(func() -> bool: return rig.ed.state == "pick_plane")
 	await table.build.reload()
 	var unknown: bool = not table.build.is_hidden(body_b)
+	main.hide_bodies_of([plate], [body_a])
+	print("SMOKE a body that is not drawn stays so when another is hidden, listed or not: ", HiddenBodies.shows_nothing(plate))
+	main.hide_bodies_of([plate], [], [body_a])
 	rig.ed.api = fake
 	await table.build.reload()
 	print("SMOKE the saved list could not be read: the next reload has it: ", unknown and table.build.is_hidden(body_b))

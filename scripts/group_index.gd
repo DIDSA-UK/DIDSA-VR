@@ -16,6 +16,7 @@ extends RefCounted
 ##
 ## A "level" is a candidate for what a grip or a selection should take: the part itself, then each sub-assembly it sits in, innermost first, never the root.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const MAX_DEPTH := 32
 const PATTERN_SEGMENT := "#pattern:"
 
@@ -249,7 +250,7 @@ static func union_aabb(members: Array) -> AABB:
 	for m in members:
 		if not is_instance_valid(m) or not (m is MeshInstance3D):
 			continue
-		var local: AABB = (m as MeshInstance3D).get_aabb()
+		var local: AABB = HiddenBodies.place_of(m)
 		var world: AABB = (m as Node3D).global_transform * local
 		box = world if first else box.merge(world)
 		first = false

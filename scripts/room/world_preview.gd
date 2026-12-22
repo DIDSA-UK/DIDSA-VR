@@ -204,9 +204,11 @@ func _proxy_of(src: MeshInstance3D, mat: Material) -> MeshInstance3D:
 func _build_ghosts() -> void:
 	for inst in instances:
 		for seed in inst["seeds"]:
-			if is_instance_valid(seed) and seed is MeshInstance3D and not HiddenBodies.is_out(seed):
+			if is_instance_valid(seed) and seed is MeshInstance3D:
 				var g := _proxy_of(seed, _material(GHOST_TINT, 0.18))
 				g.global_transform = (seed as Node3D).global_transform
+				g.set_meta("src", seed)
+				_follow(g, seed)
 				_ghosts.append(g)
 
 
@@ -219,12 +221,23 @@ func _build_previews() -> void:
 		return
 	for i in instances.size():
 		for src in room.parts:
-			if is_instance_valid(src) and src is MeshInstance3D and src.mesh != null and not HiddenBodies.is_out(src):
+			if is_instance_valid(src) and src is MeshInstance3D and src.mesh != null:
 				var node := _proxy_of(src, _material(PREVIEW_TINT, 0.55))
+				_follow(node, src)
 				_proxies.append({"node": node, "src": src, "inst": i, "cls": -1})
 
 
+func _follow(node: MeshInstance3D, src: MeshInstance3D) -> void:
+	## Hide / Show while the preview is on: the stand-in has the bodies its part shows now, and is not drawn for what the file has hidden.
+	if node.mesh != src.mesh:
+		node.mesh = src.mesh
+	node.visible = not HiddenBodies.is_out(src)
+
+
 func _process(_delta: float) -> void:
+	for g in _ghosts:
+		if is_instance_valid(g) and is_instance_valid(g.get_meta("src")):
+			_follow(g, g.get_meta("src"))
 	if mode == Mode.PREVIEW and live:
 		refresh()
 	elif mode != Mode.HIDDEN:
@@ -242,6 +255,7 @@ func refresh() -> void:
 		var node: MeshInstance3D = entry["node"]
 		if not is_instance_valid(src) or not is_instance_valid(node):
 			continue
+		_follow(node, src)
 		var pose: Transform3D = src.transform if live else _snapshot.get(src, src.transform)
 		node.global_transform = (instances[entry["inst"]]["xform"] as Transform3D) * pose
 		var cls := classify(src, pose)

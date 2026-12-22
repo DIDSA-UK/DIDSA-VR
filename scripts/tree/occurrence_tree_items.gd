@@ -9,6 +9,7 @@ extends RefCounted
 ##                          row was pressed, never the other one.
 ##   Leader line, Frame     when the selection is out of view or far, and where Frame puts your head.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const GroupIndex := preload("res://scripts/group_index.gd")
 const Model := preload("res://scripts/tree/occurrence_tree_model.gd")
 
@@ -194,7 +195,7 @@ static func bounds_of(nodes: Array) -> AABB:
 	for n in nodes:
 		if not is_instance_valid(n) or not (n is Node3D):
 			continue
-		var b := (n as MeshInstance3D).global_transform * (n as MeshInstance3D).get_aabb() if n is MeshInstance3D else AABB((n as Node3D).global_position, Vector3.ZERO)
+		var b := (n as MeshInstance3D).global_transform * HiddenBodies.place_of(n) if n is MeshInstance3D else AABB((n as Node3D).global_position, Vector3.ZERO)
 		box = b if first else box.merge(b)
 		first = false
 	return box

@@ -311,7 +311,7 @@ func part_centre(part: Node3D) -> Vector3:
 	## World-space middle of the part's bounds (a part's origin can sit far
 	## from its geometry).
 	if part is MeshInstance3D:
-		return part.global_transform * (part as MeshInstance3D).get_aabb().get_center()
+		return part.global_transform * HiddenBodies.place_of(part).get_center()
 	return part.global_position
 
 

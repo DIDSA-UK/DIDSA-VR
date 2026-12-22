@@ -72,6 +72,8 @@ const THEME_PATH := "res://ui/didsa_ui_theme.tres"
 const ACTIVE_LINGER_MS := 1000
 const IDLE_REFRESH_SECONDS := 0.25
 const TABLE_LAYER := 1 << 10 ## physics layer of the table copy's collider (the arena's parts are on the default layer)
+const RoomClip := preload("res://scripts/room/room_clip.gd")
+const ClipLook := preload("res://scripts/clip_look.gd")
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const COPIED_METAS := ["occurrence_id", "owner_part_id", "face_ids", "body_ids", "topology"]
 
@@ -780,6 +782,11 @@ func part_box() -> AABB:
 
 func _dress_copy() -> void:
 	## The copy shows what the arena's part shows. With every body hidden that is nothing: the whole part stands in for its size, not drawn and not picked.
+	var look := seated.material_override
+	if seated.has_meta(RoomClip.WRAPPED) and look == seated.get_meta(RoomClip.WRAPPED):
+		look = seated.get_meta(RoomClip.PRIOR) # (what it wears under the room's clip)
+	if not ClipLook.is_clip(look):
+		table_copy.material_override = look # (a repaint may have changed it)
 	if HiddenBodies.shows_nothing(seated):
 		table_copy.mesh = HiddenBodies.whole_of(seated)["mesh"]
 		_view_empty = true
@@ -1393,6 +1400,7 @@ func show_filtered_view(glb_bytes: PackedByteArray) -> bool:
 		apply_view_mode()
 	else:
 		table_copy.mesh = parsed["mesh"]
+		table_copy.material_override = null # (this mesh has its own looks)
 		for key in (parsed["metas"] as Dictionary):
 			table_copy.set_meta(key, parsed["metas"][key])
 		_give_copy_collider()
