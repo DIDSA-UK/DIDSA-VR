@@ -162,7 +162,10 @@ GET /document/parts/{part_id}/assembly-mesh.glb
   a plain `Node3D`; `mesh_identity.gd` tags it with `instance_path` too, and
   `scenes_tool.gd` poses it (`tests/e2e_scenes.gd` checks the order and poses on
   a real backend glb).
-- Hidden instances omitted by default; `?include_hidden=true` to include them.
+- Hidden instances omitted by default; `?include_hidden=true` to include them, with `extras.hidden: true` on the node (VR asks for them since 2026-12-22).
+- **Hidden bodies** (a part's saved `hidden_feature_ids`, and the query's) are left out of the mesh; `?include_hidden_bodies=true` (DIDSA-CAD 2026-12-22) keeps
+  them and names them in the first primitive's `extras.hidden_body_ids`. An older backend ignores the parameter and leaves them out. `scripts/hidden_bodies.gd`.
+- `PATCH /parts/{id}/visibility` `{feature_ids, hidden}` is Hide / Show: saved with the part. The design table sends each change the user makes (not the load rule's).
 - `?quality=0..1` and `?tier=coarse|full` control tessellation density.
 - Accessors are unindexed — vertex welding is deliberately deferred
   server-side, so don't expect shared vertices across triangles.
@@ -724,7 +727,7 @@ For live sessions the backend mints a **read-only view token** that lets an obse
 | `GET /document/view-state` | a token (no key) | `200 {rev, root_part_id, expires_at}`, or `401 {"detail": "view_token_invalid"}`. With the key and no token: `404`, but the answer still carries `X-Document-Revision` (the presenter uses that as a cheap revision probe, `session_publisher.gd` `current_revision`) |
 | `GET /document/parts/{id}/assembly-mesh.glb` | the key OR a token | the observer's model. With a token: `ETag: "<rev>-<hash of the query>"`, and `If-None-Match` with it gives `304`. Every other route, and any non-GET, with a token and no key is `401` |
 
-**An observer sends `X-View-Token` only**: never `X-API-Key`, and no `X-Document-Session` (the token is bound to the presenter's session; a request carrying both a key and a token is treated as the key's). The observer's query is the presenter's: `quality` and `include_hidden=false` (and `tier` when not `full`), the same as VR's own fetch. VR's arena ignores the design table's hide list, so `doc_changed` sends none.
+**An observer sends `X-View-Token` only**: never `X-API-Key`, and no `X-Document-Session` (the token is bound to the presenter's session; a request carrying both a key and a token is treated as the key's). The observer's query is the presenter's: `quality` and `include_hidden=false` (and `tier` when not `full`), so it gets nothing the file has hidden (VR's own fetch asks for it, marked). A hide on the design table is saved on the backend, and the observers' refetch after `doc_changed` follows it.
 
 **`X-Document-Revision`** is on every `/document` and `/sketch` response (404s included): an integer per document session, bumped by every non-GET that answers 2xx (preview, measure, import probe, validate, cancel and view-token routes excepted). VR keeps the highest it has seen (`scripts/session/document_revision.gd`), read off the responses it already gets (`cad_api.gd` `_send`, `mates_tool.gd` `_api_request`, `main.gd`'s mesh and import fetches), so a hosting presenter's `doc_changed.rev` needs no extra call; when a change was announced that no response carried, one probe is made. Not noted yet: the room editor's, the assembly tree's, the measure tool's and the scenes tool's own requests (the probe covers them).
 

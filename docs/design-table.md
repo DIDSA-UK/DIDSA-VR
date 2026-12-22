@@ -398,8 +398,8 @@ part changes. Tap a row to select it; a strip under it offers:
 * **Rename** (beside the title): the full keyboard opens on the part's name; confirming renames the part (`PATCH /document/parts/{id}`) and every placed instance.
 * **Delete:** two presses ("Sure? Deleting Sketch 1 also removes Extrude 1, Fillet 1"); the backend's cascade deletes the feature, everything built
   on it and the sketches they owned. Not undoable (as in the flat app).
-* **Hide / Show** and **Roll back / Roll forward:** change **only the table's copy**. The arena's real part always shows everything. Hide leaves a
-  feature's body out of the picture (everything is still computed from the real history); Roll back to a row skips every later feature; adding a
+* **Hide / Show** and **Roll back / Roll forward:** Roll back changes **only the table's copy**. Hide / Show of a body is the part's (since 2026-12-22): it is
+  saved on the backend (`PATCH .../visibility`) and the arena's copies follow. Hide leaves a feature's body out of the picture (everything is still computed from the real history); Roll back to a row skips every later feature; adding a
   feature is refused while rolled back. Both reach the backend as the `hidden_feature_ids` / `rollback_excluded_feature_ids` query params of
   `assembly-mesh.glb`, which **needed a DIDSA-CAD change (2026-10-03)**: an older backend ignores them and shows no hiding. Hidden ids are the flat
   app's `hidden_feature_ids` file extra: a save writes them, a file that carries them shows them hidden. Rollback is not saved, like the flat app's.

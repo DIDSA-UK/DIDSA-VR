@@ -25,6 +25,7 @@ signal geometry_changed ## the part's mesh was replaced after an edit
 signal view_changed ## only what the table's copy shows changed (Hide / Show, rollback): the part itself did not
 
 const LaserPick := preload("res://scripts/laser_pick.gd")
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const TopologyPick := preload("res://scripts/topology_pick.gd")
 const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
 const SketchSession := preload("res://scripts/design_table/sketch_session.gd")
@@ -1876,7 +1877,7 @@ func _fetch_reference_topology(excluded: Array) -> Dictionary:
 	if api.has_method("supports_view_filters") and not await api.supports_view_filters():
 		table.set_status("This backend can't give the part as it was at this sketch, so the part's own corners and edges aren't offered here.")
 		return {}
-	var path := "/document/parts/%s/assembly-mesh.glb?quality=0.5" % part_id
+	var path := "/document/parts/%s/assembly-mesh.glb?quality=0.5&include_hidden_bodies=true" % part_id # (a hidden body's edges are references like any other)
 	for id in excluded:
 		path += "&rollback_excluded_feature_ids=%s" % str(id).uri_encode()
 	var fetched: Dictionary = await api.fetch_bytes(path)
@@ -1886,7 +1887,7 @@ func _fetch_reference_topology(excluded: Array) -> Dictionary:
 	var parsed: Dictionary = table._main.mesh_from_glb(fetched["bytes"])
 	if not parsed["ok"]:
 		return {}
-	return (parsed["metas"] as Dictionary).get("topology", {})
+	return HiddenBodies.whole_in(parsed["mesh"], parsed["metas"])["topology"]
 
 
 func sheet_reaches(world_point: Vector3) -> bool:
@@ -3606,6 +3607,8 @@ func glb_path(filtered: bool, quality := 0.5) -> String:
 			path += "&hidden_feature_ids=%s" % str(id).uri_encode()
 		for id in table.build.rollback_excluded():
 			path += "&rollback_excluded_feature_ids=%s" % str(id).uri_encode()
+	else:
+		path += "&include_hidden_bodies=true" # the whole part, its hidden bodies named (hidden_bodies.gd takes them out of what is drawn)
 	return path
 
 
@@ -3624,6 +3627,16 @@ func at_rest() -> bool:
 
 func view_is_filtered() -> bool:
 	return not table.build.mesh_hidden_ids().is_empty() or not table.build.rollback_excluded().is_empty()
+
+
+func hide_in_world() -> void:
+	## Hide / Show of a body is the part's, not only the table's: every copy of it in the arena follows (the table's copy: refresh_view()).
+	var nodes := await arena_nodes_of(part_id)
+	if table.seated == null:
+		return
+	if not nodes.has(table.seated):
+		nodes.append(table.seated)
+	table._main.hide_bodies_of(nodes, table.build.mesh_hidden_ids())
 
 
 func refresh_view() -> void:

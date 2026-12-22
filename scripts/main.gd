@@ -31,7 +31,7 @@ const BackendSession := preload("res://scripts/backend_session.gd") ## the API k
 @export var landing_wait_seconds: float = 3.0 ## on a headset: how long to wait for tracking before placing the landing (a flat preview doesn't wait)
 @export var part_id_override: String = "" ## Leave blank to auto-read root_part_id from native_file_path.
 @export var quality: float = 0.5 ## 0..1, same slider as the JSON endpoint.
-@export var include_hidden: bool = false
+@export var include_hidden: bool = true ## components the file has hidden come too, not visible: Show brings them back, and a selected one is drawn see-through
 @export var tier: String = "" ## "" for full quality, or "coarse".
 
 @export_group("Placement")
@@ -109,6 +109,7 @@ const SessionManager := preload("res://scripts/session/session_manager.gd") ## P
 const SessionProtocol := preload("res://scripts/session/session_protocol.gd")
 const DocumentRevision := preload("res://scripts/session/document_revision.gd") ## the backend's X-Document-Revision, noted from the answers this app already gets (a hosting session's doc_changed)
 const NativeCompose := preload("res://scripts/native_compose.gd") ## multi-file assemblies: the files an occurrence references, folded in before import
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd") ## the bodies a part has hidden, taken out of what is drawn
 const MeshIdentity := preload("res://scripts/mesh_identity.gd") ## occurrence/face identity tagging for mates/measure — see mesh_identity.gd
 
 # Perf readout (see _process): the numbers milestone 1 exists to measure
@@ -1720,7 +1721,7 @@ func _on_import_completed(result: int, response_code: int, headers: PackedString
 
 
 func _fetch_mesh() -> void:
-	var url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s" % [
+	var url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [
 		backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()
 	]
 	if tier != "":
@@ -2020,7 +2021,7 @@ func _open_native_file_impl(path: String) -> void:
 	_opened_native_path = path
 	_project_save.register_composed(composed.get("part_files", {}))
 	_set_status("Imported. Fetching assembly mesh...")
-	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s" % [
+	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [
 		backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()
 	]
 	if tier != "":
@@ -2123,7 +2124,7 @@ func _add_component_file_impl(path: String) -> bool:
 		return false
 
 	_set_status("Added. Refreshing assembly mesh...")
-	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s" % [
+	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [
 		backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()
 	]
 	if tier != "":
@@ -2158,7 +2159,7 @@ func reload_world_model(dirty: bool = true) -> bool:
 	var pose := assembly_root.transform
 	var req := HTTPRequest.new()
 	add_child(req)
-	var url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s" % [backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()]
+	var url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()]
 	if tier != "":
 		url += "&tier=%s" % tier
 	var result: Array = await _get_mesh_result(req, url)
@@ -2290,7 +2291,7 @@ func _import_assembly_file_impl(path: String, source_format: String) -> void:
 	_preset_save_paths = {}
 	for part_id in imported.get("suggested_files", {}):
 		_preset_save_paths[str(part_id)] = str(imported["suggested_files"][part_id])
-	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false" % [backend_url, API_PREFIX, root_id, str(quality)]
+	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false&include_hidden_bodies=true" % [backend_url, API_PREFIX, root_id, str(quality)]
 	var mesh_result: Array = await _get_mesh_result(req, mesh_url)
 	req.queue_free()
 	if mesh_result[0] != HTTPRequest.RESULT_SUCCESS or int(mesh_result[1]) != 200:
@@ -2386,7 +2387,7 @@ func _import_external_file_impl(path: String, source_format: String) -> void:
 		return
 
 	_set_status("Imported. Fetching mesh...")
-	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false" % [backend_url, API_PREFIX, new_part_id, str(quality)]
+	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false&include_hidden_bodies=true" % [backend_url, API_PREFIX, new_part_id, str(quality)]
 	var mesh_result: Array = await _get_mesh_result(req, mesh_url)
 	req.queue_free()
 	var mesh_result_code: int = mesh_result[0]
@@ -2658,7 +2659,7 @@ func _new_assembly_impl() -> bool:
 		_set_status("Couldn't start a new assembly: %s" % started["error"])
 		return false
 	var root_id: String = started["root_id"]
-	var mesh_path := "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s" % [root_id, str(quality), str(include_hidden).to_lower()]
+	var mesh_path := "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [root_id, str(quality), str(include_hidden).to_lower()]
 	if tier != "":
 		mesh_path += "&tier=%s" % tier
 	var fetched: Dictionary = await design_table.api.fetch_bytes(mesh_path)
@@ -2943,7 +2944,7 @@ func mesh_from_glb(glb_bytes: PackedByteArray) -> Dictionary:
 	var mesh: Mesh = null
 	if template != null:
 		mesh = template.mesh
-		for key in ["face_ids", "body_ids", "topology"]:
+		for key in HiddenBodies.KEYS:
 			if template.has_meta(key):
 				metas[key] = template.get_meta(key)
 	scene.free()
@@ -2970,27 +2971,57 @@ func swap_part_mesh(nodes: Array, glb_bytes: PackedByteArray) -> int:
 		var part := node as MeshInstance3D
 		if part.has_meta("blank"):
 			part.set_meta("blank", false) # a new part's placeholder is a real part from its first feature on
-		part.mesh = parsed["mesh"]
-		for key in ["face_ids", "body_ids", "topology"]:
-			if (parsed["metas"] as Dictionary).has(key):
-				part.set_meta(key, parsed["metas"][key])
-			elif part.has_meta(key):
-				part.remove_meta(key)
-		for child in part.get_children():
-			if child is StaticBody3D:
-				part.remove_child(child)
-				child.free()
-		part.create_trimesh_collision()
-		if face_highlight != null:
-			face_highlight.invalidate(part)
-		view_modes.apply_to(part) # the new shape's edges
+		_put_part_mesh(part, parsed["mesh"], parsed["metas"])
 		updated += 1
 	if updated > 0:
-		_appearance_tool.forget() # a painted face may have moved: its current index is read again
-		_mates_tool.clear_picks() # face identities changed: a picked face may not exist any more
-		_measure_tool.clear_picks()
-		_emit_parts_changed(nodes)
+		_part_meshes_changed(nodes)
 	return updated
+
+
+func hide_bodies_of(nodes: Array, feature_ids: Array) -> void:
+	## Hide / Show on the design table: every arena copy of the part is drawn without the bodies these features made (all the others are drawn), from what it already has.
+	var by_mesh := {} # (the copies of one part share one mesh)
+	var changed: Array = []
+	for node in nodes:
+		if not is_instance_valid(node) or not (node is MeshInstance3D) or node.get_meta("blank", false):
+			continue
+		var part := node as MeshInstance3D
+		var whole := HiddenBodies.whole_of(part)
+		if (whole["body_ids"] as Array).is_empty():
+			continue
+		if not by_mesh.has(whole["mesh"]):
+			by_mesh[whole["mesh"]] = HiddenBodies.split(whole, HiddenBodies.bodies_of(whole, feature_ids))
+		_put_part_mesh(part, by_mesh[whole["mesh"]]["mesh"], by_mesh[whole["mesh"]]["metas"])
+		changed.append(part)
+	if not changed.is_empty():
+		_part_meshes_changed(changed)
+
+
+func _put_part_mesh(part: MeshInstance3D, mesh: Mesh, metas: Dictionary) -> void:
+	var had_nothing: bool = part.has_meta(HiddenBodies.ALL_HIDDEN)
+	var shown: bool = part.get_meta(HiddenBodies.ALL_HIDDEN) if had_nothing else part.visible
+	part.mesh = mesh
+	HiddenBodies.put_metas(part, metas)
+	if part.has_meta(HiddenBodies.ALL_HIDDEN):
+		part.set_meta(HiddenBodies.ALL_HIDDEN, shown)
+		part.visible = false
+	elif had_nothing and not part.has_meta("on_table"): # (the table decides for the part it shows, when it gives it back)
+		part.visible = shown
+	for child in part.get_children():
+		if child is StaticBody3D:
+			part.remove_child(child)
+			child.free()
+	part.create_trimesh_collision()
+	if face_highlight != null:
+		face_highlight.invalidate(part)
+	view_modes.apply_to(part) # the new shape's edges
+
+
+func _part_meshes_changed(nodes: Array) -> void:
+	_appearance_tool.forget() # a painted face may have moved: its current index is read again
+	_mates_tool.clear_picks() # face identities changed: a picked face may not exist any more
+	_measure_tool.clear_picks()
+	_emit_parts_changed(nodes)
 
 
 func hidden_feature_ids() -> Array:
@@ -3034,9 +3065,7 @@ func _blank_out(nodes: Array) -> int:
 		if not part.get_meta("blank", false):
 			part.mesh = blank_mesh()
 			part.set_meta("blank", true)
-			for key in ["face_ids", "body_ids", "topology"]:
-				if part.has_meta(key):
-					part.remove_meta(key)
+			HiddenBodies.put_metas(part, {})
 			for child in part.get_children():
 				if child is StaticBody3D:
 					part.remove_child(child)

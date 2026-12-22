@@ -61,8 +61,8 @@ static func content_bounds(root: Node3D) -> AABB:
 	var result := AABB()
 	var first := true
 	for node in _descendants(root):
-		if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null:
-			continue
+		if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null or (node.has_meta("saved_hidden") and not node.visible):
+			continue # (a component the file has hidden does not size the room)
 		var to_root := Transform3D.IDENTITY
 		var n: Node = node
 		while n != null and n != root:

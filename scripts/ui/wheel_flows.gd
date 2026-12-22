@@ -366,8 +366,8 @@ func isolate_category(category: String) -> void:
 	for other in Visibility.FEATURE_CATEGORIES:
 		if other != category:
 			hidden.append_array(Visibility.ids_of(build.features, other, build.rollback_excluded()))
-	_main.set_hidden_feature_ids(hidden)
-	await _design_table.editor.refresh_view()
+	if not await build.set_hidden(hidden):
+		return
 	say("Showing only %s" % category)
 
 

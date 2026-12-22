@@ -74,3 +74,4 @@ e2e_assembly_tree
 e2e_sketch_redundancy
 e2e_sketch_axes
 e2e_origin_mate
+e2e_hidden_saved

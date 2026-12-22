@@ -59,6 +59,7 @@ var restores := 0 ## how many PUT .../state the fake has taken
 var split_trim_fails := false ## POST .../split-trim answers 422 (the client then falls back to trim)
 var trim_fails := false ## POST .../trim (and a circle / arc trim) answers 422
 var view_filters := true ## whether the (fake) backend's OpenAPI lists the glb's hidden / rollback parameters
+var saved_hidden := {} ## part id -> the feature ids its Hide / Show has hidden (PATCH .../visibility)
 var filtered_mesh_bytes := PackedByteArray() ## what a glb fetch WITH hidden_feature_ids / rollback_excluded_feature_ids answers
 var redundant: Callable = Callable() ## Callable(create body) -> "dimension" / "relation" / "": a constraint POST (one with no `number`) the backend refuses as already implied, 422 `redundant_constraint` (DIDSA-CAD plan part 4a)
 var axes: Array = [] ## docs/origin-scope.md 5.2 (O2): the world axes ("x" / "y" / "z") the sketch gets a locked construction Line for, as the real backend makes one for every axis parallel to the plane: from the origin Point to a pinned tip `AXIS_LENGTH` along it. Needs `origin`. The Lines and tips are in `entities` / `points` like the real backend's
@@ -214,6 +215,14 @@ func handle(method: int, path: String, body) -> Dictionary:
 		var owner := path.get_slice("/", 3)
 		occurrences[owner] = (occurrences.get(owner, []) as Array).filter(func(o): return o["id"] != path.get_file())
 		return {"ok": true, "code": 204, "json": null, "error": ""}
+	if verb == "GET" and path.begins_with("/document/parts/") and path.count("/") == 3 and not path.contains("?"):
+		var asked := path.get_file()
+		return _ok({"id": asked, "hidden_feature_ids": (saved_hidden.get(asked, []) as Array).duplicate()})
+	if verb == "PATCH" and path.ends_with("/visibility"):
+		var of := path.get_slice("/", 3)
+		var ids: Array = (saved_hidden.get(of, []) as Array).filter(func(id): return not (body["feature_ids"] as Array).has(id))
+		saved_hidden[of] = ids + (body["feature_ids"] if body["hidden"] else [])
+		return _ok({"hidden_feature_ids": saved_hidden[of]})
 	if verb == "GET" and path.ends_with("/occurrences"):
 		return _ok(occurrences.get(path.get_slice("/", 3), []))
 	if verb == "POST" and path.ends_with("-features") and not path.ends_with("/create-plane-features"):

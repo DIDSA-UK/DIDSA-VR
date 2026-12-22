@@ -72,6 +72,7 @@ const THEME_PATH := "res://ui/didsa_ui_theme.tres"
 const ACTIVE_LINGER_MS := 1000
 const IDLE_REFRESH_SECONDS := 0.25
 const TABLE_LAYER := 1 << 10 ## physics layer of the table copy's collider (the arena's parts are on the default layer)
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const COPIED_METAS := ["occurrence_id", "owner_part_id", "face_ids", "body_ids", "topology"]
 
 @export var slab_size := Vector2(0.60, 0.40) ## metres, x by z
@@ -158,6 +159,7 @@ var _activity_until_ms := 0
 var _idle_left := 0.0
 var _status := ""
 var _seat_local_basis := Basis.IDENTITY ## the arena node's own basis (relative to its parent) when it was seated
+var _seat_shown := true ## whether it was visible then: a hidden part opened from its tree row goes back hidden
 var _seat_pose := Transform3D.IDENTITY ## its world transform when it was seated: what undo goes back to
 var _last_drop_ok := false
 var _engaged := false ## drawn: the slab's frame glows
@@ -729,6 +731,7 @@ func seat(part: MeshInstance3D) -> bool:
 	fit_scale = scale
 	_seat_pose = part.global_transform
 	_seat_local_basis = part.transform.basis
+	_seat_shown = part.get_meta(HiddenBodies.ALL_HIDDEN, part.visible)
 	part.set_meta("on_table", true)
 	part.visible = false
 
@@ -936,7 +939,7 @@ func send_to_arena(world_centre: Vector3) -> void:
 		turn = (global_transform.basis.orthonormalized() * delta * global_transform.basis.orthonormalized().inverse()).orthonormalized()
 	var after := TableSeat.lift_transform((node.get_parent() as Node3D).global_transform.basis, _seat_local_basis, node.get_aabb(), world_centre, turn)
 	node.global_transform = after
-	node.visible = true
+	_show_again(node, true)
 	node.remove_meta("on_table")
 	_clear_seat()
 	_push_move("move %s" % node.name, node, before, after)
@@ -960,6 +963,13 @@ func return_to_arena() -> void:
 	UiFeedback.haptic(_right, "confirm")
 
 
+func _show_again(node: Node3D, shown: bool) -> void:
+	## The part leaves the table: visible again if it was, unless every body of it is hidden now.
+	node.visible = shown and not node.has_meta(HiddenBodies.ALL_HIDDEN)
+	if node.has_meta(HiddenBodies.ALL_HIDDEN):
+		node.set_meta(HiddenBodies.ALL_HIDDEN, shown)
+
+
 func return_part() -> void:
 	## The table is closing (or the model was replaced): the arena node comes back untouched.
 	if seated == null:
@@ -969,7 +979,7 @@ func return_part() -> void:
 		return
 	var node := seated
 	if is_instance_valid(node):
-		node.visible = true
+		_show_again(node, _seat_shown)
 		if node.has_meta("on_table"):
 			node.remove_meta("on_table")
 	_clear_seat()
