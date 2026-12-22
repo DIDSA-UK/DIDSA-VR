@@ -353,9 +353,24 @@ static func _resolve_file(state: Dictionary, file: String, ref: String, ancestor
 	state["by_file"][file] = part_id
 	state["part_ids"][part_id] = file
 	state["parts"].append(part)
+	_take_over_hidden(part, payload.get("hidden_feature_ids"))
 	_add_sketches(state, payload)
 	_resolve_occurrences(state, part, ancestors + [file])
 	return part_id
+
+
+static func _take_over_hidden(part: Dictionary, legacy: Variant) -> void:
+	## A file from before Hide / Show was the Part's own state lists what is hidden at its top level only. The backend takes that over for the root file; for a placed file, whose
+	## top level is not sent, it is done here, by the same rule: only when the Part has no list of its own, and only ids of features it has.
+	if not (legacy is Array) or (part.get("hidden_feature_ids") is Array and not (part["hidden_feature_ids"] as Array).is_empty()):
+		return
+	var known := {}
+	for f in (part.get("features", []) if part.get("features") is Array else []):
+		if f is Dictionary:
+			known[str(f.get("id", ""))] = true
+	var ids: Array = (legacy as Array).filter(func(id): return known.has(str(id)))
+	if not ids.is_empty():
+		part["hidden_feature_ids"] = ids
 
 
 static func _ref_as_found(ref: String, file: String) -> String:

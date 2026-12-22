@@ -3,6 +3,7 @@ extends RefCounted
 ## to the room, fit the walls to the content, put the walls back to the 3 m cube. Each returns {ok, message}; none talks to the backend (a room's scale and
 ## walls are how it is viewed, not the document). Scale changes are undoable on the shared stack, like the world's Scale page.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const Room := preload("res://scripts/room/room.gd")
 const RoomVolume := preload("res://scripts/room/room_volume.gd")
 const RoomRegistry := preload("res://scripts/room/room_registry.gd")
@@ -44,7 +45,7 @@ static func fit_walls(room: Node3D) -> Dictionary:
 	var high := Vector3(-INF, -INF, -INF)
 	var inverse: Transform3D = room.volume.xform.affine_inverse()
 	for p in room.parts:
-		if not is_instance_valid(p) or not (p is MeshInstance3D):
+		if not is_instance_valid(p) or not (p is MeshInstance3D) or HiddenBodies.is_out(p):
 			continue
 		var box: AABB = (p as MeshInstance3D).global_transform * (p as MeshInstance3D).get_aabb()
 		for i in 8:

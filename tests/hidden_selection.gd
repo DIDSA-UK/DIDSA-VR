@@ -4,6 +4,7 @@ extends SceneTree
 ## Origin folder, selected on the BUILD tab). Never for what is hidden because it is shown elsewhere, never pickable, gone when shown or let go of. Fake backend.
 ## Run: "$GODOT" --headless --path . --script res://tests/hidden_selection.gd  (see tests/README.md); the look is tests/hidden_selection_render.gd
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const Rig := preload("res://tests/helpers/table_rig.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
 
@@ -108,7 +109,7 @@ func _initialize() -> void:
 	await rig.frames(4)
 	print("SMOKE hidden while selected: its body is drawn see-through on the copy, faces and edges, and it stays selected: ", table.build.selected_id == maker and kinds(table) == ["faces", "lines"] and table.ghost.nodes().all(func(n): return n.get_parent() == table.table_copy and n.is_visible_in_tree()), " ", kinds(table))
 	var faces: MeshInstance3D = table.ghost.nodes().filter(func(n): return n.material_override == table.ghost._face_material)[0]
-	print("SMOKE ...the body's own shape in its own place: ", faces.get_aabb().size.is_equal_approx(box.mesh.get_aabb().size) and faces.get_aabb().position.is_equal_approx(box.mesh.get_aabb().position))
+	print("SMOKE ...the body's own shape in its own place: ", faces.get_aabb().is_equal_approx(HiddenBodies.box_of(box)))
 	print("SMOKE ...fainter than the lit faces: ", (faces.material_override as ShaderMaterial).get_shader_parameter("colour").a < 0.3)
 	await table.build.toggle_hidden(maker)
 	await rig.frames(4)
@@ -145,7 +146,7 @@ func _initialize() -> void:
 	table.build.rollback_to = ""
 	await rig.ed.refresh_view()
 	await rig.frames(4)
-	print("SMOKE ...rolled forward: the finished body again: ", kinds(table) == ["faces", "lines"] and table.ghost._source()["mesh"] == table.seated.mesh)
+	print("SMOKE ...rolled forward: the finished body again: ", kinds(table) == ["faces", "lines"] and table.ghost._source()["mesh"] == HiddenBodies.whole_of(table.seated)["mesh"])
 	# --- a tool is open: Hide / Show must not light the selected row's faces among its picks
 	await table.build.toggle_hidden(maker)
 	table.build.select(maker)

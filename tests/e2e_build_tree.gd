@@ -2,12 +2,13 @@ extends SceneTree
 ## Talks to a real backend, same caveat as the other e2e_*.gd tests (LOCAL ONLY — never against a shared backend; it needs a backend
 ## with DIDSA-CAD's 2026-10-03 hidden_feature_ids / rollback_excluded_feature_ids on assembly-mesh.glb): the design table's BUILD tree
 ## end to end. A new part is given a sketch, an extrude and a fillet; the tree lists them; Edit changes the extrude's depth (the real
-## mesh changes, Undo puts it back); Hide leaves the table's copy empty while the arena's part keeps its mesh; Roll back to the extrude
+## mesh changes, Undo puts it back); Hide leaves the table's copy and the arena's part empty (the whole is kept); Roll back to the extrude
 ## shows the part without its fillet; Roll back to the sketch shows nothing; the hidden ids are written to a saved file; a cascade
 ## delete of the sketch takes the extrude and fillet with it.
 ## Run: "$GODOT" --headless --path . --script res://tests/e2e_build_tree.gd
 ## Needs secrets.cfg to point at a running backend (a throwaway CAD_API_KEY, see docs/status.md "How this has been worked on").
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
 
 var main
@@ -111,10 +112,10 @@ func _initialize() -> void:
 	print("SMOKE a 90 mm length typed on the reopened sketch, then Done: the part is rebuilt from it on the backend and the mesh is 90 wide (was %s): " % x_before, dimmed["ok"] and followed, " ", node.get_aabb().size.x)
 	print("SMOKE ...the extrude and fillet are still there, built on the changed sketch: ", b.features.size() == 3 and b.features.map(func(f): return f["type"]) == ["sketch", "extrude", "fillet"])
 
-	# --- Hide: the table's copy only
+	# --- Hide: the table's copy and the arena's part
 	b.select(extrude_id)
 	await b.toggle_hidden_selected()
-	print("SMOKE Hide leaves the table's copy empty (the backend left the body out) while the arena's part keeps its whole mesh: ", table.table_copy.layers == 0 and face_total(node.mesh) == full_faces and main.hidden_feature_ids() == [sketch_id, extrude_id]) # (the extrude's own sketch was auto-hidden when it was applied)
+	print("SMOKE Hide leaves the table's copy empty (the backend left the body out) and the arena's part too, its whole mesh kept: ", table.table_copy.layers == 0 and HiddenBodies.shows_nothing(node) and face_total(HiddenBodies.whole_of(node)["mesh"]) == full_faces and main.hidden_feature_ids() == [sketch_id, extrude_id]) # (the extrude's own sketch was auto-hidden when it was applied)
 	var saved_path: String = await main.save_native_snapshot("user://e2e_build_tree.didsa")
 	var saved = JSON.parse_string(FileAccess.get_file_as_string(saved_path)) if saved_path != "" else null
 	print("SMOKE the saved file carries the flat app's hidden_feature_ids with that id: ", saved is Dictionary and saved.get("hidden_feature_ids") == [sketch_id, extrude_id])

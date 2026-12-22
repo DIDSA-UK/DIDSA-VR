@@ -25,6 +25,7 @@ signal geometry_changed ## the part's mesh was replaced after an edit
 signal view_changed ## only what the table's copy shows changed (Hide / Show, rollback): the part itself did not
 
 const LaserPick := preload("res://scripts/laser_pick.gd")
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const TopologyPick := preload("res://scripts/topology_pick.gd")
 const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
 const SketchSession := preload("res://scripts/design_table/sketch_session.gd")
@@ -214,7 +215,7 @@ func on_seated() -> void:
 	## occurrence), then opens plane picking.
 	_reset()
 	var copy: MeshInstance3D = table.table_copy
-	var aabb := copy.get_aabb()
+	var aabb: AABB = table.part_box()
 	var extent := aabb.size.length() * 1.25
 	markers = PlaneMarkers.new()
 	markers.name = "PlaneMarkers"
@@ -984,7 +985,7 @@ func _entity_point(entity: Dictionary) -> Variant:
 	## Roughly where an entity is, in the world, for the leader line: the middle of its face / the part's centre for others (never fatal if unknown).
 	if table.table_copy == null:
 		return null
-	return table.table_copy.global_transform * table.table_copy.get_aabb().get_center()
+	return table.table_copy.global_transform * table.part_box().get_center()
 
 
 func _say_selection() -> void:
@@ -1809,7 +1810,7 @@ func _build_view() -> void:
 	if view != null and is_instance_valid(view):
 		view.queue_free()
 	var copy: MeshInstance3D = table.table_copy
-	var aabb := copy.get_aabb()
+	var aabb: AABB = table.part_box()
 	var plane: Dictionary = session.plane
 	var centre := SketchMath.to_sheet(aabb.get_center(), plane)
 	view = SketchView.new()
@@ -1876,7 +1877,7 @@ func _fetch_reference_topology(excluded: Array) -> Dictionary:
 	if api.has_method("supports_view_filters") and not await api.supports_view_filters():
 		table.set_status("This backend can't give the part as it was at this sketch, so the part's own corners and edges aren't offered here.")
 		return {}
-	var path := "/document/parts/%s/assembly-mesh.glb?quality=0.5" % part_id
+	var path := "/document/parts/%s/assembly-mesh.glb?quality=0.5&include_hidden_bodies=true" % part_id # (a hidden body's edges are references like any other)
 	for id in excluded:
 		path += "&rollback_excluded_feature_ids=%s" % str(id).uri_encode()
 	var fetched: Dictionary = await api.fetch_bytes(path)
@@ -1886,7 +1887,7 @@ func _fetch_reference_topology(excluded: Array) -> Dictionary:
 	var parsed: Dictionary = table._main.mesh_from_glb(fetched["bytes"])
 	if not parsed["ok"]:
 		return {}
-	return (parsed["metas"] as Dictionary).get("topology", {})
+	return HiddenBodies.whole_in(parsed["mesh"], parsed["metas"])["topology"]
 
 
 func sheet_reaches(world_point: Vector3) -> bool:
@@ -1909,7 +1910,7 @@ func sketch_bounds() -> Rect2:
 		lo = lo.min(p)
 		hi = hi.max(p)
 	if lo.x == INF or session.entity_count() == 0:
-		var aabb: AABB = table.table_copy.get_aabb()
+		var aabb: AABB = table.part_box()
 		var c := SketchMath.to_sheet(aabb.get_center(), plane)
 		var half := aabb.size.length() * 0.5
 		return Rect2(c - Vector2(half, half), Vector2(half, half) * 2.0)
@@ -3606,6 +3607,8 @@ func glb_path(filtered: bool, quality := 0.5) -> String:
 			path += "&hidden_feature_ids=%s" % str(id).uri_encode()
 		for id in table.build.rollback_excluded():
 			path += "&rollback_excluded_feature_ids=%s" % str(id).uri_encode()
+	else:
+		path += "&include_hidden_bodies=true" # the whole part, its hidden bodies named (hidden_bodies.gd takes them out of what is drawn)
 	return path
 
 
@@ -3624,6 +3627,15 @@ func at_rest() -> bool:
 
 func view_is_filtered() -> bool:
 	return not table.build.mesh_hidden_ids().is_empty() or not table.build.rollback_excluded().is_empty()
+
+
+func hide_in_world(pid: String, seated: MeshInstance3D, shown: Array) -> void:
+	## Hide / Show of a body is the part's, not only the table's: every copy of it in the arena follows (the table's copy: refresh_view()). `pid`, `seated`: the part and
+	## its node when the user pressed it (either may have left the table since; null = freed). `shown`: the features just shown again.
+	var nodes := await arena_nodes_of(pid)
+	if seated != null and is_instance_valid(seated) and not nodes.has(seated):
+		nodes.append(seated)
+	table._main.hide_bodies_of(nodes, table._main.hidden_feature_ids(), shown)
 
 
 func refresh_view() -> void:
@@ -3679,12 +3691,12 @@ func refresh_geometry() -> bool:
 		captured = MateHealth.capture(nodes, mates_tool.mates)
 		table.add_mate_baseline(captured)
 	var was_blank: bool = table.is_blank()
+	var size_before: Vector3 = table.part_box().size
 	if table._main.swap_part_mesh(nodes, fetched["bytes"]) == 0:
 		return false
 	table.update_mate_drift()
-	var size_before: Vector3 = table.table_copy.get_aabb().size
 	table.sync_copy_from_seated()
-	if was_blank != table.is_blank() or not table.table_copy.get_aabb().size.is_equal_approx(size_before):
+	if was_blank != table.is_blank() or not table.part_box().size.is_equal_approx(size_before):
 		_rebuild_markers() # the part changed size (or a new part got its first feature, or lost it): the plane squares were sized to the old shape
 	if view_is_filtered():
 		await refresh_view() # the table's copy shows the part with the Build tree's hidden / rolled-back features applied
@@ -3705,7 +3717,7 @@ func _rebuild_markers() -> void:
 	var chosen_before: String = markers.chosen
 	markers.queue_free()
 	var copy: MeshInstance3D = table.table_copy
-	var aabb := copy.get_aabb()
+	var aabb: AABB = table.part_box()
 	markers = PlaneMarkers.new()
 	markers.name = "PlaneMarkers"
 	copy.add_child(markers)

@@ -13,6 +13,7 @@ extends Node3D
 ## tail of the path of its world twin and the rest is the PLACEMENT. The pose of a placement is read off one twin: world pose * the pose that part had when
 ## the room opened (`room_orig`, kept by room.gd) inverted. If the same sub-assembly is placed several times each placement gets its own preview.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const GroupIndex := preload("res://scripts/group_index.gd")
 const PreviewShader := preload("res://shaders/world_preview.gdshader")
 const ClipGlobals := preload("res://scripts/clip_globals.gd")
@@ -206,6 +207,8 @@ func _build_ghosts() -> void:
 			if is_instance_valid(seed) and seed is MeshInstance3D:
 				var g := _proxy_of(seed, _material(GHOST_TINT, 0.18))
 				g.global_transform = (seed as Node3D).global_transform
+				g.set_meta("src", seed)
+				_follow(g, seed)
 				_ghosts.append(g)
 
 
@@ -220,10 +223,21 @@ func _build_previews() -> void:
 		for src in room.parts:
 			if is_instance_valid(src) and src is MeshInstance3D and src.mesh != null:
 				var node := _proxy_of(src, _material(PREVIEW_TINT, 0.55))
+				_follow(node, src)
 				_proxies.append({"node": node, "src": src, "inst": i, "cls": -1})
 
 
+func _follow(node: MeshInstance3D, src: MeshInstance3D) -> void:
+	## Hide / Show while the preview is on: the stand-in has the bodies its part shows now, and is not drawn for what the file has hidden.
+	if node.mesh != src.mesh:
+		node.mesh = src.mesh
+	node.visible = not HiddenBodies.is_out(src)
+
+
 func _process(_delta: float) -> void:
+	for g in _ghosts:
+		if is_instance_valid(g) and is_instance_valid(g.get_meta("src")):
+			_follow(g, g.get_meta("src"))
 	if mode == Mode.PREVIEW and live:
 		refresh()
 	elif mode != Mode.HIDDEN:
@@ -241,6 +255,7 @@ func refresh() -> void:
 		var node: MeshInstance3D = entry["node"]
 		if not is_instance_valid(src) or not is_instance_valid(node):
 			continue
+		_follow(node, src)
 		var pose: Transform3D = src.transform if live else _snapshot.get(src, src.transform)
 		node.global_transform = (instances[entry["inst"]]["xform"] as Transform3D) * pose
 		var cls := classify(src, pose)

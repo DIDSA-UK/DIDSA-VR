@@ -45,6 +45,7 @@ extends Node
 ## The wrist tablet drives these; no thumbstick clicks are used (the right one
 ## is reserved for the popup keyboard).
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const OneEuro := preload("res://scripts/one_euro.gd")
 const STEADINESS_NAMES: Array[String] = ["Off", "Light", "Medium", "Strong"]
 const STEADINESS_CUTOFF_HZ: Array[float] = [0.0, 3.0, 1.5, 0.8] ## lower = steadier when still (and slower to settle)
@@ -397,12 +398,16 @@ func _scale_about(pivot: Vector3, factor: float) -> void:
 func _model_bounds() -> AABB:
 	## World-space bounds of all the part meshes; zero-size if there are none.
 	## (A held part has left the model, so it doesn't count.)
-	var box := AABB()
-	var first := true
+	var shown: Array = []
+	var hidden: Array = []
 	for node in get_tree().get_nodes_in_group("grabbable_parts"):
 		if not (node is MeshInstance3D) or (node.has_meta("held") and node.get_meta("held")) or not _root.is_ancestor_of(node):
 			continue # (only this model's own parts: the world's bounds do not include a room's, nor a room's the world's)
-		var b: AABB = node.global_transform * node.get_aabb()
+		(hidden if HiddenBodies.is_out(node) else shown).append(node)
+	var box := AABB()
+	var first := true
+	for node in (hidden if shown.is_empty() else shown): # what the file has hidden counts only when there is nothing else
+		var b: AABB = node.global_transform * HiddenBodies.place_of(node)
 		box = b if first else box.merge(b)
 		first = false
 	return box

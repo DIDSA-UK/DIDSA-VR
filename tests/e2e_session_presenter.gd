@@ -105,12 +105,12 @@ func _initialize() -> void:
 	main.assembly_root.transform = Transform3D(place_before.basis.scaled(Vector3.ONE * 2.0), place_before.origin)
 	await _wait(1.5)
 	moving.visible = true
-	# a REAL document change: the occurrence hidden in the backend, the world refetched (the glb loses that part)
+	# a REAL document change: the occurrence hidden in the backend, the world refetched (the part comes back marked hidden: there, not visible)
 	var edit: Dictionary = await main.design_table.api.request(HTTPClient.METHOD_PATCH, "/document/parts/%s/occurrences/%s" % [main.current_root_part_id(), occurrence], {"hidden": true})
 	_check(edit["ok"], "the real backend accepted the edit (the occurrence hidden)")
 	var revision_after_edit: int = DocumentRevision.latest
 	var reloaded: bool = await main.reload_world_model()
-	_check(reloaded and main.session_world_parts().size() == world.size() - 1, "the world was refetched without that part (%d parts)" % main.session_world_parts().size())
+	_check(reloaded and main.session_world_parts().filter(func(n): return n.visible).size() == world.size() - 1, "the world was refetched with that part not shown (%d parts)" % main.session_world_parts().size())
 	var revision_seen_by_reload: int = DocumentRevision.latest
 	_check(revision_seen_by_reload > 0 and revision_seen_by_reload >= revision_after_edit, "the presenter learned the revision from the responses it already got (%d)" % revision_seen_by_reload)
 	await _wait(2.5)

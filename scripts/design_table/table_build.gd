@@ -151,9 +151,23 @@ func reload() -> void:
 	if bar_moved:
 		await _table.editor.refresh_view() # (the mesh was fetched with the old bar: the new feature was left out of it)
 	_warn_references()
-	if not _table._main.visibility_ruled_parts.has(pid):
+	if not _table._main.visibility_ruled_parts.has(pid): # (before the read below: a press while that is on its way must not be undone by the rule)
 		_table._main.visibility_ruled_parts.append(pid)
 		apply_load_rule()
+	if not _table._main.saved_hidden_read.has(pid):
+		_changed_while_reading = {}
+		var saved: Dictionary = await _table.editor.api.request(HTTPClient.METHOD_GET, "/document/parts/%s" % pid, null) # (the file's own list holds the root part's only)
+		if mine != _token or _table.editor.part_id != pid or _table.seated == null:
+			return
+		if saved["ok"] and saved["json"] is Dictionary:
+			_table._main.saved_hidden_read.append(pid) # (if it could not be read, the next reload asks again)
+			var known: Array = _table._main.hidden_feature_ids()
+			var more: Array = (saved["json"].get("hidden_feature_ids", []) as Array).filter(func(id): return not known.has(id) and not _changed_while_reading.has(str(id)) and Visibility.category_of(row(str(id))) != Visibility.SKETCHES) # (sketches follow the load rule, whatever was saved)
+			if not more.is_empty():
+				_table._main.set_hidden_feature_ids(known + more, false)
+				changed.emit() # (the rows were made without it)
+				if not first_time:
+					await _table.editor.refresh_view()
 	if first_time and _table.editor.view_is_filtered():
 		await _table.editor.refresh_view() # a part seated with features already hidden: the copy shows it that way
 
@@ -213,7 +227,7 @@ func mesh_hidden_ids() -> Array:
 	## is not in the mesh, so hiding one (the load rule hides most sketches) must not cost a second glb fetch or mark the copy filtered.
 	var drawn := {}
 	for f in features:
-		if Visibility.category_of(f) in [Visibility.BODIES, Visibility.SURFACES, Visibility.CURVES]:
+		if Visibility.category_of(f) in Visibility.MESH_CATEGORIES:
 			drawn[str(f.get("id", ""))] = true
 	return hidden_ids().filter(func(id): return drawn.has(str(id)))
 
@@ -244,9 +258,7 @@ func toggle_category(category: String) -> void:
 	## A category button (batch rule in visibility.gd): all visible -> hide all, otherwise show all.
 	if not view_filters_ok or category_state(category)["total"] == 0:
 		return
-	_table._main.set_hidden_feature_ids(Visibility.toggle_category(features, _table._main.hidden_feature_ids(), category, rollback_excluded()))
-	_forget_shown(_table._main.hidden_feature_ids())
-	await _table.editor.refresh_view()
+	await set_hidden(Visibility.toggle_category(features, _table._main.hidden_feature_ids(), category, rollback_excluded()))
 	changed.emit()
 
 
@@ -254,10 +266,53 @@ func set_all_visible(show: bool) -> void:
 	## The drawer's Show all / Hide all: every feature category (hidden ids) and every session switch.
 	visibility.set_all(show)
 	if view_filters_ok and not features.is_empty():
-		_table._main.set_hidden_feature_ids(Visibility.set_all_features(features, _table._main.hidden_feature_ids(), not show, rollback_excluded()))
-		_forget_shown(_table._main.hidden_feature_ids())
-		await _table.editor.refresh_view()
+		await set_hidden(Visibility.set_all_features(features, _table._main.hidden_feature_ids(), not show, rollback_excluded()))
 	changed.emit()
+
+
+var _changed_while_reading := {} ## ids the user hid or showed since the saved list was last asked for: the answer may be older than that
+
+
+func set_hidden(ids: Array) -> bool:
+	## The user hid or showed features of this part: `ids` is the whole new list. The backend is told what changed (it is saved with the part, and it leaves hidden
+	## bodies out of every later mesh), then the arena's copies and the table's follow. If it can't be told, the change is taken back and the status line says why.
+	var main = _table._main
+	var before: Array = main.hidden_feature_ids()
+	var mine: Array = features.map(func(f): return str(f.get("id", "")))
+	ids = before.filter(func(id): return not mine.has(str(id))) + ids.filter(func(id): return mine.has(str(id))) # (another part's stay as they are)
+	var hide: Array = mine.filter(func(id): return ids.has(id) and not before.has(id))
+	var show: Array = mine.filter(func(id): return before.has(id) and not ids.has(id))
+	main.set_hidden_feature_ids(ids)
+	_forget_shown(ids)
+	var pid: String = _table.editor.part_id
+	var seated: MeshInstance3D = _table.seated
+	var in_mesh := (hide + show).any(func(id): return Visibility.category_of(row(id)) in Visibility.MESH_CATEGORIES)
+	for id in hide + show:
+		_changed_while_reading[str(id)] = true
+	var hidden_ok := hide.is_empty()
+	var failed := ""
+	for change in [[hide, true], [show, false]]:
+		if (change[0] as Array).is_empty():
+			continue
+		var r: Dictionary = await _table.editor.api.request(HTTPClient.METHOD_PATCH, "/document/parts/%s/visibility" % pid, {"feature_ids": change[0], "hidden": change[1]})
+		if not r["ok"] and not int(r.get("code", 0)) in [404, 405]: # (an older backend has no such route: its meshes take the list from the request alone)
+			failed = "Couldn't %s it: %s" % ["hide" if change[1] else "show", str(r["error"])]
+			break
+		if r["ok"]:
+			main.hidden_saved(pid)
+		if change[1]:
+			hidden_ok = true
+	if failed != "": # take back what the backend did not do (the show comes last: it is not done either way)
+		var now: Array = main.hidden_feature_ids().filter(func(id): return hidden_ok or not hide.has(id))
+		now.append_array(show.filter(func(id): return not now.has(id)))
+		main.set_hidden_feature_ids(now)
+	if in_mesh:
+		await _table.editor.hide_in_world(pid, seated if is_instance_valid(seated) else null, show if failed == "" else []) # (also when the part has left the table meanwhile)
+	if _table.editor.part_id == pid:
+		await _table.editor.refresh_view()
+	if failed != "":
+		_table.set_status(failed)
+	return failed == ""
 
 
 func rollback_excluded() -> Array:
@@ -523,10 +578,16 @@ func toggle_hidden(feature_id: String) -> void:
 	if feature_id == "" or not view_filters_ok or index_of(feature_id) < 0:
 		return
 	var now_hidden := not is_hidden(feature_id)
-	_table._main.set_feature_hidden(feature_id, now_hidden)
-	_forget_shown(_table._main.hidden_feature_ids())
-	await _table.editor.refresh_view()
-	_table.set_status("%s %s." % [names[index_of(feature_id)], "hidden on the table" if now_hidden else "shown again"])
+	var ids: Array = _table._main.hidden_feature_ids()
+	ids.erase(feature_id)
+	if now_hidden:
+		ids.append(feature_id)
+	if not await set_hidden(ids):
+		changed.emit()
+		return
+	if index_of(feature_id) < 0:
+		return # (the part left the table meanwhile)
+	_table.set_status("%s %s." % [names[index_of(feature_id)], "hidden" if now_hidden else "shown again"])
 	changed.emit()
 
 

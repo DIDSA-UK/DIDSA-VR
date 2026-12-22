@@ -7,6 +7,7 @@ extends SceneTree
 ## features (the visibility load rule hides the extrude's consumed sketch, `sk_box`, which is not part of the picture); Delete is two presses and cascades; hidden ids are the flat app's `hidden_feature_ids` extra.
 ## Run: "$GODOT" --headless --path . --script res://tests/design_table_build_tree.gd  (see tests/README.md)
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const Fake := preload("res://tests/helpers/fake_cad.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
@@ -274,7 +275,7 @@ func _initialize() -> void:
 	var tool_undo: Array = calls_to("PATCH /document/parts/PART_BOX/extrude-features/body_box")
 	print("SMOKE ...Undo puts the old span back: ", tool_undo.size() == 1 and tool_undo[0][1].get("end_distance") == 12.0)
 
-	# --- Hide / Show: only the table's copy
+	# --- Hide / Show: the table's copy and the arena's part
 	var arena_mesh_before = box.mesh
 	var copy_mesh_full = table.table_copy.mesh
 	fake.calls.clear()
@@ -282,13 +283,13 @@ func _initialize() -> void:
 	await settle(func() -> bool: return table.table_copy.layers == 0)
 	var fetch: Array = calls_to("hidden_feature_ids=body_box")
 	print("SMOKE Hide asks for a second picture with the hidden id: ", fetch.size() == 1 and main.hidden_feature_ids() == ["sk_box", "body_box"])
-	print("SMOKE ...the table's copy shows nothing (the filtered picture was empty) and cannot be picked, while the arena's real part keeps its mesh: ", table.table_copy.layers == 0 and not table.table_copy.get_children().any(func(c): return c is StaticBody3D) and box.mesh == arena_mesh_before and box.has_meta("face_ids"))
+	print("SMOKE ...the table's copy shows nothing (the filtered picture was empty) and cannot be picked, and the arena's part neither (its whole mesh is kept beside it): ", table.table_copy.layers == 0 and not table.table_copy.get_children().any(func(c): return c is StaticBody3D) and HiddenBodies.shows_nothing(box) and HiddenBodies.whole_of(box)["mesh"] == arena_mesh_before)
 	print("SMOKE ...the row says hidden and the strip offers Show: ", rows()[1].contains("hidden") and find_button(table.tree._bar_buttons, "Show") != null)
 	print("SMOKE ...and the id is saved in the file's hidden_feature_ids extra, as the flat app keeps it: ", main.native_extras_to_add({}).get("hidden_feature_ids") == ["sk_box", "body_box"])
 	fake.calls.clear()
 	find_button(table.tree._bar_buttons, "Show").pressed.emit()
 	await settle(func() -> bool: return table.table_copy.layers == 1)
-	print("SMOKE Show puts the whole part back on the table with no second fetch: ", table.table_copy.layers == 1 and table.table_copy.mesh == arena_mesh_before and calls_to("hidden_feature_ids").is_empty() and main.hidden_feature_ids() == ["sk_box"])
+	print("SMOKE Show puts the whole part back on the table with no second fetch: ", table.table_copy.layers == 1 and table.table_copy.mesh == arena_mesh_before and box.mesh == arena_mesh_before and calls_to("hidden_feature_ids").is_empty() and main.hidden_feature_ids() == ["sk_box"])
 
 	# --- Roll back / forward
 	row_button("Sketch 1").pressed.emit()

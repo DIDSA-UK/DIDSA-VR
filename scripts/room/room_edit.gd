@@ -18,7 +18,7 @@ const MeshIdentity := preload("res://scripts/mesh_identity.gd")
 var api
 var mesh_quality := 0.5
 var mesh_tier := ""
-var mesh_include_hidden := false
+var mesh_include_hidden := true
 
 var _name_cache: Dictionary = {} ## Part id -> its name
 var _cache_gen := 0 ## bumped when the cache is cleared (instance_count with fresh): a read begun before does not store its answer
@@ -395,7 +395,7 @@ func remove_added(owner_part_id: String, occurrence_id: String) -> bool:
 
 func fetch_part_glb(part_id: String) -> PackedByteArray:
 	## A Part's own assembly-mesh.glb (it as a root, in its own frame): what a room shows. Empty if it could not be read.
-	var path := "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s" % [part_id, str(mesh_quality), str(mesh_include_hidden).to_lower()]
+	var path := "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [part_id, str(mesh_quality), str(mesh_include_hidden).to_lower()]
 	if mesh_tier != "":
 		path += "&tier=%s" % mesh_tier
 	var r: Dictionary = await api.fetch_bytes(path)

@@ -32,6 +32,7 @@ extends XRController3D
 ## there's no quaternion version of the filter yet). The wrist tablet's
 ## Steadiness choice sets it on both hands as well as the model.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const TwoHandModel := preload("res://scripts/two_hand_model.gd") ## just for its STEADINESS_* tables, so the level numbers and cutoffs stay in one place
 const OneEuro := preload("res://scripts/one_euro.gd")
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
@@ -310,7 +311,7 @@ func part_centre(part: Node3D) -> Vector3:
 	## World-space middle of the part's bounds (a part's origin can sit far
 	## from its geometry).
 	if part is MeshInstance3D:
-		return part.global_transform * (part as MeshInstance3D).get_aabb().get_center()
+		return part.global_transform * HiddenBodies.place_of(part).get_center()
 	return part.global_position
 
 
@@ -941,7 +942,7 @@ func _find_grab_target() -> Node3D:
 			continue
 		if node.has_meta("held") and node.get_meta("held"):
 			continue
-		if not node.visible: # a shot-hidden part isn't there to touch either
+		if not node.visible or HiddenBodies.shows_nothing(node): # a shot-hidden part, or one with every body hidden, isn't there to touch either
 			continue
 		var reach := _reach_distance(node)
 		if reach > grab_reach:

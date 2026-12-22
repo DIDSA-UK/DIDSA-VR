@@ -13,6 +13,7 @@ const SURFACES := "surfaces"
 const CURVES := "curves"
 const PLANES := "planes"
 const FEATURE_CATEGORIES := [SKETCHES, BODIES, SURFACES, CURVES, PLANES]
+const MESH_CATEGORIES := [BODIES, SURFACES, CURVES] ## what is in the part's mesh
 
 const REFERENCE_PLANES := "reference_planes"
 const ORIGIN_AXES := "origin_axes"

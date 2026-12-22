@@ -7,6 +7,7 @@ extends Node3D
 ##   PREVIEW  the part as it is NOW (the table's edits), in the preview colour where it sits in the world, in the "changed" tint once an edit has changed it
 ## A stand-in sharing the mesh (so no copy of the geometry), drawn with shaders/world_preview.gdshader, following the hidden node's pose and mesh.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const WorldPreview := preload("res://scripts/room/world_preview.gd")
 
 var table: Node3D
@@ -124,7 +125,7 @@ func refresh() -> void:
 			_class = cls
 			mat.set_shader_parameter("tint", WorldPreview.CHANGED_TINT if cls == 1 else WorldPreview.PREVIEW_TINT)
 			mat.set_shader_parameter("alpha", 0.7 if cls == 1 else 0.55)
-	var centre: Vector3 = seated.global_transform * seated.get_aabb().get_center()
+	var centre: Vector3 = seated.global_transform * HiddenBodies.box_of(seated).get_center()
 	var from: Vector3 = (table.table_copy as Node3D).global_position if is_instance_valid(table.table_copy) else table.global_position
 	var im := _tether.mesh as ImmediateMesh
 	im.clear_surfaces()

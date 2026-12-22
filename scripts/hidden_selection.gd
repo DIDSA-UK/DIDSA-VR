@@ -7,6 +7,7 @@ extends Node3D
 ## the grips never meet it, and the part itself stays `visible = false` for everything that asks (the trees, Isolate, the live session).
 ## NOT drawn for a part that is hidden because it is shown somewhere else: the one on the design table, and a seed whose copy an Assembly Room holds.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const LightShader := preload("res://shaders/tree_light_clip.gdshader") ## (one-sided, no depth, clipped like the part)
 const EdgeShader := preload("res://shaders/edge_lines.gdshader")
 const EdgeOverlay := preload("res://scripts/edge_overlay.gd")
@@ -46,11 +47,11 @@ func sync() -> void:
 		for part in shown_elsewhere.call():
 			wanted.erase(part)
 	for part in _ghosts.keys():
-		if not is_instance_valid(part) or not wanted.has(part) or _ghosts[part]["mesh"] != (part as MeshInstance3D).mesh or _ghosts[part]["hand"] != wanted[part]:
+		if not is_instance_valid(part) or not wanted.has(part) or _ghosts[part]["mesh"] != _picture(part)["mesh"] or _ghosts[part]["hand"] != wanted[part]:
 			_drop(part)
 	for part in wanted:
 		if not _ghosts.has(part):
-			_ghosts[part] = {"node": _build(part, wanted[part]), "mesh": (part as MeshInstance3D).mesh, "hand": wanted[part]}
+			_ghosts[part] = {"node": _build(part, wanted[part]), "mesh": _picture(part)["mesh"], "hand": wanted[part]}
 		var node: MeshInstance3D = _ghosts[part]["node"]
 		node.global_transform = (part as Node3D).global_transform
 		RoomClip.sync_node(part, node)
@@ -70,25 +71,33 @@ func count() -> int:
 
 
 func _is_hidden(part) -> bool:
-	## Hidden itself, in a place that is shown (a part of a closed room is not drawn at all).
-	if not is_instance_valid(part) or not (part is MeshInstance3D) or (part as MeshInstance3D).mesh == null or (part as MeshInstance3D).visible or not (part as Node).is_inside_tree():
+	## Hidden itself, or every body of it, in a place that is shown (a part of a closed room is not drawn at all).
+	if not is_instance_valid(part) or not (part is MeshInstance3D) or (part as MeshInstance3D).mesh == null or not (part as Node).is_inside_tree() or ((part as MeshInstance3D).visible and not HiddenBodies.shows_nothing(part)):
 		return false
 	var parent := (part as Node).get_parent() as Node3D
 	return parent == null or parent.is_visible_in_tree()
 
 
+func _picture(part: MeshInstance3D) -> Dictionary:
+	## What a selected part is drawn from: what it shows, or all of it when it shows nothing.
+	if HiddenBodies.shows_nothing(part):
+		return HiddenBodies.whole_of(part)
+	return {"mesh": part.mesh, "topology": part.get_meta("topology", {})}
+
+
 func _build(part: MeshInstance3D, hand: Object) -> MeshInstance3D:
+	var from := _picture(part)
 	var node := MeshInstance3D.new()
 	node.name = "HiddenSelected"
-	node.mesh = part.mesh
+	node.mesh = from["mesh"]
 	node.material_override = _face_material(hand)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	var segments := PackedVector3Array()
 	if part.has_meta("topology"):
-		segments = EdgeOverlay.lines_from_topology(part.get_meta("topology"))
+		segments = EdgeOverlay.lines_from_topology(from["topology"])
 	elif _ghosts.size() < MAX_MESH_EDGES:
-		segments = EdgeOverlay.lines_from_mesh(part.mesh)
+		segments = EdgeOverlay.lines_from_mesh(from["mesh"])
 	var line_mesh := EdgeOverlay.build_mesh(segments)
 	if line_mesh != null:
 		var lines := MeshInstance3D.new()

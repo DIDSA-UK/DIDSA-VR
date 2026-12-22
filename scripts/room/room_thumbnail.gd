@@ -5,6 +5,7 @@ extends Node
 ## rendering. Cached per room until its parts change (count, or the room reloads). Empty room or no renderer (headless): null, and
 ## the tile shows a placeholder instead.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const RoomClip := preload("res://scripts/room/room_clip.gd")
 const Room := preload("res://scripts/room/room.gd")
 
@@ -41,7 +42,7 @@ static func build_copy(room) -> Node3D: # (a Room, or the small ModelParts holde
 	var copy := Node3D.new()
 	var inverse: Transform3D = room.content_root.global_transform.affine_inverse() if room.content_root.is_inside_tree() else Transform3D.IDENTITY
 	for p in room.parts:
-		if not is_instance_valid(p) or not p.visible or p.mesh == null:
+		if not is_instance_valid(p) or not p.visible or p.mesh == null or HiddenBodies.shows_nothing(p):
 			continue
 		var m := MeshInstance3D.new()
 		m.mesh = p.mesh

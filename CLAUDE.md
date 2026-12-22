@@ -19,6 +19,7 @@ The CAD backend and the flat Flutter app live in `DIDSA-UK/DIDSA-CAD`; this repo
 - `scripts/room/`: Assembly Rooms (clipped sub-assembly workspaces): manager, registry, clip, handles, console, edit, world preview.
 - `scripts/design_table/`: the part-modelling console (sketch, constraints, features); `cad_api.gd` is its backend client.
 - `scripts/ui/`: wrist tablet (`tablet_registry.gd`, `tablet_pages.gd`), theming (`didsa_ui_theme.gd`), shader FX.
+- `scripts/hidden_bodies.gd`: the bodies a part has saved hidden, taken out of what is drawn (the whole part is kept beside it).
 - `scripts/hidden_selection.gd`: a selected part that is hidden, drawn see-through in the world (the design table's BUILD rows: `design_table/table_ghost.gd`).
 - `scripts/thumbnail_store.gd`: kept pictures of opened files (the landing's Continue tile; drawn by `room/room_thumbnail.gd` `render_model`, S4).
 - `scripts/cloud/`: server projects (S3, hardened in S4: chunked resumable upload, local copy size limit): `cloud_project.gd` (scan, sync, conflict choices, opening) over a visible mirror folder in Documents, `cloud_manager.gd` (what main.gd and the screens use), the store client and transport, private sync state, remint twin (`docs/server-projects.md`).

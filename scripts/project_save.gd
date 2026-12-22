@@ -234,6 +234,15 @@ func path_of(part_id: String) -> String:
 
 # --- save ------------------------------------------------------------------------------------------------------------------------------
 
+static func _kept_extras(read: Dictionary, sent: String) -> Dictionary:
+	## A placed part's own client-only keys, as read. Not what it had hidden if the backend wrote that itself (`sent`: its text): that is what is hidden NOW.
+	## (An older backend does not; and see main.gd hidden_saved().)
+	var out := read.duplicate()
+	if sent.contains("\"hidden_feature_ids\""):
+		out.erase("hidden_feature_ids")
+	return out
+
+
 func save(session: Dictionary, fetch: Callable, folder: String, root_path: String, extras: Dictionary = {}, policy: String = "ask", preset: Dictionary = {}) -> Dictionary:
 	## `session`: {"root_part_id": String, "parts": [{id, name, occurrences: [{resolved_part_id}]}]} (the full session's export); `fetch(part_id) -> String` a coroutine
 	## returning that Part's own native text ("" = failed); `folder`: where new files go; `root_path`: the file the session came from (the folder refs are relative
@@ -281,7 +290,7 @@ func save(session: Dictionary, fetch: Callable, folder: String, root_path: Strin
 		if stamped == "":
 			result["failed"].append({"id": id, "name": name, "path": path, "reason": "its file wasn't in the shape expected"})
 			continue
-		var text := append_extras(stamped, extras if id == root_id else (files.get(id, {}).get("extras", {}) as Dictionary))
+		var text := append_extras(stamped, extras if id == root_id else _kept_extras(files.get(id, {}).get("extras", {}), stamped))
 		if text == "":
 			result["failed"].append({"id": id, "name": name, "path": path, "reason": "its file wasn't in the shape expected"})
 			continue

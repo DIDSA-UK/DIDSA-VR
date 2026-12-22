@@ -8,6 +8,7 @@ extends RefCounted
 ## Drawn only: nothing here can be pointed at or picked. The world's hidden parts have their own (scripts/hidden_selection.gd).
 
 const FaceHighlight := preload("res://scripts/face_highlight.gd")
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
 const LightShader := preload("res://shaders/tree_light_clip.gdshader") ## (one-sided, so a body does not count twice)
 const RoomClip := preload("res://scripts/room/room_clip.gd")
@@ -112,7 +113,7 @@ func _source() -> Dictionary:
 	if _table.build.rollback_excluded().is_empty():
 		_rolled_path = ""
 		_rolled = {}
-		return {"mesh": seated.mesh, "body_ids": seated.get_meta("body_ids", []), "topology": seated.get_meta("topology", {})}
+		return HiddenBodies.whole_of(seated)
 	var path := "%d %s" % [seated.mesh.get_instance_id(), _table.editor.rolled_back_glb_path()]
 	if path != _rolled_path:
 		_rolled_path = path
@@ -135,7 +136,7 @@ func _fetch_rolled(key: String, path: String) -> void:
 		return
 	if parsed["mesh"] == null:
 		return
-	_rolled = {"mesh": parsed["mesh"], "body_ids": parsed["metas"].get("body_ids", []), "topology": parsed["metas"].get("topology", {})}
+	_rolled = HiddenBodies.whole_in(parsed["mesh"], parsed["metas"])
 	sync()
 
 

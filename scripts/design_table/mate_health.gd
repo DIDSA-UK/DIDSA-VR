@@ -10,6 +10,7 @@ extends RefCounted
 ## place. Its AREA is ignored on purpose: adding a boss to a face changes its area but not the plane a mate needs.
 ## Pure functions over the part nodes' mesh and face-identity metas; no network. Tests: tests/mate_health.gd.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const TopologyPick := preload("res://scripts/topology_pick.gd")
 const RefState := preload("res://scripts/mate_reference_state.gd")
 
@@ -46,13 +47,13 @@ static func signature(part: Node3D, body_id: String, face_id: int) -> Dictionary
 	centroid /= area
 	var kind := ""
 	if part.has_meta("topology"):
-		var kinds: Array = ((part.get_meta("topology") as Dictionary).get(body_id, {}) as Dictionary).get("face_kinds", [])
+		var kinds: Array = ((HiddenBodies.whole_of(part)["topology"] as Dictionary).get(body_id, {}) as Dictionary).get("face_kinds", [])
 		if face_id >= 0 and face_id < kinds.size():
 			kind = str(kinds[face_id])
 	var n := normal.normalized() if normal.length() > 0.0000001 else Vector3.ZERO
 	var flatness := normal.length() / (2.0 * area) # 1 when every triangle faces the same way, far less on a curved face
 	return {"kind": kind, "n": n, "centroid": centroid, "area": area, "offset": n.dot(centroid), "flatness": flatness,
-		"diagonal": (part as MeshInstance3D).get_aabb().size.length() if part is MeshInstance3D else 1.0}
+		"diagonal": HiddenBodies.box_of(part).size.length() if part is MeshInstance3D else 1.0}
 
 
 static func same(before: Dictionary, after: Dictionary) -> bool:
@@ -216,8 +217,9 @@ static func faces_of_body(node: Node3D, body_id: String) -> Array:
 	var out: Array = []
 	if not node.has_meta("body_ids") or not node.has_meta("face_ids"):
 		return out
-	var bodies: Array = node.get_meta("body_ids")
-	var faces: Array = node.get_meta("face_ids")
+	var whole := HiddenBodies.whole_of(node)
+	var bodies: Array = whole["body_ids"]
+	var faces: Array = whole["face_ids"]
 	var seen := {}
 	for i in mini(bodies.size(), faces.size()):
 		if str(bodies[i]) != body_id:

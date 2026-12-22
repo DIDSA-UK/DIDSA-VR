@@ -34,12 +34,16 @@ extends RefCounted
 ## glTF file with real node hierarchy/skinning - only to this backend's own
 ## deliberately-flat assembly-mesh.glb shape.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
+
+
 static func tag_scene(gltf_state: GLTFState, scene: Node) -> void:
 	var json: Dictionary = gltf_state.json
 	var json_nodes: Array = json.get("nodes", [])
 	var json_meshes: Array = json.get("meshes", [])
 	var scene_children := scene.get_children()
 	var topology_cache := {}
+	var hidden_cache := {} # mesh index -> hidden_bodies.gd's split of it (instances share the drawn mesh too)
 	for i in mini(json_nodes.size(), scene_children.size()):
 		var node_json: Dictionary = json_nodes[i]
 		var scene_node := scene_children[i]
@@ -56,6 +60,9 @@ static func tag_scene(gltf_state: GLTFState, scene: Node) -> void:
 			scene_node.set_meta("display_name", str(extras["name"]))
 		if extras.has("instance_path"): # the full occurrence path from the glb's root (#pattern: copies included; "" = root content). Absent from an older backend.
 			scene_node.set_meta("instance_path", str(extras["instance_path"]))
+		if bool(extras.get("hidden", false)): # a component the file has hidden: here, but not shown (Show brings it back)
+			scene_node.set_meta("saved_hidden", true)
+			scene_node.visible = false
 
 		var mesh_index = node_json.get("mesh")
 		if mesh_index == null or mesh_index < 0 or mesh_index >= json_meshes.size():
@@ -90,6 +97,11 @@ static func tag_scene(gltf_state: GLTFState, scene: Node) -> void:
 				if not topology_cache.has(mesh_index): # instances of one mesh share one converted copy
 					topology_cache[mesh_index] = _convert_topology(first_extras["topology"])
 				scene_node.set_meta("topology", topology_cache[mesh_index])
+			if not (first_extras.get("hidden_body_ids", []) as Array).is_empty():
+				if not hidden_cache.has(mesh_index):
+					hidden_cache[mesh_index] = HiddenBodies.split(HiddenBodies.whole_of(scene_node), first_extras["hidden_body_ids"])
+				scene_node.mesh = hidden_cache[mesh_index]["mesh"]
+				HiddenBodies.put_metas(scene_node, hidden_cache[mesh_index]["metas"])
 
 
 static func _convert_topology(raw: Dictionary) -> Dictionary:
