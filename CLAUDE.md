@@ -11,6 +11,7 @@ The CAD backend and the flat Flutter app live in `DIDSA-UK/DIDSA-CAD`; this repo
 2. `docs/README.md`: index of every doc. The full old build log is `docs/status-history/status-log.md`.
 3. `docs/backend-api-notes.md` before touching anything that calls the backend.
 4. `tests/README.md` before adding or running tests.
+5. **Planning or building a feature:** DIDSA-CAD `docs/how-we-build.md` is the standard method for both repos (planner, manager, workers, reviews).
 
 ## Layout
 
