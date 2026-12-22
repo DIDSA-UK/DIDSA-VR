@@ -3608,6 +3608,19 @@ func glb_path(filtered: bool, quality := 0.5) -> String:
 	return path
 
 
+func rolled_back_glb_path() -> String:
+	## The part as it is rolled back, with what is hidden left in: a hidden body's see-through picture (table_ghost.gd) is taken from it.
+	var path := glb_path(false)
+	for id in table.build.rollback_excluded():
+		path += "&rollback_excluded_feature_ids=%s" % str(id).uri_encode()
+	return path
+
+
+func at_rest() -> bool:
+	## No sketch and no tool: what is lit on the part is the selection, not a tool's picks.
+	return session == null and state in ["idle", "pick_plane"]
+
+
 func view_is_filtered() -> bool:
 	return not table.build.mesh_hidden_ids().is_empty() or not table.build.rollback_excluded().is_empty()
 

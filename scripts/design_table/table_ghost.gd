@@ -1,7 +1,8 @@
 extends RefCounted
 ## What is SELECTED on the BUILD tab and HIDDEN, drawn see-through on the table's copy, in the selection's orange (face_highlight.gd's second pick colour) but fainter:
 ##   * a hidden body, surface or curve (or the feature that made it): its faces and its CAD edges. The copy's own mesh leaves hidden bodies out, so they are read from the
-##     arena's node (`table.seated`), which always holds the whole part in the same frame;
+##     arena's node (`table.seated`), which always holds the whole part in the same frame (while something is rolled back: from
+##     that state of the part, fetched with nothing left out);
 ##   * a hidden sketch: its curves (`editor.rest_sketches` reads every sketch, shown or not);
 ##   * a hidden made plane, reference plane, origin point or axis: its own marker (plane_markers.gd / origin_axes.gd `set_ghost`).
 ## Drawn only: nothing here can be pointed at or picked. The world's hidden parts have their own (scripts/hidden_selection.gd).
@@ -12,11 +13,12 @@ const LightShader := preload("res://shaders/tree_light_clip.gdshader") ## (one-s
 const RoomClip := preload("res://scripts/room/room_clip.gd")
 
 const FACE_ALPHA := 0.2
-const STATES := ["pick_plane", "idle"] ## a tool or an open sketch has its own picture
 
 var _table
 var _nodes: Array = []
 var _signature := ""
+var _rolled := {} ## the rolled-back part with nothing hidden, as _source() gives it (empty until it is here)
+var _rolled_path := "" ## what _rolled is (being) read for
 var _face_material: ShaderMaterial
 var _line_material: ShaderMaterial
 
@@ -44,7 +46,7 @@ func sync() -> void:
 	var editor = _table.editor
 	var build = _table.build
 	var copy: MeshInstance3D = _table.table_copy
-	var on: bool = copy != null and is_instance_valid(copy) and build.selection_lit and editor.session == null and editor.state in STATES
+	var on: bool = copy != null and is_instance_valid(copy) and build.selection_lit and editor.at_rest()
 	var plane := ""
 	var origin := ""
 	var feature_id := ""
@@ -68,10 +70,12 @@ func sync() -> void:
 	if editor.origin_axes != null and is_instance_valid(editor.origin_axes):
 		editor.origin_axes.set_ghost(origin)
 	var signature := ""
+	var source := {}
 	if feature_id != "":
-		var source: MeshInstance3D = _table.seated
 		var sketches = editor.rest_sketches
-		signature = "%s|%s|%d|%d|%d" % [feature_id, only_body, copy.get_instance_id(), source.mesh.get_instance_id() if source != null and source.mesh != null else 0,
+		if str(build.row(feature_id).get("type", "")) != "sketch":
+			source = _source()
+		signature = "%s|%s|%d|%d|%d" % [feature_id, only_body, copy.get_instance_id(), (source["mesh"] as Mesh).get_instance_id() if not source.is_empty() else 0,
 			sketches.get_instance_id() if sketches != null and is_instance_valid(sketches) else 0]
 	if signature == _signature and nodes().size() == _nodes.size():
 		return
@@ -84,7 +88,7 @@ func sync() -> void:
 	if str(build.row(feature_id).get("type", "")) == "sketch":
 		_add_sketch(copy, feature_id)
 	else:
-		_add_bodies(copy, feature_id, only_body)
+		_add_bodies(copy, source, feature_id, only_body)
 
 
 func _add_sketch(copy: MeshInstance3D, feature_id: String) -> void:
@@ -98,15 +102,50 @@ func _add_sketch(copy: MeshInstance3D, feature_id: String) -> void:
 	_add_lines(copy, points)
 
 
-func _add_bodies(copy: MeshInstance3D, feature_id: String, only_body: String) -> void:
-	var source: MeshInstance3D = _table.seated
-	if source == null or source.mesh == null or bool(source.get_meta("blank", false)):
+func _source() -> Dictionary:
+	## The part with what is hidden left in: {mesh, body_ids, topology}, empty if there is none (yet). The arena's part has the whole history,
+	## so while something is rolled back the picture of that state is fetched (once per state), and sync() runs again when it is here.
+	var seated: MeshInstance3D = _table.seated
+	if seated == null or not is_instance_valid(seated) or seated.mesh == null or bool(seated.get_meta("blank", false)):
+		return {}
+	if _table.build.rollback_excluded().is_empty():
+		_rolled_path = ""
+		_rolled = {}
+		return {"mesh": seated.mesh, "body_ids": seated.get_meta("body_ids", []), "topology": seated.get_meta("topology", {})}
+	var path := "%d %s" % [seated.mesh.get_instance_id(), _table.editor.rolled_back_glb_path()]
+	if path != _rolled_path:
+		_rolled_path = path
+		_rolled = {}
+		_fetch_rolled(path, _table.editor.rolled_back_glb_path())
+	return _rolled
+
+
+func _fetch_rolled(key: String, path: String) -> void:
+	var api = _table.editor.api
+	if api == null:
 		return
+	var fetched: Dictionary = await api.fetch_bytes(path)
+	if _rolled_path != key:
+		return # rolled somewhere else, or edited, meanwhile
+	var parsed: Dictionary = _table._main.mesh_from_glb(fetched["bytes"]) if fetched["ok"] else {"ok": false}
+	if not parsed["ok"]:
+		_rolled_path = "" # (asked again the next time something changes)
+		return
+	if parsed["mesh"] == null:
+		return
+	_rolled = {"mesh": parsed["mesh"], "body_ids": parsed["metas"].get("body_ids", []), "topology": parsed["metas"].get("topology", {})}
+	sync()
+
+
+func _add_bodies(copy: MeshInstance3D, source: Dictionary, feature_id: String, only_body: String) -> void:
+	if source.is_empty():
+		return
+	var source_mesh: Mesh = source["mesh"]
 	var mine := func(body: String) -> bool: return body == only_body if only_body != "" else BuildTree.base_id(body) == feature_id
-	if source.has_meta("body_ids"):
-		var ids: Array = source.get_meta("body_ids")
+	var ids: Array = source["body_ids"]
+	if not ids.is_empty():
 		var known := {} # (a body has many triangles: the question is asked once per body)
-		var corners := source.mesh.get_faces()
+		var corners := source_mesh.get_faces()
 		var vertices := PackedVector3Array()
 		var normals := PackedVector3Array()
 		for t in mini(ids.size(), corners.size() / 3):
@@ -129,8 +168,8 @@ func _add_bodies(copy: MeshInstance3D, feature_id: String, only_body: String) ->
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			_attach(copy, "HiddenFaces", mesh, _face_material)
-	if source.has_meta("topology"):
-		var topology: Dictionary = source.get_meta("topology")
+	var topology: Dictionary = source["topology"]
+	if not topology.is_empty():
 		var points := PackedVector3Array()
 		for body in topology:
 			if mine.call(str(body)):

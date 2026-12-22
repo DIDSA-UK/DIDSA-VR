@@ -17,7 +17,7 @@ func row_line(table, prefix: String) -> HBoxContainer:
 
 
 func kinds(table) -> Array:
-	var out: Array = table.ghost.nodes().map(func(n) -> String: return "faces" if str(n.name).begins_with("HiddenFaces") else "lines")
+	var out: Array = table.ghost.nodes().map(func(n) -> String: return "faces" if n.material_override == table.ghost._face_material else "lines") # (not by name: one drawn while the last is still being freed is renamed)
 	out.sort()
 	return out
 
@@ -107,7 +107,7 @@ func _initialize() -> void:
 	await table.build.toggle_hidden(maker)
 	await rig.frames(4)
 	print("SMOKE hidden while selected: its body is drawn see-through on the copy, faces and edges, and it stays selected: ", table.build.selected_id == maker and kinds(table) == ["faces", "lines"] and table.ghost.nodes().all(func(n): return n.get_parent() == table.table_copy and n.is_visible_in_tree()), " ", kinds(table))
-	var faces: MeshInstance3D = table.ghost.nodes().filter(func(n): return str(n.name).begins_with("HiddenFaces"))[0]
+	var faces: MeshInstance3D = table.ghost.nodes().filter(func(n): return n.material_override == table.ghost._face_material)[0]
 	print("SMOKE ...the body's own shape in its own place: ", faces.get_aabb().size.is_equal_approx(box.mesh.get_aabb().size) and faces.get_aabb().position.is_equal_approx(box.mesh.get_aabb().position))
 	print("SMOKE ...fainter than the lit faces: ", (faces.material_override as ShaderMaterial).get_shader_parameter("colour").a < 0.3)
 	await table.build.toggle_hidden(maker)
@@ -126,6 +126,30 @@ func _initialize() -> void:
 	table.build.select_body(body)
 	await rig.frames(3)
 	print("SMOKE a hidden body selected by its own id is drawn too: ", kinds(table) == ["faces", "lines"])
+	# --- rolled back: the see-through body is the rolled-back one, not the finished one
+	table.build.rollback_to = maker
+	await rig.ed.refresh_view()
+	table.build.select(maker)
+	await rig.frames(4)
+	var asked: Array = fake.calls.filter(func(c): return str(c[0]).contains("rollback_excluded_feature_ids=pl_a") and not str(c[0]).contains("hidden_feature_ids"))
+	print("SMOKE rolled back: the hidden body is read as it is then, once, with nothing left out: ", asked.size() == 1, " ", asked.size())
+	var drawn_from: Dictionary = table.ghost._source()
+	print("SMOKE ...and drawn from that, not from the finished part: ", kinds(table) == ["faces", "lines"] and drawn_from["mesh"] != table.seated.mesh and table.ghost._signature.contains(str(drawn_from["mesh"].get_instance_id())))
+	table.build.rollback_to = ""
+	await rig.ed.refresh_view()
+	await rig.frames(4)
+	print("SMOKE ...rolled forward: the finished body again: ", kinds(table) == ["faces", "lines"] and table.ghost._source()["mesh"] == table.seated.mesh)
+	# --- a tool is open: Hide / Show must not light the selected row's faces among its picks
+	await table.build.toggle_hidden(maker)
+	table.build.select(maker)
+	await rig.frames(2)
+	print("SMOKE the shown feature is lit: ", rig.ed.highlight.set_nodes().size() > 0)
+	rig.ed.state = "pick_edges"
+	await rig.ed.refresh_view()
+	await rig.frames(2)
+	print("SMOKE ...the picture replaced with a tool open: its faces are not lit again as if picked: ", rig.ed.highlight.set_nodes().is_empty())
+	rig.ed.state = "pick_plane"
+	await table.build.toggle_hidden(maker)
 	# a made plane
 	await table.build.toggle_hidden("pl_a")
 	rig.ed.markers.set_markers_visible(false)
@@ -149,10 +173,14 @@ func _initialize() -> void:
 	table.tree._build_open["#origin"] = true
 	table.tree._rebuild_rows()
 	await rig.frames(3)
+	rig.ed.set_part_selection([{"kind": "body", "body_id": body, "key": "body:" + body}])
+	await rig.frames(2)
+	var had: int = rig.ed.part_selection.size()
 	row_line(table, "XY plane").get_child(2).pressed.emit()
 	await rig.frames(3)
 	var m = rig.ed.markers
 	print("SMOKE a switched-off reference plane selected from its row: that one square only: ", m._quads["XY"].is_visible_in_tree() and not m._quads["XZ"].is_visible_in_tree() and not m.shows("XY") and table.ghost.nodes().is_empty())
+	print("SMOKE ...and what was selected on the part is let go of, not only unlit: ", had == 1 and rig.ed.part_selection.is_empty())
 	row_line(table, "X axis").get_child(2).pressed.emit()
 	await rig.frames(3)
 	var axes = rig.ed.origin_axes

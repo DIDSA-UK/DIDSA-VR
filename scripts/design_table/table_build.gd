@@ -317,18 +317,22 @@ func select_body(body_id: String) -> void:
 
 func select_origin(item: String) -> void:
 	## A row of the Origin folder. Nothing is lit on the part; one that is switched off is drawn see-through (table_ghost.gd).
+	if _table.editor.at_rest():
+		_table.editor.clear_part_selection() # (with its drawer: faces that are no longer lit must not stay selected)
+	elif selected_id != "" or selected_body != "":
+		_show([])
 	selected_id = ""
 	selected_body = ""
 	selected_origin = item
 	selection_lit = item != ""
 	delete_armed_id = ""
-	_show([])
 	changed.emit()
 
 
 func relight() -> void:
-	## The copy's mesh was replaced (Hide / Show, rollback): what is selected is lit again on the new one.
-	if not selection_lit:
+	## The copy's mesh was replaced (Hide / Show, rollback): what is selected is lit again on the new one. Not while a
+	## tool or a sketch is open: there the lit faces are its picks.
+	if not selection_lit or not _table.editor.at_rest():
 		return
 	if selected_body != "":
 		_show(_body_faces(selected_body))
