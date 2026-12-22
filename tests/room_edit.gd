@@ -121,7 +121,7 @@ func _initialize() -> void:
 	api.glb = PackedByteArray([1, 2, 3])
 	var bytes := await e.fetch_part_glb("S")
 	var mesh_call: Dictionary = api.calls.back()
-	print("SMOKE a room's mesh is the Part's own glb with the app's quality, tier and hidden settings: ", bytes.size() == 3 and mesh_call["path"] == "/document/parts/S/assembly-mesh.glb?quality=0.75&include_hidden=true&tier=coarse")
+	print("SMOKE a room's mesh is the Part's own glb with the app's quality, tier and hidden settings: ", bytes.size() == 3 and mesh_call["path"] == "/document/parts/S/assembly-mesh.glb?quality=0.75&include_hidden=true&include_hidden_bodies=true&tier=coarse")
 	api.glb = PackedByteArray()
 	print("SMOKE ...and an unreadable one comes back empty: ", (await e.fetch_part_glb("S")).is_empty())
 	quit()

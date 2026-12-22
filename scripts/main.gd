@@ -50,6 +50,7 @@ var status_text: String = "" ## what _set_status() last said — console-only no
 
 var xr_interface: XRInterface
 var _resolved_part_id: String = ""
+var saved_hidden_read: Array = [] ## parts whose own saved hidden list has been read from the backend since then
 var visibility_ruled_parts: Array = [] ## parts whose load-rule visibility (visibility.gd) is already applied since the file was loaded; session only, never saved
 var _native_extras: Dictionary = {} ## top-level keys of the loaded native file the backend ignores (the flat app's hidden_feature_ids, section_planes...): kept so a save writes them back — see save_native_snapshot()
 var command_stack := preload("res://scripts/command_stack.gd").new() ## shared undo/redo history — see command_stack.gd
@@ -110,6 +111,7 @@ const SessionProtocol := preload("res://scripts/session/session_protocol.gd")
 const DocumentRevision := preload("res://scripts/session/document_revision.gd") ## the backend's X-Document-Revision, noted from the answers this app already gets (a hosting session's doc_changed)
 const NativeCompose := preload("res://scripts/native_compose.gd") ## multi-file assemblies: the files an occurrence references, folded in before import
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd") ## the bodies a part has hidden, taken out of what is drawn
+const AppearanceLook := preload("res://scripts/appearance/appearance_look.gd")
 const MeshIdentity := preload("res://scripts/mesh_identity.gd") ## occurrence/face identity tagging for mates/measure — see mesh_identity.gd
 
 # Perf readout (see _process): the numbers milestone 1 exists to measure
@@ -1619,6 +1621,7 @@ func unload_model() -> void:
 	_resolved_part_id = ""
 	_native_extras.clear()
 	visibility_ruled_parts.clear()
+	saved_hidden_read.clear()
 	native_file_path = ""
 	_opened_native_path = ""
 	_project_save.clear()
@@ -2284,6 +2287,7 @@ func _import_assembly_file_impl(path: String, source_format: String) -> void:
 		return
 	_native_extras.clear()
 	visibility_ruled_parts.clear()
+	saved_hidden_read.clear()
 	native_file_path = ""
 	_opened_native_path = ""
 	_project_save.clear()
@@ -2362,6 +2366,7 @@ func _import_external_file_impl(path: String, source_format: String) -> void:
 		return
 	_native_extras.clear()
 	visibility_ruled_parts.clear()
+	saved_hidden_read.clear()
 	native_file_path = ""
 	_opened_native_path = ""
 	_project_save.clear()
@@ -2531,7 +2536,8 @@ func _show_model(glb_bytes: PackedByteArray, base_path: String, scale_value: flo
 	for node in candidates:
 		if node is MeshInstance3D:
 			node.add_to_group("grabbable_parts")
-			node.create_trimesh_collision() # so controller.gd's laser-select can ray-test real geometry
+			if not HiddenBodies.shows_nothing(node):
+				node.create_trimesh_collision() # so controller.gd's laser-select can ray-test real geometry
 			if pick_from_inside:
 				_make_picks_double_sided(node)
 			_part_count += 1
@@ -2670,6 +2676,7 @@ func _new_assembly_impl() -> bool:
 	_resolved_part_id = root_id # before _show_model: it refreshes the mates state for the part it is showing
 	_native_extras.clear()
 	visibility_ruled_parts.clear()
+	saved_hidden_read.clear()
 	native_file_path = "" # a save from here is named "assembly-vr-..." rather than after the file that was open before
 	_opened_native_path = ""
 	_project_save.clear()
@@ -2737,6 +2744,7 @@ static func _version_mismatch_text(parsed: Variant) -> String:
 func _remember_native_extras(parsed: Dictionary) -> void:
 	_native_extras.clear()
 	visibility_ruled_parts.clear()
+	saved_hidden_read.clear()
 	for key in parsed:
 		if key != "schema_version" and key != "document" and key != "sketches":
 			_native_extras[key] = parsed[key]
@@ -2974,6 +2982,7 @@ func swap_part_mesh(nodes: Array, glb_bytes: PackedByteArray) -> int:
 		_put_part_mesh(part, parsed["mesh"], parsed["metas"])
 		updated += 1
 	if updated > 0:
+		_appearance_tool.forget() # a painted face may have moved: its current index is read again
 		_part_meshes_changed(nodes)
 	return updated
 
@@ -2994,31 +3003,27 @@ func hide_bodies_of(nodes: Array, feature_ids: Array) -> void:
 		_put_part_mesh(part, by_mesh[whole["mesh"]]["mesh"], by_mesh[whole["mesh"]]["metas"])
 		changed.append(part)
 	if not changed.is_empty():
+		_appearance_tool.repaint(changed, _appearance_tool.world_root) # what was painted since the mesh was read (nothing, if the tool has read no lists)
 		_part_meshes_changed(changed)
 
 
 func _put_part_mesh(part: MeshInstance3D, mesh: Mesh, metas: Dictionary) -> void:
-	var had_nothing: bool = part.has_meta(HiddenBodies.ALL_HIDDEN)
-	var shown: bool = part.get_meta(HiddenBodies.ALL_HIDDEN) if had_nothing else part.visible
 	part.mesh = mesh
 	HiddenBodies.put_metas(part, metas)
-	if part.has_meta(HiddenBodies.ALL_HIDDEN):
-		part.set_meta(HiddenBodies.ALL_HIDDEN, shown)
-		part.visible = false
-	elif had_nothing and not part.has_meta("on_table"): # (the table decides for the part it shows, when it gives it back)
-		part.visible = shown
+	if part.has_meta(AppearanceLook.SIGNATURE):
+		part.remove_meta(AppearanceLook.SIGNATURE) # (this mesh is not the one the last paint built)
 	for child in part.get_children():
 		if child is StaticBody3D:
 			part.remove_child(child)
 			child.free()
-	part.create_trimesh_collision()
+	if not HiddenBodies.shows_nothing(part):
+		part.create_trimesh_collision()
 	if face_highlight != null:
 		face_highlight.invalidate(part)
 	view_modes.apply_to(part) # the new shape's edges
 
 
 func _part_meshes_changed(nodes: Array) -> void:
-	_appearance_tool.forget() # a painted face may have moved: its current index is read again
 	_mates_tool.clear_picks() # face identities changed: a picked face may not exist any more
 	_measure_tool.clear_picks()
 	_emit_parts_changed(nodes)

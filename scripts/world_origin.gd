@@ -8,6 +8,7 @@ extends Node
 ## occurrence's pose in millimetres, assembly_root's the assembly's. The drawing lives on a holder of its own, whose transform follows the target each frame, so no node of the arena
 ## (and no part's bounding box) changes.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const OriginAxes := preload("res://scripts/design_table/origin_axes.gd")
 const OriginPick := preload("res://scripts/origin_pick.gd")
 const ROOT := "<assembly>" ## the key of the assembly's own Origin in the hand and chosen tables
@@ -165,12 +166,12 @@ func _ensure(key: Variant, target: Node3D) -> Dictionary:
 func _diagonal_mm(target: Node3D) -> float:
 	## How big the thing is in its own millimetres: a part's bounding box, the assembly's union of its parts'.
 	if target is MeshInstance3D:
-		return ((target as MeshInstance3D).get_aabb().size).length()
+		return HiddenBodies.box_of(target).size.length()
 	var to_local := target.global_transform.affine_inverse()
 	var box := AABB()
 	var first := true
 	for n in get_tree().get_nodes_in_group("grabbable_parts"):
-		if n is MeshInstance3D and (n as MeshInstance3D).is_visible_in_tree():
+		if n is MeshInstance3D and (n as MeshInstance3D).is_visible_in_tree() and not HiddenBodies.shows_nothing(n):
 			var part_box: AABB = to_local * (n as MeshInstance3D).global_transform * (n as MeshInstance3D).get_aabb()
 			box = part_box if first else box.merge(part_box)
 			first = false

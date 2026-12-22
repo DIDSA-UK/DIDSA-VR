@@ -2,13 +2,11 @@ extends RefCounted
 ## Bodies that are SAVED hidden (the backend's `hidden_feature_ids`, set in the flat app or on the design table's Build tab). The glb is asked for with them in it
 ## (`include_hidden_bodies`), named in the mesh's `hidden_body_ids`, so they can be shown again or drawn see-through while selected without another file; here they are taken
 ## out of what is DRAWN. A part node with some bodies hidden has the rest as its own mesh / face_ids / body_ids / topology, so everything that picks, grips, measures or
-## outlines it knows only what is there, and the whole part in the meta WHOLE. A part with EVERY body hidden keeps its whole mesh but is not visible, like a hidden
-## component (it can still be found in the tree and put on the table), and has the meta ALL_HIDDEN.
+## outlines it knows only what is there, and the whole part in the meta WHOLE. A part with EVERY body hidden has an empty mesh: nothing to see or touch, but it can still be
+## found in the tree and put on the table. A node's `visible` is never this file's business: that is the component's own Hide / Show.
 
 const WHOLE := "whole_part" ## {mesh, face_ids, body_ids, topology}
-const ALL_HIDDEN := "all_bodies_hidden" ## its value: whether the part is to be visible once a body of it is shown again (not if the component is hidden itself)
-const IDENTITY := ["face_ids", "body_ids", "topology"]
-const KEYS := ["face_ids", "body_ids", "topology", WHOLE, ALL_HIDDEN] ## every meta that goes with a part's mesh
+const KEYS := ["face_ids", "body_ids", "topology", WHOLE] ## every meta that goes with a part's mesh
 
 
 static func whole_of(node: MeshInstance3D) -> Dictionary:
@@ -23,6 +21,21 @@ static func whole_in(mesh: Mesh, metas: Dictionary) -> Dictionary:
 	return metas.get(WHOLE, {"mesh": mesh, "face_ids": metas.get("face_ids", []), "body_ids": metas.get("body_ids", []), "topology": metas.get("topology", {})})
 
 
+static func shows_nothing(node: Node) -> bool:
+	## Every body of the part is hidden.
+	return node is MeshInstance3D and node.has_meta(WHOLE) and (node as MeshInstance3D).mesh.get_surface_count() == 0
+
+
+static func is_out(node: Node) -> bool:
+	## Hidden by the file, all of it: it is in the scene to be found, and must not be touched, framed or counted in anything's size.
+	return shows_nothing(node) or (node.has_meta("saved_hidden") and not (node as Node3D).visible)
+
+
+static func box_of(node: MeshInstance3D) -> AABB:
+	## The part's bounds with nothing hidden, in its own frame: its place and size stay the same whatever is hidden.
+	return (whole_of(node)["mesh"] as Mesh).get_aabb()
+
+
 static func split(whole: Dictionary, hidden_body_ids: Array) -> Dictionary:
 	## {mesh, metas}: what a part node gets with these bodies hidden.
 	var hidden := {}
@@ -34,14 +47,12 @@ static func split(whole: Dictionary, hidden_body_ids: Array) -> Dictionary:
 		if hidden.has(str(id)):
 			gone += 1
 	var metas := {}
-	if gone == 0 or gone == body_ids.size():
+	if gone == 0:
 		if not body_ids.is_empty():
 			metas["face_ids"] = whole["face_ids"]
 			metas["body_ids"] = body_ids
 		if not (whole["topology"] as Dictionary).is_empty():
 			metas["topology"] = whole["topology"]
-		if gone > 0:
-			metas[ALL_HIDDEN] = true
 		return {"mesh": whole["mesh"], "metas": metas}
 	var kept_faces: Array = []
 	var kept_bodies: Array = []

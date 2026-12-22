@@ -699,7 +699,7 @@ func _place_in_front_of_camera() -> void:
 func _in_drop_zone(part: Node3D) -> bool:
 	if not (part is MeshInstance3D):
 		return false
-	var centre_world: Vector3 = part.global_transform * (part as MeshInstance3D).get_aabb().get_center()
+	var centre_world: Vector3 = part.global_transform * HiddenBodies.box_of(part).get_center()
 	return TableSeat.in_drop_zone(to_local(centre_world), slab_size, drop_floor, drop_ceiling)
 
 
@@ -723,7 +723,7 @@ func seat(part: MeshInstance3D) -> bool:
 	## Puts the part on the table: hides the arena node and shows a scaled copy floating above the slab.
 	if seated != null or part.mesh == null:
 		return false
-	var aabb := part.get_aabb()
+	var aabb := HiddenBodies.box_of(part)
 	var scale := TableSeat.fit_scale(aabb, fit_radius)
 	if scale <= 0.0:
 		return false
@@ -731,7 +731,9 @@ func seat(part: MeshInstance3D) -> bool:
 	fit_scale = scale
 	_seat_pose = part.global_transform
 	_seat_local_basis = part.transform.basis
-	_seat_shown = part.get_meta(HiddenBodies.ALL_HIDDEN, part.visible)
+	_seat_shown = part.visible
+	if _seat_shown:
+		part.remove_meta("saved_hidden") # (shown again since: hidden by the table now, not by the file)
 	part.set_meta("on_table", true)
 	part.visible = false
 
@@ -746,7 +748,6 @@ func seat(part: MeshInstance3D) -> bool:
 
 	table_copy = MeshInstance3D.new()
 	table_copy.name = "TableCopy"
-	table_copy.mesh = part.mesh
 	table_copy.material_override = part.material_override
 	for key in COPIED_METAS:
 		if part.has_meta(key):
@@ -754,7 +755,7 @@ func seat(part: MeshInstance3D) -> bool:
 	table_copy.scale = Vector3.ONE * scale
 	pivot.add_child(table_copy)
 	table_copy.position = TableSeat.copy_offset(aabb, scale, Basis.IDENTITY) # the middle of its bounds at the pivot; the pivot turns both
-	_give_copy_collider()
+	_dress_copy()
 	set_status("Editing %s." % part.name)
 	ui.set_part_present(true)
 	poke_render()
@@ -770,6 +771,22 @@ func is_blank() -> bool:
 	## The part on the table has no geometry yet (a New part nobody has drawn on): there is a placeholder to size things by,
 	## but nothing to see or pick, only the reference planes to sketch on.
 	return seated != null and bool(seated.get_meta("blank", false))
+
+
+func part_box() -> AABB:
+	## The bounds of the part on the table with nothing hidden, in its own frame: what the copy, the planes and the sheet are sized and centred by.
+	return HiddenBodies.box_of(seated) if is_instance_valid(seated) else table_copy.get_aabb()
+
+
+func _dress_copy() -> void:
+	## The copy shows what the arena's part shows. With every body hidden that is nothing: the whole part stands in for its size, not drawn and not picked.
+	if HiddenBodies.shows_nothing(seated):
+		table_copy.mesh = HiddenBodies.whole_of(seated)["mesh"]
+		_view_empty = true
+		apply_view_mode()
+	else:
+		table_copy.mesh = seated.mesh
+		_give_copy_collider()
 
 
 func _give_copy_collider() -> void:
@@ -937,9 +954,9 @@ func send_to_arena(world_centre: Vector3) -> void:
 		# The turn the part was given on the table (a rotation in the console frame), carried over to the world frame.
 		var delta := pivot.basis.orthonormalized() * _seat_pivot_basis.inverse()
 		turn = (global_transform.basis.orthonormalized() * delta * global_transform.basis.orthonormalized().inverse()).orthonormalized()
-	var after := TableSeat.lift_transform((node.get_parent() as Node3D).global_transform.basis, _seat_local_basis, node.get_aabb(), world_centre, turn)
+	var after := TableSeat.lift_transform((node.get_parent() as Node3D).global_transform.basis, _seat_local_basis, HiddenBodies.box_of(node), world_centre, turn)
 	node.global_transform = after
-	_show_again(node, true)
+	node.visible = true
 	node.remove_meta("on_table")
 	_clear_seat()
 	_push_move("move %s" % node.name, node, before, after)
@@ -963,13 +980,6 @@ func return_to_arena() -> void:
 	UiFeedback.haptic(_right, "confirm")
 
 
-func _show_again(node: Node3D, shown: bool) -> void:
-	## The part leaves the table: visible again if it was, unless every body of it is hidden now.
-	node.visible = shown and not node.has_meta(HiddenBodies.ALL_HIDDEN)
-	if node.has_meta(HiddenBodies.ALL_HIDDEN):
-		node.set_meta(HiddenBodies.ALL_HIDDEN, shown)
-
-
 func return_part() -> void:
 	## The table is closing (or the model was replaced): the arena node comes back untouched.
 	if seated == null:
@@ -979,7 +989,7 @@ func return_part() -> void:
 		return
 	var node := seated
 	if is_instance_valid(node):
-		_show_again(node, _seat_shown)
+		node.visible = _seat_shown
 		if node.has_meta("on_table"):
 			node.remove_meta("on_table")
 	_clear_seat()
@@ -1226,7 +1236,7 @@ func bring_part(node: Node3D) -> String:
 	forward = Vector3.FORWARD if forward.length() < 0.001 else forward.normalized()
 	var spot := _camera.global_position + forward * 0.55 + Vector3(0.0, -0.25, 0.0)
 	var before := node.global_transform
-	var centre: Vector3 = node.global_transform * (node as MeshInstance3D).get_aabb().get_center()
+	var centre: Vector3 = node.global_transform * HiddenBodies.box_of(node).get_center()
 	node.global_position += spot - centre
 	_push_move("bring %s" % node.name, node, before, node.global_transform)
 	_persist(node)
@@ -1343,7 +1353,6 @@ func sync_copy_from_seated() -> void:
 	## The arena node's mesh was replaced after an edit: show the same on the table copy and re-centre it.
 	if seated == null or table_copy == null:
 		return
-	table_copy.mesh = seated.mesh
 	for key in COPIED_METAS:
 		if seated.has_meta(key):
 			table_copy.set_meta(key, seated.get_meta(key))
@@ -1353,8 +1362,8 @@ func sync_copy_from_seated() -> void:
 		if child is StaticBody3D:
 			table_copy.remove_child(child)
 			child.free()
-	_give_copy_collider()
-	var aabb := table_copy.get_aabb()
+	_dress_copy()
+	var aabb := part_box()
 	var refit := TableSeat.fit_scale(aabb, fit_radius)
 	if refit > 0.0:
 		fit_scale = refit

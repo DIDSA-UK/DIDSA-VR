@@ -45,6 +45,7 @@ extends Node
 ## The wrist tablet drives these; no thumbstick clicks are used (the right one
 ## is reserved for the popup keyboard).
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const OneEuro := preload("res://scripts/one_euro.gd")
 const STEADINESS_NAMES: Array[String] = ["Off", "Light", "Medium", "Strong"]
 const STEADINESS_CUTOFF_HZ: Array[float] = [0.0, 3.0, 1.5, 0.8] ## lower = steadier when still (and slower to settle)
@@ -400,8 +401,8 @@ func _model_bounds() -> AABB:
 	var box := AABB()
 	var first := true
 	for node in get_tree().get_nodes_in_group("grabbable_parts"):
-		if not (node is MeshInstance3D) or (node.has_meta("held") and node.get_meta("held")) or not _root.is_ancestor_of(node):
-			continue # (only this model's own parts: the world's bounds do not include a room's, nor a room's the world's)
+		if not (node is MeshInstance3D) or (node.has_meta("held") and node.get_meta("held")) or not _root.is_ancestor_of(node) or HiddenBodies.is_out(node):
+			continue # (only this model's own parts: the world's bounds do not include a room's, nor a room's the world's, nor what the file has hidden)
 		var b: AABB = node.global_transform * node.get_aabb()
 		box = b if first else box.merge(b)
 		first = false

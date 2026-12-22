@@ -6,6 +6,27 @@ extends SceneTree
 
 const Rig := preload("res://tests/helpers/table_rig.gd")
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
+const MateHealth := preload("res://scripts/design_table/mate_health.gd")
+const ProjectSave := preload("res://scripts/project_save.gd")
+const NativeCompose := preload("res://scripts/native_compose.gd")
+const Room := preload("res://scripts/room/room.gd")
+
+
+class RefuseShow extends RefCounted:
+	## The fake, but a Show (or, with `path`, a read of exactly that) fails.
+	var _inner
+	var _path := ""
+	func _init(inner, path := "") -> void:
+		_inner = inner
+		_path = path
+	func is_configured() -> bool:
+		return true
+	func request(method: int, path: String, body = null, timeout := 0.0) -> Dictionary:
+		if (_path == "" and path.ends_with("/visibility") and not body["hidden"]) or (_path != "" and path == _path):
+			return {"ok": false, "code": 0, "json": null, "error": "no answer"}
+		return await _inner.request(method, path, body)
+	func fetch_bytes(path: String) -> Dictionary:
+		return await _inner.fetch_bytes(path)
 
 
 func triangles(mesh: Mesh) -> int:
@@ -45,10 +66,18 @@ func _initialize() -> void:
 	got = HiddenBodies.split(whole, ["a", "b#1"])
 	print("SMOKE a look with nothing left is gone: ", got["mesh"].get_surface_count() == 1 and got["mesh"].surface_get_material(0) == blue)
 	got = HiddenBodies.split(whole, ["a", "b#1", "c"])
-	print("SMOKE everything hidden: the whole mesh, marked: ", got["mesh"] == mesh and got["metas"].has(HiddenBodies.ALL_HIDDEN))
+	print("SMOKE everything hidden: an empty mesh, the whole kept: ", got["mesh"].get_surface_count() == 0 and got["metas"]["body_ids"] == [] and got["metas"][HiddenBodies.WHOLE] == whole)
 	got = HiddenBodies.split(whole, [])
-	print("SMOKE nothing hidden: the whole mesh, not marked: ", got["mesh"] == mesh and not got["metas"].has(HiddenBodies.ALL_HIDDEN) and not got["metas"].has(HiddenBodies.WHOLE))
+	print("SMOKE nothing hidden: the whole mesh, not marked: ", got["mesh"] == mesh and not got["metas"].has(HiddenBodies.WHOLE))
 	print("SMOKE a feature's bodies, split ones too: ", HiddenBodies.bodies_of(whole, ["b", "c"]) == ["b#1", "c"])
+
+	print("SMOKE a placed part's file is not saved with the hidden list it was READ with (the backend writes the one of now): ", ProjectSave._kept_extras({"hidden_feature_ids": ["b"], "views": 1}) == {"views": 1})
+
+	var old_file := {"features": [{"id": "x"}, {"id": "y"}]}
+	NativeCompose._take_over_hidden(old_file, ["x", "gone"])
+	var newer := {"features": [{"id": "x"}, {"id": "y"}], "hidden_feature_ids": ["y"]}
+	NativeCompose._take_over_hidden(newer, ["x"])
+	print("SMOKE ...an older placed file's list is handed to the backend as the part's own; a newer file's own list wins: ", old_file["hidden_feature_ids"] == ["x"] and newer["hidden_feature_ids"] == ["y"])
 
 	# --- a file with things saved hidden
 	var rig = Rig.new()
@@ -73,13 +102,21 @@ func _initialize() -> void:
 	var body_b := str(bodies[bodies.size() - 1])
 	print("SMOKE a part with one body hidden is drawn, picked and measured without it: ", plate.visible and near(plate.mesh.get_aabb().size, Vector3(10, 10, 10)) and not (plate.get_meta("body_ids") as Array).has(body_b)
 		and not (plate.get_meta("topology") as Dictionary).has(body_b) and (plate.get_meta("body_ids") as Array).size() == triangles(plate.mesh))
-	print("SMOKE a part with its only body hidden and a hidden component are there, not shown: ", peg != null and not peg.visible and peg.mesh != null and clip != null and not clip.visible)
+	print("SMOKE a part with its only body hidden and a hidden component are there, not drawn: ", peg != null and HiddenBodies.shows_nothing(peg) and clip != null and not clip.visible)
+	print("SMOKE ...the grip does not find them, and Fit and a room do not count them: ", main._two_hand._model_bounds().size.is_equal_approx(plate.global_transform.basis.get_scale() * plate.get_aabb().size)
+		and near(Room.content_bounds(plate.get_parent()).size, plate.get_aabb().size))
+	rig.r.global_position = peg.global_transform * HiddenBodies.box_of(peg).get_center()
+	print("SMOKE ...even in the middle of one: ", rig.r._find_grab_target() != peg)
 	main.select_tree_members(["occ_peg"], [peg], "Peg")
 	await rig.frames(2)
 	print("SMOKE ...one selected from the tree is drawn see-through: ", main.hidden_selection.ghost_of(peg) != null)
 	main.set_tree_members_visible([clip], true, "Clip")
 	print("SMOKE ...and Show brings a hidden component back: ", clip.visible)
+	main.set_tree_members_visible([clip], false, "Clip")
 	main.clear_tree_selection()
+
+	var hidden_face := MateHealth.signature(plate, body_b, 0)
+	print("SMOKE a mate's face on the hidden body is still that face: ", not hidden_face.is_empty())
 
 	# --- the plate on the table
 	var plate_id := str(plate.get_meta("owner_part_id"))
@@ -111,16 +148,17 @@ func _initialize() -> void:
 	print("SMOKE ...the arena's part and the table's copy have the body: ", near(plate.mesh.get_aabb().size, Vector3(40, 10, 10)) and not plate.has_meta(HiddenBodies.WHOLE) and table.table_copy.mesh == plate.mesh)
 	print("SMOKE ...another part's hidden features are left alone, and the change is one to save: ", main.hidden_feature_ids().has("other_part_feature") and main.document_dirty)
 	fake.fail = "/visibility"
+	await table.build.set_hidden(["sk_a", "sk_b", body_b])
 	await table.build.toggle_hidden(body_a)
 	print("SMOKE the backend refuses: nothing is hidden, and it says so: ", not table.build.is_hidden(body_a) and near(plate.mesh.get_aabb().size, Vector3(40, 10, 10)) and table.status().begins_with("Couldn't hide it"))
 	fake.fail = ""
 	await table.build.toggle_hidden(body_a)
 	print("SMOKE hidden: the arena's part goes without it: ", absf(plate.mesh.get_aabb().position.x - 30.0) < 0.01 and not (plate.get_meta("body_ids") as Array).has(body_a))
 	await table.build.toggle_hidden(body_b)
-	print("SMOKE every body hidden: ", plate.has_meta(HiddenBodies.ALL_HIDDEN))
+	print("SMOKE every body hidden: ", HiddenBodies.shows_nothing(plate))
 	table.return_to_arena()
 	await rig.frames(2)
-	print("SMOKE ...given back, the part is not shown: ", not plate.visible)
+	print("SMOKE ...given back, nothing of the part is drawn: ", HiddenBodies.shows_nothing(plate) and plate.visible)
 	table.seat(plate)
 	await rig.settle(func() -> bool: return rig.ed.state == "pick_plane")
 	await table.build.reload()
@@ -128,7 +166,42 @@ func _initialize() -> void:
 	table.return_to_arena()
 	await rig.frames(2)
 	print("SMOKE ...one shown again on the table: given back, the part is shown, with that body only: ", plate.visible and near(plate.mesh.get_aabb().size, Vector3(10, 10, 10)))
-	table.seat(peg)
+	# hide and show in one press, the show refused: the hide is kept, everywhere; the show is not
+	main._native_extras["hidden_feature_ids"] = [body_b]
+	main.hide_bodies_of([plate], [body_b])
+	table.seat(plate)
+	await rig.settle(func() -> bool: return rig.ed.state == "pick_plane")
+	await table.build.reload()
+	rig.ed.api = RefuseShow.new(fake)
+	await table.build.set_hidden([body_a])
+	print("SMOKE hide A and show B, the show refused: both are hidden, in the list and in the world: ", table.build.is_hidden(body_a) and table.build.is_hidden(body_b) and HiddenBodies.shows_nothing(plate))
+	rig.ed.api = fake
+	# a paint made since the file was read is on the part after a Show
+	main._appearance_tool._model = {"parts": {plate_id: {"occurrences": {}, "appearance_overrides": [{"path": "", "body_id": body_a, "appearance": {"colour": "#FF0000"}}]}}}
+	main._appearance_tool.world_root = plate_id
+	await table.build.set_hidden([])
+	print("SMOKE shown again with the paint it has now: ", plate.mesh.get_surface_count() == 2 and near(plate.mesh.get_aabb().size, Vector3(40, 10, 10)))
+	# Return pressed before the backend has answered
+	table.build.toggle_hidden(body_b)
 	table.return_to_arena()
-	print("SMOKE a part that was not shown goes back not shown: ", not peg.visible)
+	table.seat(clip)
+	await rig.frames(10)
+	print("SMOKE returned while a Hide is on its way: the part in the world follows, the one now on the table is not touched: ", near(plate.mesh.get_aabb().size, Vector3(10, 10, 10)) and near(clip.mesh.get_aabb().size, Vector3(4, 4, 4)))
+	table.return_to_arena()
+	# the saved list could not be read: asked again
+	main.saved_hidden_read.clear()
+	main._native_extras.erase("hidden_feature_ids")
+	fake.saved_hidden = {plate_id: [body_b]}
+	rig.ed.api = RefuseShow.new(fake, "/document/parts/" + plate_id)
+	table.seat(plate)
+	await rig.settle(func() -> bool: return rig.ed.state == "pick_plane")
+	await table.build.reload()
+	var unknown: bool = not table.build.is_hidden(body_b)
+	rig.ed.api = fake
+	await table.build.reload()
+	print("SMOKE the saved list could not be read: the next reload has it: ", unknown and table.build.is_hidden(body_b))
+	table.return_to_arena()
+	table.seat(clip)
+	table.return_to_arena()
+	print("SMOKE a part that was not shown goes back not shown: ", not clip.visible)
 	quit()

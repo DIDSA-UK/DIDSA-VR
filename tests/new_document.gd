@@ -111,7 +111,7 @@ func _initialize() -> void:
 	print("SMOKE before it, the arena holds the loaded parts: ", get_nodes_in_group("grabbable_parts").size() == 2)
 	var made: bool = await main.new_assembly()
 	print("SMOKE New assembly throws the loaded parts away and shows an empty assembly: ", made and get_nodes_in_group("grabbable_parts").size() == 0 and main._part_count == 0)
-	print("SMOKE ...asking the backend for a fresh document, a root part and its (empty) view, in that order: ", fake.paths().slice(0, 3) == ["POST /document/new", "POST /document/parts", "GET /document/parts/part1/assembly-mesh.glb?quality=0.5&include_hidden=false"])
+	print("SMOKE ...asking the backend for a fresh document, a root part and its (empty) view, in that order: ", fake.paths().slice(0, 3) == ["POST /document/new", "POST /document/parts", "GET /document/parts/part1/assembly-mesh.glb?quality=0.5&include_hidden=true&include_hidden_bodies=true"])
 	print("SMOKE ...the new root is the loaded assembly, the old file's extras are gone and a save will not be named after it: ", main.current_root_part_id() == "part1" and main._native_extras.is_empty() and main.native_file_path == "" and main.status_text.contains("New empty assembly"))
 	main.backend_url = ""
 	var no_backend: bool = await main.new_assembly()

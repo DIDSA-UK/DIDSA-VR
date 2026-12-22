@@ -13,6 +13,7 @@ extends Node3D
 ## tail of the path of its world twin and the rest is the PLACEMENT. The pose of a placement is read off one twin: world pose * the pose that part had when
 ## the room opened (`room_orig`, kept by room.gd) inverted. If the same sub-assembly is placed several times each placement gets its own preview.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const GroupIndex := preload("res://scripts/group_index.gd")
 const PreviewShader := preload("res://shaders/world_preview.gdshader")
 const ClipGlobals := preload("res://scripts/clip_globals.gd")
@@ -203,7 +204,7 @@ func _proxy_of(src: MeshInstance3D, mat: Material) -> MeshInstance3D:
 func _build_ghosts() -> void:
 	for inst in instances:
 		for seed in inst["seeds"]:
-			if is_instance_valid(seed) and seed is MeshInstance3D:
+			if is_instance_valid(seed) and seed is MeshInstance3D and not HiddenBodies.is_out(seed):
 				var g := _proxy_of(seed, _material(GHOST_TINT, 0.18))
 				g.global_transform = (seed as Node3D).global_transform
 				_ghosts.append(g)
@@ -218,7 +219,7 @@ func _build_previews() -> void:
 		return
 	for i in instances.size():
 		for src in room.parts:
-			if is_instance_valid(src) and src is MeshInstance3D and src.mesh != null:
+			if is_instance_valid(src) and src is MeshInstance3D and src.mesh != null and not HiddenBodies.is_out(src):
 				var node := _proxy_of(src, _material(PREVIEW_TINT, 0.55))
 				_proxies.append({"node": node, "src": src, "inst": i, "cls": -1})
 

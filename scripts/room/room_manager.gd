@@ -1174,6 +1174,7 @@ func _hide_seed(room: Node) -> void:
 		var occ := str(node.get_meta("occurrence_id", ""))
 		if owners.has(owner) or (room.seed_occurrence_id != "" and owner == room.seed_owner_part_id and occ == room.seed_occurrence_id):
 			node.visible = false
+			node.remove_meta("saved_hidden") # (it was shown: hidden by the room now, not by the file)
 			hidden.append(node)
 	_seed_hidden[room.get_instance_id()] = hidden
 

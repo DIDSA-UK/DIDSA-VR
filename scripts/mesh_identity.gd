@@ -102,9 +102,6 @@ static func tag_scene(gltf_state: GLTFState, scene: Node) -> void:
 					hidden_cache[mesh_index] = HiddenBodies.split(HiddenBodies.whole_of(scene_node), first_extras["hidden_body_ids"])
 				scene_node.mesh = hidden_cache[mesh_index]["mesh"]
 				HiddenBodies.put_metas(scene_node, hidden_cache[mesh_index]["metas"])
-				if scene_node.has_meta(HiddenBodies.ALL_HIDDEN):
-					scene_node.set_meta(HiddenBodies.ALL_HIDDEN, scene_node.visible)
-					scene_node.visible = false
 
 
 static func _convert_topology(raw: Dictionary) -> Dictionary:

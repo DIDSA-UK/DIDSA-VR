@@ -5,9 +5,10 @@ Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones u
 
 ## What a file has saved hidden can be found and shown (22 Dec; owner's request; needs DIDSA-CAD's `include_hidden_bodies`; headless and a local backend, **not run on a headset**)
 
-- A body the flat app had hidden and saved was left out of every mesh the backend sent, so here it could not be shown again or drawn see-through; hidden components were not asked for either. Both now come with the model, marked hidden: `scripts/hidden_bodies.gd` takes hidden bodies out of what is drawn, picked and measured and keeps the whole part beside it. A part with every body hidden, and a hidden component, are in the scene but not visible.
+- A body the flat app had hidden and saved was left out of every mesh the backend sent, so here it could not be shown again or drawn see-through; hidden components were not asked for either. Both now come with the model, marked hidden: `scripts/hidden_bodies.gd` takes hidden bodies out of what is drawn, picked and measured and keeps the whole part beside it. A part with every body hidden, and a hidden component, are in the scene but not drawn, touched or counted in Fit and room sizes. A mate on a hidden body's face still holds.
 - **Changed:** Hide / Show of a body on the design table is now the part's, as in the flat app. The backend is told (`PATCH .../visibility`), so it is saved with the part, and every copy of the part in the world follows. Before, only the table's copy changed and a save could lose it. If the backend refuses, the change is taken back and the status line says why.
 - A part that was hidden when it went on the table goes back hidden.
+- Saving: a placed part's file is written with what is hidden now, not with the list it was read with; an older placed file's own list is handed to the backend when it is opened.
 - Hide / Show of a whole component in the world is still this session's only. An observer in a live session is not sent what the file has hidden, so a component the presenter brings back with Show is not seen there.
 - Tests: new `hidden_bodies` and `e2e_hidden_saved` (a file saved hidden, opened, shown, saved).
 

@@ -8,6 +8,7 @@ extends Node3D
 ## moves, turns and scales the whole content when you grip empty space inside the room, and a moved part is saved to the room's own Part.
 ## Before that (and in tests that skip the backend) the parts are only in `room_parts`: visible and clipped, not touchable.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const MeshIdentity := preload("res://scripts/mesh_identity.gd")
 const RoomVolume := preload("res://scripts/room/room_volume.gd")
 const RoomRegistry := preload("res://scripts/room/room_registry.gd")
@@ -61,8 +62,8 @@ static func content_bounds(root: Node3D) -> AABB:
 	var result := AABB()
 	var first := true
 	for node in _descendants(root):
-		if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null or (node.has_meta("saved_hidden") and not node.visible):
-			continue # (a component the file has hidden does not size the room)
+		if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null or HiddenBodies.is_out(node):
+			continue # (what the file has hidden does not size the room)
 		var to_root := Transform3D.IDENTITY
 		var n: Node = node
 		while n != null and n != root:
@@ -197,7 +198,8 @@ func set_interactive(on: bool) -> void:
 			continue
 		if on:
 			p.add_to_group("grabbable_parts")
-			p.create_trimesh_collision() # so the laser and the grip can find real geometry, like main.gd does for the world's parts
+			if not HiddenBodies.shows_nothing(p):
+				p.create_trimesh_collision() # so the laser and the grip can find real geometry, like main.gd does for the world's parts
 		else:
 			p.remove_from_group("grabbable_parts")
 			for child in p.get_children():

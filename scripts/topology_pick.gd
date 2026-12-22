@@ -14,6 +14,7 @@ extends RefCounted
 ## Entity = {kind: "face"|"edge"|"vertex", body_id, index (the SubShapeRef index), face_index (the hit
 ## triangle), key ("kind:body:index")}. A part with no topology data (or no face identity) just gets the face.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const MeshIdentity := preload("res://scripts/mesh_identity.gd")
 
 const REACH_PER_METRE := 0.025 ## world metres of reach per metre of hit distance (~1.4 degrees)
@@ -177,9 +178,10 @@ static func face_triangles(part: Node3D, body_id: String, face_id: int) -> Packe
 	## per-triangle face identity the picking ray uses. Empty if the part carries none.
 	if not (part is MeshInstance3D) or (part as MeshInstance3D).mesh == null or not part.has_meta("face_ids"):
 		return PackedVector3Array()
-	var faces := (part as MeshInstance3D).mesh.get_faces()
-	var face_ids: Array = part.get_meta("face_ids")
-	var body_ids: Array = part.get_meta("body_ids")
+	var whole := HiddenBodies.whole_of(part) # (a hidden body's face is still where it is: a mate on it holds)
+	var faces := (whole["mesh"] as Mesh).get_faces()
+	var face_ids: Array = whole["face_ids"]
+	var body_ids: Array = whole["body_ids"]
 	var out := PackedVector3Array()
 	for t in mini(mini(face_ids.size(), body_ids.size()), faces.size() / 3):
 		if int(face_ids[t]) == face_id and str(body_ids[t]) == body_id:
@@ -193,7 +195,7 @@ static func is_planar_face(part: Node3D, body_id: String, face_id: int) -> bool:
 	## True if the backend says the face is a plane. An older backend sends no kinds: then the face counts as
 	## planar if its triangles all face the same way.
 	if part != null and part.has_meta("topology"):
-		var body: Dictionary = (part.get_meta("topology") as Dictionary).get(body_id, {})
+		var body: Dictionary = (HiddenBodies.whole_of(part)["topology"] as Dictionary).get(body_id, {})
 		var kinds: Array = body.get("face_kinds", [])
 		if face_id >= 0 and face_id < kinds.size():
 			return str(kinds[face_id]) == "plane"
