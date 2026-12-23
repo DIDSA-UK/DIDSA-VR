@@ -1830,7 +1830,7 @@ func _cloud_build_rows(c: Node) -> Array:
 		for folder in summary["other_folders"]:
 			rows.append({"id": "folder:" + folder, "title": "Unsent work in another folder", "subtitle": p.other_folder_text(folder, summary["other_folders"][folder]), "state": "warn", "icon": "warn",
 				"actions": [{"label": "Stop counting", "callback": func() -> void:
-					p.forget_waiting(folder)
+					p.stop_counting(folder)
 					_cloud_dirty = true, "confirm": true}]})
 		for path in summary["missing"]:
 			rows.append({"id": "missing:" + path, "title": path, "subtitle": "A save is waiting to be sent, but its file is gone from the local copy. Put the file back (or sync after restoring it).", "state": "error", "icon": "warn"})
@@ -1868,7 +1868,7 @@ func _cloud_build_rows(c: Node) -> Array:
 		var summary2: Dictionary = {}
 		var icon := "cloud"
 		var proj = c.project(str(name))
-		if proj.state.cursor != "" or not proj.state.queue.is_empty() or not proj.state.waiting_in_other_folders().is_empty():
+		if proj.state.cursor != "" or not proj.state.queue.is_empty() or not proj.state.waiting_in_other_folders(true).is_empty():
 			known = true
 			summary2 = proj.summary()
 			icon = cloud_icon(str(summary2["symbol"]))

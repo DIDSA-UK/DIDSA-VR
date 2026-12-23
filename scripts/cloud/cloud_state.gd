@@ -39,6 +39,7 @@ var load_error := ""
 var store_url := "" ## which store and project this state belongs to (so the landing can list what is waiting without asking the network)
 var project := ""
 var mirror := "" ## the folder of its local copies: `files`, `queue`, `ignored` and `stat` are about the files in THIS folder
+var adopted := false ## (memory only) known_from_elsewhere() took a copy for a version of the store: the cursor of a sync that was already going does not cover it
 var former: Dictionary = {} ## the folders before it -> {files, queue, ignored, stat}, each about its own (the folder setting can be changed, and the files stay where they were;
 	## access to Documents can be lost for a run). One record for them all would take an old copy in one for a change of the newest version, and replace that unseen
 
@@ -124,6 +125,8 @@ static func _record_from(parsed: Dictionary) -> Dictionary:
 				"clash": _clash(entry.get("clash")),
 				"reconciled": null if entry.get("reconciled") == null else int(entry["reconciled"]),
 			}
+			if entry.get("uncounted", false):
+				out["queue"][str(entry["path"])]["uncounted"] = true
 	var skipped = parsed.get("ignored", {})
 	if skipped is Dictionary:
 		for path in skipped:
@@ -167,6 +170,8 @@ func filed_in(folder: String) -> void:
 			former[mirror] = _record()
 		_take_record(former[folder] if former.has(folder) else _record_from({}))
 		former.erase(folder)
+		for path in queue: # in use again: counted again
+			queue[path].erase("uncounted")
 		cursor = ""
 		behind = {}
 	mirror = folder
@@ -183,40 +188,47 @@ func file_old_record(folder: String, wanted: String) -> void:
 
 func known_from_elsewhere(path: String, sha: String) -> bool:
 	## A file this folder has no record of, with the very bytes of one in a folder before it (the user moved the files by hand): what is known of it goes with it. An unsent
-	## save keeps the version it was based on, and is no longer waiting there; one kept local only stays so; a copy of a version of the store is that version here too, as long
-	## as this folder is still to be compared with the whole store (no cursor): later, an old copy put here would never be refreshed, so it is asked about like any other file.
+	## save keeps the version it was based on, and is no longer waiting there; one kept local only stays so; a copy of a version of the store is that version here too, and the
+	## next contact compares it with the whole store, for the feed may be past its change.
 	for folder in former:
-		var there = former[folder]["queue"].get(path)
-		if there != null and str(there["sha"]) == sha:
-			queue[path] = there
-			former[folder]["queue"].erase(path)
-			return true
-		if str(former[folder]["ignored"].get(path, "")) == sha:
+		var there: Dictionary = former[folder]
+		var save = there["queue"].get(path)
+		var is_save: bool = save != null and str(save["sha"]) == sha
+		if not is_save and str(there["ignored"].get(path, "")) != sha:
+			continue
+		if there["files"].has(path):
+			files[path] = (there["files"][path] as Dictionary).duplicate()
+		if is_save:
+			queue[path] = save
+			there["queue"].erase(path)
+		else:
 			ignored[path] = sha
-			return true
-	if cursor != "":
-		return false
+		return true
 	for folder in former:
 		var synced = former[folder]["files"].get(path)
 		if synced != null and str(synced["sha256"]) == sha:
 			files[path] = (synced as Dictionary).duplicate()
+			cursor = ""
+			adopted = true
 			return true
 	return false
 
 
-func forget_waiting(folder: String) -> void:
-	## The user says that what waits in that folder need not be counted (the files are gone, say). What is still there is found again when the folder is used.
+func stop_counting(folder: String) -> void:
+	## The user says that what waits in that folder need not be counted (the files are gone, say). Only a mark: the saves keep all that is known of them.
 	if former.has(folder):
-		former[folder]["queue"] = {}
+		for path in former[folder]["queue"]:
+			former[folder]["queue"][path]["uncounted"] = true
 
 
-func waiting_in_other_folders() -> Dictionary:
+func waiting_in_other_folders(counted: bool = false) -> Dictionary:
 	## {folder: [paths]} with an unsent save, of the folders this project was in before. They wait there, and are sent when the folder is used again. One whose bytes the store
-	## has by now is not waiting.
+	## has by now is not waiting. `counted`: without those the user said need not be.
 	var out := {}
 	for folder in former:
 		var waiting: Array = former[folder]["queue"].keys().filter(func(path: String) -> bool:
-			return not tree.has(path) or str(tree[path]["sha256"]) != str(former[folder]["queue"][path]["sha"]))
+			var entry: Dictionary = former[folder]["queue"][path]
+			return not (counted and entry.get("uncounted", false)) and (not tree.has(path) or str(tree[path]["sha256"]) != str(entry["sha"])))
 		if not waiting.is_empty():
 			out[folder] = waiting
 	return out

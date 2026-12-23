@@ -215,13 +215,14 @@ func _failure(answer: Dictionary, report: Dictionary) -> String:
 func _pull(report: Dictionary) -> String:
 	## Returns "", "unreachable" or "error". Updates the tree, the cursor, queued clashes and cached copies.
 	var held := _held()
+	state.adopted = false
 	if state.cursor == "":
 		var first: Dictionary = await client.tree(project)
 		var failed := _failure(first, report)
 		if failed != "":
 			return failed
 		_set_tree(first["json"].get("files", []))
-		state.cursor = str(first["json"].get("cursor", "0"))
+		var reached := str(first["json"].get("cursor", "0")) # (kept once the old copies are refreshed: the feed will not name them again)
 		for path in state.queue: # a save that creates a file the store already has (state lost, or a file dropped in): a clash, before anything is sent
 			var entry: Dictionary = state.queue[path]
 			var listed = state.tree.get(path)
@@ -231,8 +232,9 @@ func _pull(report: Dictionary) -> String:
 			await _apply_changes(_changes_from_tree(), held, report)
 			for path in _changes_from_tree():
 				if state.files.has(path) and not state.queue.has(path) and not held.has(path) and _mirror_clean(path): # could not be fetched just now: the feed will not name it again
-					state.cursor = ""
+					reached = ""
 					break
+		state.cursor = "" if state.adopted else reached
 		state.save()
 		return ""
 	var since: String = state.cursor
@@ -266,7 +268,7 @@ func _pull(report: Dictionary) -> String:
 			return failed3
 		_set_tree(listing["json"].get("files", []))
 	await _apply_changes(latest, held, report)
-	state.cursor = since
+	state.cursor = "" if state.adopted else since
 	state.save()
 	return ""
 
@@ -416,8 +418,9 @@ func _sync_once(force: bool) -> Dictionary:
 	report["conflicts"] = conflicts()
 	if not unsent_missing.is_empty():
 		report["warnings"].append("%d unsent save%s %s no file in the local copy any more: %s" % [unsent_missing.size(), "" if unsent_missing.size() == 1 else "s", "has" if unsent_missing.size() == 1 else "have", ", ".join(PackedStringArray(unsent_missing))])
-	for folder: String in state.waiting_in_other_folders():
-		report["warnings"].append(other_folder_text(folder, state.waiting_in_other_folders()[folder]))
+	var elsewhere: Dictionary = state.waiting_in_other_folders(true)
+	for folder: String in elsewhere:
+		report["warnings"].append(other_folder_text(folder, elsewhere[folder]))
 	state.save()
 	return report
 
@@ -1142,8 +1145,8 @@ func entries() -> Array:
 	return out
 
 
-func forget_waiting(folder: String) -> void:
-	state.forget_waiting(folder)
+func stop_counting(folder: String) -> void:
+	state.stop_counting(folder)
 	state.save()
 	changed.emit()
 
@@ -1156,7 +1159,7 @@ static func other_folder_text(folder: String, paths: Array) -> String:
 
 func summary() -> Dictionary:
 	## {symbol: "synced" | "to_send" | "clash" | "offline", online, to_send, clash, missing: [paths], other_folders: {folder: [paths with an unsent save there]} (counted in to_send), problems, kept, local_only, auth_failed, last_synced_ms}.
-	var elsewhere: Dictionary = state.waiting_in_other_folders()
+	var elsewhere: Dictionary = state.waiting_in_other_folders(true)
 	var to_send := 0
 	for folder in elsewhere:
 		to_send += (elsewhere[folder] as Array).size()
