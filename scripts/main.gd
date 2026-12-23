@@ -1653,7 +1653,7 @@ func _take_up(kind: String, url: String, key: String) -> void:
 
 func store_renamed() -> void:
 	## The store in use has another name now (its address is as it was): what is open and filed follows.
-	if cloud.store_url != "" and cloud.store_name != store_settings.names.name_of(cloud.store_url):
+	if cloud.store_url != "" and not StoreSettings.StoreNames.same(cloud.store_name, store_settings.names.name_of(cloud.store_url)):
 		_apply_extras()
 
 

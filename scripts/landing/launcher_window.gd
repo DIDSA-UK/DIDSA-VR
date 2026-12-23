@@ -658,9 +658,14 @@ func _store_form_done(result: Dictionary) -> void:
 
 # --- H4: another address for the same store (store_settings.gd decides; here it is asked and shown) -----------------------------------------------------------
 
-func _change_store(planner: Callable, after: Callable = Callable()) -> void:
+func _change_store(planner: Callable, after: Callable = Callable(), still_wanted: Callable = Callable()) -> void:
 	## Runs one plan of store_settings.gd: the stores are asked, then it is done, or its question is shown and it waits for the answer. `after` (result) is told how it ended.
+	## `still_wanted` () -> bool is asked when the stores have answered: false drops the plan, and nothing was changed.
 	if _store_busy:
+		var busy := "Still busy with another change of storage. Try again in a moment."
+		main.say(busy)
+		if after.is_valid():
+			after.call({"ok": false, "message": busy, "entry": {}})
 		return
 	_store_busy = true
 	_store_plan = {}
@@ -669,6 +674,11 @@ func _change_store(planner: Callable, after: Callable = Callable()) -> void:
 		show_page("servers")
 	var plan: Dictionary = await planner.call()
 	_store_busy = false
+	if still_wanted.is_valid() and not still_wanted.call():
+		_store_said = ""
+		if page == "servers":
+			show_page("servers")
+		return
 	_store_after = after
 	if not plan["ok"]:
 		_store_done({"ok": false, "message": plan["message"], "entry": {}})
@@ -767,7 +777,8 @@ func _build_unsent_elsewhere() -> void:
 			var files: Array = project["files"]
 			var some := ", ".join(PackedStringArray(files.slice(0, 3))) + ("" if files.size() <= 3 else " and %d more" % (files.size() - 3))
 			var gone := "" if (project["gone"] as Array).is_empty() else "%s%d whose file is not in the folder any more" % ["" if files.is_empty() else "; ", project["gone"].size()]
-			lines.append("  %s: %s%s" % [project["project"], some, gone])
+			var where := "" if str(project["mirror"]).begins_with(str(main.cloud.root_info()["path"]) + "/") else " (in %s)" % project["mirror"]
+			lines.append("  %s: %s%s%s" % [project["project"], some, gone, where])
 		if item["server"] != "":
 			lines.append("Use the server %s to send them to that storage." % item["server"])
 		var text := _hint("\n".join(lines))
@@ -1118,7 +1129,7 @@ func _connect_pending() -> void:
 	await _change_store(main.store_settings.plan_add_server.bind({"name": chosen["name"], "url": chosen["url"], "api_key": chosen["api_key"],
 		"document_session": chosen["document_session"], "relay_url": chosen["relay_url"], "relay_api_key": chosen["relay_api_key"],
 		"store_url": chosen.get("store_url", ""), "store_key": chosen.get("store_api_key", ""),
-		"hub_url": chosen.get("hub_url", ""), "hub_key": chosen.get("hub_api_key", "")}, true), _pairing_done.bind(chosen, tested))
+		"hub_url": chosen.get("hub_url", ""), "hub_key": chosen.get("hub_api_key", "")}, true), _pairing_done.bind(chosen, tested), func() -> bool: return _pending == chosen)
 
 
 func _pairing_done(result: Dictionary, chosen: Dictionary, tested: bool) -> void:

@@ -10,6 +10,7 @@ const Rig := preload("res://tests/cloud_rig.gd")
 const FakeStore := preload("res://tests/fake_project_store.gd")
 const StoreNet := preload("res://tests/store_net.gd")
 const Client := preload("res://scripts/cloud/cloud_store_client.gd")
+const CloudPaths := preload("res://scripts/cloud/cloud_paths.gd")
 const Project := preload("res://scripts/cloud/cloud_project.gd")
 const Payload := preload("res://scripts/landing/pairing_payload.gd")
 const StoreNames := preload("res://scripts/cloud/store_names.gd")
@@ -155,7 +156,7 @@ func _initialize() -> void:
 	OS.set_environment("DIDSA_RECENT_PATH", "user://recent_move_test.cfg")
 	OS.set_environment("DIDSA_CLOUD_STATE", base + "/state")
 	OS.set_environment("DIDSA_SESSION_ALLOW_LOOPBACK", "")
-	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, found_silent, one_folder, damaged_table, never_moved]:
+	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, found_silent, one_folder, damaged_table, meanwhile, never_out_of_sight, never_moved]:
 		await part.call()
 	for path in [SERVERS, SETTINGS, StoreNames.path(), StoreNames.last_good_path()]:
 		DirAccess.remove_absolute(path)
@@ -646,9 +647,176 @@ func damaged_table() -> void:
 	await stop()
 	await start()
 	check("...after a restart too", main.cloud.store_name == OLD and not main.store_settings.names.damaged)
+	# another server, whose store the last good copy does not know either
+	main.server_store.add({"name": "Second", "url": "http://192.168.1.6:8000", "api_key": "CAD", "store_url": "http://192.168.1.6:8000/store", "store_key": ""}, false)
 	await stop()
 	FileAccess.open(StoreNames.path(), FileAccess.WRITE).close()
 	await start()
 	await servers_page()
-	check("one the last good copy knows all of is put right by itself", main.cloud.store_name == OLD and node("StoreAnother") == null and not main.store_settings.names.damaged and FileAccess.get_file_as_string(StoreNames.path()) != "")
+	check("one the last good copy knows all of is put right by itself", main.cloud.store_name == OLD and node("StoreAnother") == null and FileAccess.get_file_as_string(StoreNames.path()) != "")
+	check("...and another server's store it does not know is still in doubt, after a restart too", main.store_settings.names.damaged)
+	await stop()
+	await start()
+	net.stores["http://192.168.1.6:8000/store"] = store(TWO, "instance-2")
+	net.stores["http://192.168.1.6:8000/store"].key = "CAD"
+	net.servers["http://192.168.1.6:8000"] = {"key": "CAD", "services": {"store": "/store"}}
+	main.switch_server(str(main.server_store.servers[1]["id"]))
+	await settle()
+	await servers_page()
+	check("...so it is asked about when it is used", main.store_settings.names.damaged and node("StoreAnother") != null)
+	await press("StoreCheck")
+	check("...and then every store is known again", not main.store_settings.names.damaged and node("StoreAnother") == null)
+	await stop()
+
+
+func meanwhile() -> void:
+	## Things that change while something is under way.
+	# a hand-over, and the server is changed and changed back during it
+	await fresh("")
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.cloud.deactivate()
+	var two := store(TWO, "instance-2")
+	two.key = "CAD"
+	two.put_direct("Gearbox", "A.didsa", "theirs")
+	var other_url := "http://192.168.1.9:8200"
+	net.stores[other_url] = two
+	main.store_settings.names.name_store(other_url, other_url, TWO)
+	main.set_server_store(main.active_server_id, other_url, "CAD")
+	await main.cloud.open_project("Gearbox") # the store in use has the project, A.didsa at version 1
+	await main.cloud.active.ensure_file("A.didsa")
+	await main.cloud.sync_active()
+	net.slow = 3
+	for change in ["the server", "the folder of local copies"]:
+		var ended := []
+		(func() -> void: ended.append(await main.cloud.hand_over(NEW, false))).call()
+		for i in 200: # until the project in use is syncing for it
+			if main.cloud.project("Gearbox").syncing:
+				break
+			await process_frame
+		if change == "the server":
+			main.cloud.configure("http://192.168.1.77:8200", "CAD")
+			main.cloud.configure(other_url, "CAD")
+			check("back at a store while its project still syncs: the same project goes on", main.cloud.project("Gearbox").syncing)
+			main.cloud._projects.clear() # and as if it had not been taken back
+			main.cloud._left.clear()
+			main.cloud.project("Gearbox")
+		else:
+			main.cloud.root_changed()
+		for i in 500:
+			if not ended.is_empty():
+				break
+			await process_frame
+		check("%s changed and changed back during a hand-over: nothing is handed over" % change, ended.size() == 1 and ended[0]["handed"] == 0 and "changed meanwhile" in str(ended[0]["stayed"]) and main.cloud.elsewhere_count() == 1)
+		await main.cloud.project("Gearbox").sync()
+		check("...and the store's file is as it was", two.version_of("Gearbox", "A.didsa") == 1 and on_store("A.didsa", two) == "theirs")
+	net.slow = 0
+	await main.cloud.hand_over(NEW, false)
+	check("...done again, it is asked about", main.cloud.project("Gearbox").conflicts().size() == 1 and two.version_of("Gearbox", "A.didsa") == 1)
+	await stop()
+	# a pairing code, and Back is pressed while the stores are asked
+	await fresh()
+	page().show_page("scan")
+	await frames(2)
+	page()._pending = Payload.parse(Payload.build("Wrong", "http://192.168.1.50:8000", "K", "http://192.168.1.50:8200", "K"))
+	page()._refresh_card()
+	net.servers["http://192.168.1.50:8000"] = {"key": "K", "services": {}}
+	net.slow = 20
+	page()._connect_pending()
+	for i in 200:
+		if page()._store_busy:
+			break
+		await process_frame
+	page().show_page("home")
+	net.slow = 0
+	await settle()
+	for i in 60:
+		await process_frame
+	check("Back while the storage of a pairing code is asked: nothing is saved", main.backend_url == PI and main.server_store.servers.size() == 1 and page().page == "home")
+	# Connect while another change is under way
+	page()._store_busy = true
+	page().show_page("scan")
+	page()._pending = Payload.parse(Payload.build("Pi", PI, "CAD"))
+	page()._refresh_card()
+	await page()._connect_pending()
+	var connect: Button = page()._scan_card.find_child("CardConnect", true, false)
+	check("Connect while another change of storage is under way: it is said, and can be pressed again", connect != null and not connect.disabled and "Still busy" in (page()._scan_card.find_child("CardResult", true, false) as Label).text)
+	page()._store_busy = false
+	await stop()
+
+
+func never_out_of_sight() -> void:
+	# an address in other letter case, for a store too old to say which it is
+	await fresh("http://Pi.local:8200")
+	await stop()
+	one.store_id = ""
+	net.stores = {"http://Pi.local:8200": one, "http://pi.local:8200": one}
+	for path in [StoreNames.path(), StoreNames.last_good_path()]:
+		DirAccess.remove_absolute(path)
+	await start()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.cloud.project("Gearbox").scan()
+	main.cloud.project("Gearbox").state.save()
+	var folder: String = main.cloud.mirror_path("Gearbox")
+	main.cloud.deactivate()
+	main.set_server_store(main.active_server_id, "http://pi.local:8200", "CAD")
+	await settle()
+	check("the same address in other letters: the same projects, folder and unsent change", main.cloud.known_projects() == ["Gearbox"] and main.cloud.mirror_path("Gearbox") == folder and main.cloud.waiting()["to_send"] == 1)
+	await stop()
+	# the folder of local copies is changed
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.cloud.deactivate()
+	main.server_store.set_store(main.active_server_id, "", "")
+	main.forget_server(main.active_server_id)
+	main.set_cloud_folder(base + "/Another")
+	await servers_page()
+	check("unsent work for another storage is still found when the folder of local copies is changed", main.cloud.elsewhere_count() == 1 and "in " + base + "/DIDSA-Cloud" in node("ElsewhereText").text)
+	DirAccess.rename_absolute(base + "/DIDSA-Cloud", base + "/taken away")
+	var state := Rig.CloudState.open(CloudPaths.state_dir(OLD, "Gearbox", base + "/state"))
+	state.queue["A.didsa"] = {"base": 1, "queued_at_ms": 1, "sha": "x", "clash": null, "reconciled": null}
+	state.save()
+	main.cloud.look_elsewhere()
+	check("...and still counted when that folder cannot be read", main.cloud.elsewhere_count() == 1)
+	await stop()
+	# the app is installed again: folders, and no record of them
+	await fresh()
+	write("Lost.didsa", "never sent", "Rocket")
+	await servers_page()
+	check("a folder of the storage in use that neither it nor this headset knows is listed", main.cloud.elsewhere.size() == 1 and "Rocket" in node("ElsewhereText").text)
+	await press("ElsewhereSend")
+	await press("StoreYes")
+	check("...and can be sent: the project is made", on_store("Lost.didsa", one, "Rocket") == "never sent" and main.cloud.elsewhere.is_empty())
+	await stop()
+	# a store from secrets.cfg
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.cloud.deactivate()
+	main._secrets_server = {"id": "secrets", "name": "From secrets.cfg", "url": PI, "api_key": "CAD", "store_url": OLD, "store_key": "CAD", "readonly": true}
+	main.switch_server("secrets")
+	await settle()
+	one.store_id = TWO
+	one.restart_store()
+	main.find_extras()
+	await settle()
+	await servers_page()
+	await press("StoreCheck")
+	check("Check this storage works for a server from secrets.cfg", main.cloud.store_name == OLD + "#" + TWO and node("StoreAnother") == null and main.cloud.elsewhere_count() == 1)
+	await stop()
+	# the store has a key of its own, on another machine
+	await fresh("https://store.example.com")
+	net.stores = {"https://store.example.com": one, NEW: one}
+	net.servers = {PI: {"key": "PIKEY", "services": {"store": "/store"}}}
+	one.key = "STOREKEY"
+	main.server_store.servers[0]["api_key"] = "PIKEY"
+	main.server_store.set_store(main.active_server_id, "https://store.example.com", "STOREKEY")
+	await stop()
+	await start()
+	await servers_page()
+	net.asked.clear()
+	await press("StoreMove")
+	check("the key of a store on another machine is not sent to the server to find out", main.store_url == "https://store.example.com" and "refused the key" in node("StoreSaid").text and not net.asked.any(func(a) -> bool: return "STOREKEY" in str(a) and NEW in str(a)))
 	await stop()

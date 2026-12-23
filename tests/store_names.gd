@@ -49,6 +49,7 @@ func _initialize() -> void:
 	tables()
 	folders()
 	await rules()
+	await handing_over_rules()
 	await listing()
 	await handing_over()
 	DirAccess.remove_absolute(StoreNames.path())
@@ -85,7 +86,13 @@ func tables() -> void:
 	DirAccess.remove_absolute(StoreNames.last_good_path())
 	again.load_from_disk()
 	check("...with none: every store goes by its address", again.damaged and again.at.is_empty() and again.ids.is_empty() and again.name_of(NEW) == NEW)
-	check("...the next change replaces it", again.name_store(OLD, OLD, ONE) == "" and not again.damaged)
+	check("...the next change replaces it", again.name_store(OLD, OLD, ONE) == "" and not again.bad_file)
+	var later := StoreNames.new()
+	later.load_from_disk()
+	check("...and what was lost with it stays in doubt until every server is settled", later.damaged and not later.bad_file and later.name_of(OLD) == OLD)
+	later.settled()
+	again.load_from_disk()
+	check("...then it is over", not later.damaged and not again.damaged and again.id_of(OLD) == ONE)
 	again.filed = func() -> Array: return ["http://nas.local", OLD]
 	check("addresses that give one folder: taken by another store, or by one that is not known to be the same", again.folder_taken("https://nas.local", ONE) and again.folder_taken("https://nas.local/store", "") and again.folder_taken("http://192.168.1.5:8200/x", TWO))
 	check("...not by the same store, nor for a name already in use", not again.folder_taken("http://192.168.1.5:8200/x", ONE) and not again.folder_taken("http://nas.local", TWO) and not again.folder_taken(NEW, TWO))
@@ -107,7 +114,7 @@ func mover_for(names: StoreNames) -> StoreMover:
 
 func rules() -> void:
 	net = StoreNet.new()
-	net.slow = true
+	net.slow = 1
 	var one := store(ONE, "instance-1")
 	net.stores = {OLD: one, NEW: one}
 	var names := fresh_names()
@@ -185,6 +192,27 @@ func write(p: Project, path: String, text: String) -> void:
 
 func find(in_use: String, knows: bool = true) -> Array:
 	return Elsewhere.find(base + "/state", base + "/mirror", in_use, func(_p: String) -> bool: return knows)
+
+
+func handing_over_rules() -> void:
+	## Which unsent work may go without a question: only what is known to be made for this very store.
+	var one := store(ONE, "instance-1")
+	net = StoreNet.new()
+	net.stores = {OLD: one, NEW: one}
+	var names := fresh_names()
+	names.name_store(NEW, NEW, ONE)
+	var mover := StoreMover.new(names)
+	mover.ask = net.health
+	mover.key_for = func(_address: String) -> String: return one.key
+	var said: Dictionary = await mover.check_hand_over(OLD, NEW, one.key)
+	check("sending on: both addresses reach one store now, but its ID was never learnt for the changes: asked, not proved", said["ok"] and not said["proved"] and "never learnt" in said["question"] and "reaches this storage now" in said["question"])
+	names.name_store(OLD, OLD, ONE)
+	said = await mover.check_hand_over(OLD, NEW, one.key)
+	check("...learnt: proved, and no question", said["ok"] and said["proved"] and said["question"] == "")
+	one.store_id = TWO # set up anew
+	names.ids[NEW] = TWO
+	said = await mover.check_hand_over(OLD, NEW, one.key)
+	check("...set up anew since: asked", said["ok"] and not said["proved"] and "another ID" in said["question"])
 
 
 func listing() -> void:

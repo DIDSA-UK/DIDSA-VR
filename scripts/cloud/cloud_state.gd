@@ -38,6 +38,7 @@ var last_synced_ms := 0
 var load_error := ""
 var store_url := "" ## which store and project this state belongs to (so the landing can list what is waiting without asking the network)
 var project := ""
+var mirror := "" ## the folder of its local copies when it was last opened: the folder setting can be changed, and the files stay where they were
 
 
 static func open(state_dir: String) -> RefCounted:
@@ -118,6 +119,7 @@ func load_from_disk() -> void:
 	last_synced_ms = int(parsed.get("last_synced_ms", 0))
 	store_url = str(parsed.get("store_url", ""))
 	project = str(parsed.get("project", ""))
+	mirror = str(parsed.get("mirror", ""))
 
 
 static func _info(entry: Dictionary) -> Dictionary:
@@ -145,7 +147,7 @@ static func _clash(raw) -> Variant:
 
 
 func to_dictionary() -> Dictionary:
-	var out := {"store_url": store_url, "project": project, "cursor": cursor, "last_synced_ms": last_synced_ms, "files": [], "tree": [], "queue": [], "mine": mine, "ignored": ignored, "behind": behind, "uploads": uploads, "stat": stat, "used": used}
+	var out := {"store_url": store_url, "project": project, "mirror": mirror, "cursor": cursor, "last_synced_ms": last_synced_ms, "files": [], "tree": [], "queue": [], "mine": mine, "ignored": ignored, "behind": behind, "uploads": uploads, "stat": stat, "used": used}
 	for path in files:
 		out["files"].append(files[path])
 	for path in tree:

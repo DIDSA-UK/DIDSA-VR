@@ -77,12 +77,20 @@ func heard(address: String, health: Dictionary) -> void:
 		return
 	var name := names.name_of(address)
 	if names.damaged and names.knows_address(address) and names.id_of(name) == str(health["store_id"]):
-		names.name_store(address, name, str(health["store_id"])) # the last good tables have it right: written again
+		if names.bad_file:
+			names.name_store(address, name, str(health["store_id"])) # the last good tables have it right: written again
+		_settle()
 	if names.remember(address, str(health["store_id"])):
 		if StoreNames.same(_another_at, address):
 			_another_at = ""
 	else:
 		_another_at = StoreNames.clean(address)
+
+
+func _settle() -> void:
+	## After a damaged table: over once every server's store is in it again.
+	if names.damaged and main.server_entries().all(func(s: Dictionary) -> bool: return str(s.get("store_url", "")) == "" or names.knows_address(str(s["store_url"]))):
+		names.settled()
 
 
 func is_another_store() -> bool:
@@ -99,6 +107,13 @@ func to_check() -> String:
 	return ""
 
 
+func _own_key_for(server: Dictionary, to: String) -> String:
+	## The store's own key, for the server's own address: only when the store is on that machine already. A key made for another machine is not sent to this one to find out.
+	var there: Dictionary = ServerAddress.split(str(server.get("store_url", "")))
+	var here: Dictionary = ServerAddress.split(to)
+	return str(server.get("store_key", "")) if not there.is_empty() and not here.is_empty() and str(there["host"]).to_lower() == str(here["host"]).to_lower() else ""
+
+
 func offer() -> String:
 	## The address "Use the server's address" would move to, "" when there is nothing to offer: the store in use is at the server's own address already or was never able to say
 	## which one it is, or the server lists none.
@@ -106,7 +121,7 @@ func offer() -> String:
 	if server.is_empty() or main.store_url == "" or to_check() != "" or names.id_of(names.name_of(main.store_url)) == "":
 		return ""
 	var own := ServerExtras.own_address("store", main.backend_url, main.server_health)
-	return "" if own == "" or StoreNames.same(own, main.store_url) or _key(server, own, str(server["store_key"])) == "" else own
+	return "" if own == "" or StoreNames.same(own, main.store_url) or _key(server, own, _own_key_for(server, own)) == "" else own
 
 
 # --- plans --------------------------------------------------------------------------------------------------------------------------------
@@ -147,6 +162,7 @@ func _name_and_save(server_id: String, address: String, checked: Dictionary, yes
 	if StoreNames.same(_another_at, address):
 		_another_at = ""
 	var result: Dictionary = save.call()
+	_settle()
 	main.store_renamed() # (also when that could not be saved: the name is written, and must not wait for a restart)
 	if result["ok"] and yes and str(checked.get("note", "")) != "":
 		result["message"] = ("%s %s" % [result["message"], checked["note"]]).strip_edges()
@@ -156,6 +172,8 @@ func _name_and_save(server_id: String, address: String, checked: Dictionary, yes
 
 func _unchanged(server_id: String, store_url: String) -> bool:
 	## Whether the server's store is still what it was when the plan was made.
+	if server_id == main.active_server_id and StoreNames.same(main.store_url, store_url):
+		return true
 	return StoreNames.same(str(main.server_store.find(server_id).get("store_url", "")), store_url)
 
 
@@ -170,9 +188,9 @@ func plan_move() -> Dictionary:
 	var server: Dictionary = main.server_store.find(main.active_server_id)
 	var id := str(server["id"])
 	var from := str(server["store_url"])
-	var own_key := str(server["store_key"])
+	var own_key := _own_key_for(server, to)
 	var to_key := _key(server, to, own_key)
-	var check: Dictionary = await mover.check_move(from, _key(server, from, own_key), to, to_key)
+	var check: Dictionary = await mover.check_move(from, _key(server, from, str(server["store_key"])), to, to_key)
 	if not check["ok"]:
 		return _refused(str(check["message"]))
 	var question := str(check["question"])
@@ -243,12 +261,11 @@ func _checked_plan(id: String, address: String, replaced: String, checked: Dicti
 
 func plan_check() -> Dictionary:
 	## "Check this storage": another store answers at the address in use than the one its projects here were made for.
-	var server: Dictionary = main.server_store.find(main.active_server_id)
-	if server.is_empty():
-		return _refused("Only the storage of a server saved on this headset can be checked.")
-	var id := str(server["id"])
-	var url := str(server["store_url"])
-	var checked: Dictionary = await mover.check_address(url, _key(server, url, str(server["store_key"])))
+	var id: String = main.active_server_id # (secrets.cfg's too: only the name is written)
+	var url: String = main.store_url
+	if id == "" or url == "":
+		return _refused("No storage is in use.")
+	var checked: Dictionary = await mover.check_address(url, main._key_for_use("store"))
 	if checked["id"] == "":
 		return _refused("Storage at %s gave no answer that tells, so nothing was changed. Try again." % url)
 	return _checked_plan(id, url, url, checked, func() -> Dictionary: return _done(true, "Checked.")) # (the address stays: there is nothing to save but the name)

@@ -15,7 +15,8 @@ const FOLDER := CloudPaths.FOLDER_NAME ## the name of a store known only by a fo
 
 
 static func find(state_base: String, root: String, name_in_use: String, in_use_knows: Callable) -> Array:
-	## [{name, project, state_dir, mirror, recorded, files: [paths that can be sent], gone: [paths whose file is not in the folder any more]}], in a steady order.
+	## [{name, project, state_dir, mirror, recorded, files: [paths that can be sent], gone: [paths whose file is not in the folder any more],
+	## away: the project's folder is not there}], in a steady order.
 	## `in_use_knows` (project) -> bool: the store in use has a project of that name here or on the server, so a folder the two share is looked at by its own sync.
 	var out: Array = []
 	var seen := {} # mirror folder -> true
@@ -30,6 +31,8 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 		return [int(a.store_url.begins_with(FOLDER)), a.store_url, a.project] < [int(b.store_url.begins_with(FOLDER)), b.store_url, b.project])
 	for state in states:
 		var mirror := CloudPaths.mirror_dir(root, state.store_url, state.project)
+		if state.mirror != "" and state.mirror != mirror and not CloudFiles.list_files(state.mirror).is_empty(): # made before the folder of local copies was changed
+			mirror = state.mirror
 		var ours: bool = name_in_use != "" and state.dir.get_file() == CloudPaths.state_dir(name_in_use, state.project, state_base).get_file()
 		var shared: bool = name_in_use != "" and mirror == CloudPaths.mirror_dir(root, name_in_use, state.project)
 		if ours or (shared and bool(in_use_knows.call(state.project))) or (state.store_url.begins_with(FOLDER) and seen.has(mirror)):
@@ -44,23 +47,24 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 			continue
 		files.sort()
 		gone.sort()
-		out.append({"name": state.store_url, "project": state.project, "state_dir": state.dir, "mirror": mirror, "recorded": not state.store_url.begins_with(FOLDER), "files": files, "gone": gone})
-	# Folders with no record at all. Those of the store in use are left out: its own projects are looked at when they are opened.
+		out.append({"name": state.store_url, "project": state.project, "state_dir": state.dir, "mirror": mirror, "recorded": not state.store_url.begins_with(FOLDER), "files": files, "gone": gone, "away": not DirAccess.dir_exists_absolute(mirror)})
+	# Folders with no record at all. Those of projects of the store in use are left out: they are looked at when the project is opened.
 	var hosts := DirAccess.open(root)
 	if hosts == null:
 		return out
 	for host in hosts.get_directories():
-		if host.begins_with(".") or (name_in_use != "" and host == CloudPaths.host_folder(name_in_use)):
+		if host.begins_with("."):
 			continue
+		var in_use: bool = name_in_use != "" and host == CloudPaths.host_folder(name_in_use)
 		for project_name in DirAccess.get_directories_at(root.path_join(host)):
 			var mirror := root.path_join(host).path_join(project_name)
-			if project_name.begins_with(".") or seen.has(mirror):
+			if project_name.begins_with(".") or seen.has(mirror) or (in_use and bool(in_use_knows.call(project_name))):
 				continue
 			var found := CloudFiles.list_files(mirror).keys()
 			if found.is_empty():
 				continue
 			found.sort()
-			out.append({"name": FOLDER + host, "project": project_name, "state_dir": CloudPaths.state_dir(FOLDER + host, project_name, state_base), "mirror": mirror, "recorded": false, "files": found, "gone": []})
+			out.append({"name": FOLDER + host, "project": project_name, "state_dir": CloudPaths.state_dir(FOLDER + host, project_name, state_base), "mirror": mirror, "recorded": false, "files": found, "gone": [], "away": false})
 	return out
 
 

@@ -20,7 +20,9 @@ const ServerStore := preload("res://scripts/landing/server_store.gd")
 
 var at := {}
 var ids := {}
-var damaged := false ## the file was there and is no use: the tables are those of the last good start (or empty), and the next change replaces it
+var damaged := false ## the file was lost once: the tables are those of the last good start (or empty), so an address they do not know may have had a name. Kept in the
+	## file until settled(), so that one server's answer does not cancel the doubt about another's
+var bad_file := false ## the file is no use, and the next change replaces it
 var filed := Callable() ## () -> the names this headset has any sync state for (cloud_manager.gd), a store that never said its ID included
 var _unreadable := false ## the file is there but could not be read: it is not written over
 
@@ -38,6 +40,7 @@ func load_from_disk() -> void:
 	ids = {}
 	_unreadable = false
 	damaged = false
+	bad_file = false
 	var there := FileAccess.file_exists(path())
 	if there:
 		var file := FileAccess.open(path(), FileAccess.READ)
@@ -53,6 +56,7 @@ func load_from_disk() -> void:
 	var had := _read(last_good_path())
 	if (there or had) and not _unreadable:
 		damaged = true
+		bad_file = true
 		push_warning("DIDSA VR: %s is damaged or gone" % path())
 
 
@@ -64,6 +68,7 @@ func _read(from: String) -> bool:
 		return false
 	at = _texts((json.data as Dictionary).get("at"))
 	ids = _texts((json.data as Dictionary).get("ids"))
+	damaged = bool((json.data as Dictionary).get("damaged", false))
 	return true
 
 
@@ -185,15 +190,28 @@ func name_store(address: String, name: String, id: String) -> String:
 	next_at[url] = name
 	if owner == "" and id != "":
 		next_ids[name] = id
-	if next_at == at and next_ids == ids and not damaged:
+	if next_at == at and next_ids == ids and not bad_file:
 		return ""
 	if _unreadable:
 		return "%s can't be read, so it is not written over" % path()
-	if not damaged and FileAccess.file_exists(path()) and not FileAccess.file_exists(last_good_path()): # (the first change since the table was made)
+	if not bad_file and FileAccess.file_exists(path()) and not FileAccess.file_exists(last_good_path()): # (the first change since the table was made)
 		CloudFiles.write_bytes_atomic(last_good_path(), FileAccess.get_file_as_bytes(path()))
-	var error := CloudFiles.write_bytes_atomic(path(), JSON.stringify({"at": next_at, "ids": next_ids}, "\t").to_utf8_buffer())
+	var error := _write(next_at, next_ids, damaged)
 	if error == "":
 		at = next_at
 		ids = next_ids
-		damaged = false
+		bad_file = false
 	return error
+
+
+static func _write(next_at: Dictionary, next_ids: Dictionary, doubt: bool) -> String:
+	var tables := {"at": next_at, "ids": next_ids}
+	if doubt:
+		tables["damaged"] = true
+	return CloudFiles.write_bytes_atomic(path(), JSON.stringify(tables, "\t").to_utf8_buffer())
+
+
+func settled() -> void:
+	## Every store in use on this headset is in the tables again: nothing is in doubt any more.
+	if damaged and not bad_file and _write(at, ids, false) == "":
+		damaged = false

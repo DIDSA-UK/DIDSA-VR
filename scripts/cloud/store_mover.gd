@@ -218,7 +218,10 @@ func check_hand_over(name: String, url: String, key: String) -> Dictionary:
 			return no.call("Those changes are for the storage at %s, which is another one and answers. Nothing was changed. Use that address to send them." % other)
 		match same:
 			Same.YES:
-				proved = proved or its_id in ["", there["id"]]
+				if its_id == there["id"]:
+					proved = true
+				else: # that it is reached there now does not say that the changes were made for it: it may have been set up anew since
+					lines.append("%s reaches this storage now." % other)
 			Same.ANOTHER:
 				lines.append("%s answers just now, as another storage than this one." % other)
 			_:

@@ -9,7 +9,7 @@ var stores := {} ## address -> fake store
 var servers := {} ## address -> {key, services}
 var down := {} ## address -> true: does not answer
 var asked: Array = [] ## [{url, address, key, method}]
-var slow := false ## each answer takes a frame
+var slow := 0 ## how many frames each answer takes
 
 
 func _store_at(url: String) -> String:
@@ -20,7 +20,7 @@ func _store_at(url: String) -> String:
 
 
 func request(method: String, url: String, headers: Dictionary, body: PackedByteArray) -> Dictionary:
-	if slow:
+	for i in slow:
 		await Engine.get_main_loop().process_frame
 	var address := _store_at(url)
 	asked.append({"url": url, "address": address, "key": str(headers.get("X-API-Key", "")), "method": method})
@@ -31,7 +31,7 @@ func request(method: String, url: String, headers: Dictionary, body: PackedByteA
 
 func health(url: String, key: String) -> Dictionary:
 	if servers.has(url):
-		if slow:
+		for i in slow:
 			await Engine.get_main_loop().process_frame
 		asked.append({"url": url, "address": url, "key": key, "method": "GET"})
 		if down.has(url):
