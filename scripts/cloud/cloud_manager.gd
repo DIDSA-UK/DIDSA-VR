@@ -208,6 +208,7 @@ func project(project_name: String) -> CloudProject:
 				if rel != "":
 					out.append(rel)
 		return out
+	p.store_known = func() -> bool: return names != null and names.id_of(state.store_url) != ""
 	p.which_store = func(health: Dictionary) -> String: return str(which_store.call(state.store_url, client.base_url, health)) if which_store.is_valid() else ""
 	p.changed.connect(func() -> void: changed.emit())
 	_projects[project_name] = p
@@ -270,18 +271,25 @@ func all_project_names() -> Array:
 func create_project(project_name: String) -> Dictionary:
 	if not is_configured():
 		return {"ok": false, "error": "No project store is set up for this server (Servers page)."}
-	var client := CloudStoreClient.new(transport, store_url, store_key, device_name())
-	if which_store.is_valid():
-		var name := store_name
-		var health: Dictionary = await client.health()
-		var other := str(which_store.call(name, client.base_url, health["json"])) if health["ok"] else ""
-		if other != "":
-			return {"ok": false, "error": other}
-	var answer: Dictionary = await client.create_project(project_name)
+	var answer: Dictionary = await _create(project_name)
 	if not answer["ok"]:
 		return {"ok": false, "error": "The project store: %s" % answer["message"]}
 	await refresh_projects()
 	return {"ok": true, "error": ""}
+
+
+func _create(project_name: String) -> Dictionary:
+	## Makes the project on the store in use, unless another one answers there now (or none does). {ok, message}.
+	var client := CloudStoreClient.new(transport, store_url, store_key, device_name())
+	if which_store.is_valid():
+		var name := store_name
+		var health: Dictionary = await client.health()
+		if not health["ok"]:
+			return health
+		var other := str(which_store.call(name, client.base_url, health["json"]))
+		if other != "":
+			return {"ok": false, "message": other}
+	return await client.create_project(project_name)
 
 
 func open_project(project_name: String) -> Dictionary:
@@ -502,7 +510,7 @@ func _hand_over_project(entry: Dictionary, same_store: bool, for_store: String) 
 		if project_name != out["project"] and CloudPaths.safe_segment(project_name).to_lower() == folder: # one folder on a headset, so one would be filled with the other's files
 			return stay.call("the storage has a project called %s, which would have the same folder on this headset. Rename one of them" % project_name)
 	if not there.has(out["project"]):
-		var made: Dictionary = await CloudStoreClient.new(transport, store_url, store_key, device_name()).create_project(out["project"])
+		var made: Dictionary = await _create(out["project"])
 		if not made["ok"]:
 			return stay.call("it could not be made on the storage (%s)" % made["message"])
 		if store_name != for_store:

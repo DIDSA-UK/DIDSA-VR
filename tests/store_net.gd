@@ -10,6 +10,7 @@ var servers := {} ## address -> {key, services}
 var down := {} ## address -> true: does not answer
 var asked: Array = [] ## [{url, address, key, method}]
 var swap_after: Array = [] ## [part of a url, address, fake store]: from the first answer to such a request on, that store answers at that address
+var fail_after: Array = [] ## [part of a url, part of another, status]: after the first answer to the one, the next request to the other is answered with that status
 var slow := 0 ## how many frames each answer takes
 
 
@@ -31,6 +32,9 @@ func request(method: String, url: String, headers: Dictionary, body: PackedByteA
 	if not swap_after.is_empty() and swap_after[0] in url:
 		stores[swap_after[1]] = swap_after[2]
 		swap_after = []
+	if not fail_after.is_empty() and fail_after[0] in url:
+		stores[address].fail_next(fail_after[1], fail_after[2])
+		fail_after = []
 	return answer
 
 

@@ -937,17 +937,39 @@ func in_between() -> void:
 	net.down.erase(OLD)
 	await p.sync(true)
 	check("...and with the right one back, after a time with none, all are refreshed", ["A.didsa", "B.didsa"].all(func(path: String) -> bool: return FileAccess.get_file_as_string(p.abs_path(path)) == "newer, version 2") and p.online == true and p.state.cursor != "")
+	# a download that fails does not hold up the sending; one after which the store does not answer is named again
+	one.put_direct("Gearbox", "B.didsa", "version 3", "Phone")
+	write("A.didsa", "a small save")
+	one.fail_next("/files/B.didsa", 500)
+	await p.sync(true)
+	check("a file that can't be fetched does not hold up what is to be sent", on_store("A.didsa") == "a small save" and p.state.queue.is_empty())
+	one.put_direct("Gearbox", "B.didsa", "version 4", "Phone")
+	one.put_direct("Gearbox", "A.didsa", "a version 4", "Phone")
+	net.fail_after = ["/files/", "/health", 502]
+	await p.sync(true)
+	await p.sync(true)
+	check("the store gives no answer after a download: both files are refreshed at the next sync", FileAccess.get_file_as_string(p.abs_path("A.didsa")) == "a version 4" and FileAccess.get_file_as_string(p.abs_path("B.didsa")) == "version 4")
+	one.put_direct("Gearbox", "A.didsa", "a version 5", "Phone")
+	write("A.didsa", "mine")
+	await p.sync(true)
+	net.fail_after = ["/files/", "/health", 404]
+	var taken: Dictionary = await p.resolve({"A.didsa": Project.TAKE_THEIRS})
+	check("...nor is Take theirs taken for a delete", not taken["ok"] and FileAccess.get_file_as_string(p.abs_path("A.didsa")) == "mine" and p.state.queue.has("A.didsa"))
+	taken = await p.resolve({"A.didsa": Project.TAKE_THEIRS})
+	await p.sync(true)
+	check("...which works the next time", taken["ok"] and FileAccess.get_file_as_string(p.abs_path("A.didsa")) == "a version 5")
 	# the check itself is not answered
 	write("A.didsa", "a unsent")
-	two.put_direct("Gearbox", "A.didsa", "of another store, version 2")
+	for n in 4:
+		two.put_direct("Gearbox", "A.didsa", "of another store, version 5")
 	two.fail_next("/health", 502)
 	net.swap_after = ["/changes", OLD, two]
 	net.asked.clear()
 	await p.sync(true)
-	check("the check is not answered right before sending: nothing is sent", net.writes().is_empty() and two.version_of("Gearbox", "A.didsa") == 2 and on_store("A.didsa", two) == "of another store, version 2" and p.state.queue.has("A.didsa"))
+	check("the check is not answered right before sending: nothing is sent", net.writes().is_empty() and two.version_of("Gearbox", "A.didsa") == 5 and on_store("A.didsa", two) == "of another store, version 5" and p.state.queue.has("A.didsa"))
 	net.stores[OLD] = one
 	await p.sync(true)
-	check("...and it goes at the next sync", on_store("A.didsa") == "a unsent" and one.version_of("Gearbox", "A.didsa") == 3)
+	check("...and it goes at the next sync", on_store("A.didsa") == "a unsent" and one.version_of("Gearbox", "A.didsa") == 6)
 	# a change handed over while the same file is being downloaded
 	one.put_direct("Gearbox", "Big.didsa", "big, from the store")
 	await p.sync()
@@ -969,6 +991,11 @@ func in_between() -> void:
 	Rig.CloudFiles.write_bytes_atomic(base + "/kept/a.DIDSA", "other letters".to_utf8_buffer())
 	said = Elsewhere.hand_over(source, p, false)
 	check("a name that differs only in capital letters is not handed over", "capital letters" in str(said["stayed"].get("a.DIDSA", "")) and not p.state.queue.has("a.DIDSA") and source.state.queue.has("a.DIDSA"))
+	p.state.tree["Parts/a.didsa"] = {"path": "Parts/a.didsa", "version": 1, "sha256": "x", "size": 1, "modified_at": "", "modified_by": "", "part_id": null}
+	Rig.CloudFiles.write_bytes_atomic(base + "/kept/parts/b.didsa", "in the other folder".to_utf8_buffer())
+	said = Elsewhere.hand_over(source, p, false, -1, ["parts/b.didsa"])
+	check("...nor one in a folder that does", said["handed"].is_empty() and "capital letters" in str(said["stayed"].get("parts/b.didsa", "")))
+	p.state.tree.erase("Parts/a.didsa")
 	# cut off after the queue entry, and changed again since
 	Rig.CloudFiles.write_bytes_atomic(base + "/kept/New.didsa", "new, first".to_utf8_buffer())
 	Elsewhere.hand_over(source, p, false, 1, ["New.didsa"])
@@ -984,6 +1011,17 @@ func in_between() -> void:
 	Rig.CloudFiles.write_bytes_atomic(CloudPaths.mirror_dir(base + "/DIDSA-Cloud", other.store_url, "gearBOX") + "/X.didsa", "x".to_utf8_buffer())
 	DirAccess.remove_absolute(base + "/state/kept/state.json")
 	var result: Dictionary = await main.cloud.hand_over("http://192.168.1.77:8200", false)
+	other.project = "Fresh"
+	other.dir = CloudPaths.state_dir(other.store_url, "Fresh", base + "/state")
+	other.save()
+	Rig.CloudFiles.write_bytes_atomic(CloudPaths.mirror_dir(base + "/DIDSA-Cloud", other.store_url, "Fresh") + "/X.didsa", "x".to_utf8_buffer())
+	net.swap_after = ["/projects", OLD, two]
+	var fresh_one: Dictionary = await main.cloud.hand_over(other.store_url, false)
+	check("another store since the question was asked: no project is made on it", fresh_one["handed"] == 0 and not two.projects.has("Fresh") and not one.projects.has("Fresh"))
+	net.stores[OLD] = one
+	Rig.wipe(other.dir)
+	Rig.wipe(CloudPaths.mirror_dir(base + "/DIDSA-Cloud", other.store_url, "Fresh"))
+	main.cloud.look_elsewhere()
 	check("a project that differs only in capital letters is not made beside the other", result["handed"] == 0 and "same folder" in str(result["stayed"]) and not one.projects.has("gearBOX") and main.cloud.elsewhere_count() == 1)
 	await stop()
 

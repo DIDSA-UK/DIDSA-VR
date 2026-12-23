@@ -50,6 +50,8 @@ var clock := Callable() ## () -> unix time in ms (tests set it)
 var online: Variant = null ## null: not tried yet, true, false
 var auth_failed := false
 var which_store := Callable() ## (health: Dictionary) -> String: why nothing may go to or come from the store that answers, "" when it is the project's own (store_settings.gd)
+var store_known := Callable() ## () -> bool: the store's ID was learnt, so its /health has answered before
+var _unsure := false ## the store gave no answer to which one it is, right after a download
 var other_store := "" ## what it said last: not "", and the project is stopped
 var problems := {} ## path -> why the store would not take it (memory only; cleared by "Sync now")
 var unsent_missing: Array = [] ## queued saves whose mirror file is gone (the warning)
@@ -195,12 +197,15 @@ func scan() -> Dictionary:
 
 func _ask_which() -> Dictionary:
 	## The store's /health, asked now: another one may have been put at the address since the last request, also in the middle of a sync. `other_store` says what came of it
-	## ("" too for a store that does not say which it is). No answer: it is not known, so the callers wait, as for a store that can't be reached.
+	## ("" too for a store that does not say which it is). No answer: it is not known, so the callers wait, as for a store that can't be reached; but one that never gave its ID
+	## is not held up by a /health that does not work.
 	if not which_store.is_valid():
 		return {"ok": true}
 	var health: Dictionary = await client.health()
 	if health["ok"]:
 		other_store = str(which_store.call(health["json"]))
+	elif health["kind"] != "unreachable" and store_known.is_valid() and not store_known.call():
+		return {"ok": true}
 	return health
 
 
@@ -288,11 +293,10 @@ func _pull(report: Dictionary) -> String:
 		_set_tree(listing["json"].get("files", []))
 	elif (since != state.cursor or not latest.is_empty()) and await _stopped(report):
 		return "error"
-	online = true # (it was false until now after a time without the store)
+	_unsure = false
 	await _apply_changes(latest, held, report)
-	if other_store != "" or online == false: # cut off in the middle: the cursor stays, so what was not refreshed is named again
-		report["error"] = other_store
-		report["reachable"] = online != false
+	if other_store != "" or _unsure: # cut off in the middle: the cursor stays, so what was not refreshed is named again
+		report["error"] = other_store if other_store != "" else "The project store stopped answering in the middle. The rest comes with the next sync."
 		return "error"
 	state.cursor = since
 	state.save()
@@ -360,6 +364,8 @@ func _apply_changes(latest: Dictionary, held: Dictionary, report: Dictionary) ->
 			if not _mirror_clean(path):
 				continue # changed here since the scan: the next scan queues it
 			var fetched := await _download(path)
+			if other_store != "" or _unsure:
+				return
 			if fetched["ok"]:
 				report["refreshed"].append(path)
 		else:
@@ -384,6 +390,7 @@ func _download(path: String) -> Dictionary:
 	online = true
 	var health := await _ask_which() # (after it: what came is thrown away unless it is this store that answers)
 	if not health["ok"]:
+		_unsure = true
 		if health["kind"] == "unreachable":
 			online = false
 		return health
@@ -884,7 +891,7 @@ func _take_theirs(path: String, clash, result: Dictionary, as_copy: bool) -> Str
 		if other_store != "":
 			return other_store
 		if not health["ok"]:
-			got = health
+			return "Taking theirs needs the project store, and it stopped answering. Try again."
 		if not got["ok"]:
 			if got["kind"] == "unreachable":
 				online = false
