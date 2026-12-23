@@ -507,5 +507,5 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 
 - **Built:** `scripts/landing/server_extras.gd` (the rules), `main.find_extras()`, the Servers page (one address and key, a line per server, Relay / Hub / Store behind **Advanced**), pairing again keeps a known
   server's extras. How it works: `docs/servers.md`, "One address, one key". A saved store address is never changed by itself, so its folder and unsent changes stay.
-- **Verified:** `tests/ci.sh` (7461 SMOKE lines, no failures); `tests/ci_one_server.sh` against DIDSA-CAD's `docker compose` (main at `ea9a247`), with the store on the server's key and on its own.
+- **Verified:** `tests/ci.sh` (7481 SMOKE lines, no failures); `tests/ci_one_server.sh` against DIDSA-CAD's `docker compose` (main at `ea9a247`), with the store on the server's key and on its own.
 - **Not verified:** a headset, a tunnel, a Pi; the browser relay live (its image could not be built where this was done). Moving existing projects to the new address is H3.
