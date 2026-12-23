@@ -175,27 +175,39 @@ func filed_in(folder: String) -> void:
 func file_old_record(folder: String, wanted: String) -> void:
 	## A record from before folders were kept is about one folder, and does not say which: `folder`, the one in use, unless none of its files are there and it only stands in
 	## for `wanted` (Documents, without access to it just now). Written at once, for the folder may change before anything else is.
-	if mirror != "" or (files.is_empty() and queue.is_empty()):
+	if mirror != "" or (files.is_empty() and queue.is_empty() and ignored.is_empty()):
 		return
-	mirror = folder if folder == wanted or (files.keys() + queue.keys()).any(func(path: String) -> bool: return FileAccess.file_exists(folder.path_join(path))) else wanted
+	mirror = folder if folder == wanted or (files.keys() + queue.keys() + ignored.keys()).any(func(path: String) -> bool: return FileAccess.file_exists(folder.path_join(path))) else wanted
 	save()
 
 
 func known_from_elsewhere(path: String, sha: String) -> bool:
 	## A file this folder has no record of, with the very bytes of one in a folder before it (the user moved the files by hand): what is known of it goes with it. An unsent
-	## save keeps the version it was based on, and is no longer waiting there; a copy of a version of the store is that version here too.
+	## save keeps the version it was based on, and is no longer waiting there; one kept local only stays so; a copy of a version of the store is that version here too, as long
+	## as this folder is still to be compared with the whole store (no cursor): later, an old copy put here would never be refreshed, so it is asked about like any other file.
 	for folder in former:
 		var there = former[folder]["queue"].get(path)
 		if there != null and str(there["sha"]) == sha:
 			queue[path] = there
 			former[folder]["queue"].erase(path)
 			return true
+		if str(former[folder]["ignored"].get(path, "")) == sha:
+			ignored[path] = sha
+			return true
+	if cursor != "":
+		return false
 	for folder in former:
 		var synced = former[folder]["files"].get(path)
 		if synced != null and str(synced["sha256"]) == sha:
 			files[path] = (synced as Dictionary).duplicate()
 			return true
 	return false
+
+
+func forget_waiting(folder: String) -> void:
+	## The user says that what waits in that folder need not be counted (the files are gone, say). What is still there is found again when the folder is used.
+	if former.has(folder):
+		former[folder]["queue"] = {}
 
 
 func waiting_in_other_folders() -> Dictionary:

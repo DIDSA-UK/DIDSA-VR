@@ -1142,6 +1142,12 @@ func entries() -> Array:
 	return out
 
 
+func forget_waiting(folder: String) -> void:
+	state.forget_waiting(folder)
+	state.save()
+	changed.emit()
+
+
 static func other_folder_text(folder: String, paths: Array) -> String:
 	## `folder` is a project's, <the setting>/<server>/<project>; the setting is what the user can change.
 	var one := paths.size() == 1

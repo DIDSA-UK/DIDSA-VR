@@ -112,7 +112,8 @@ Take theirs are not unsent: they stay where they are. The order: the queue entry
 **The folder of local copies can change** (the setting, or a run without access to Documents), and files stay where they were. The private state keeps a record for each folder (`mirror`,
 `former` in `cloud_state.gd`): what each file there was at its last sync, and what is unsent. So an old copy in a folder gone back to is refreshed, never sent as a change of the newest
 version. What is unsent in another folder stays there: it is counted as waiting, the tablet names the folder to set, and it is sent when that folder is used again (a clash, if the store
-has a newer version by then). It is not copied between folders. The setting is not changed while a project is syncing.
+has a newer version by then). It is not copied between folders; files the user moves by hand keep what is known of them, as long as their bytes are the same (one moved and also changed
+before the project is opened is asked about). "Stop counting" on the tablet ends the count of a folder whose files are gone. The setting is not changed while a project is syncing.
 
 ## Differences from the scope, and why
 
