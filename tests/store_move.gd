@@ -1,0 +1,528 @@
+extends SceneTree
+## H4, the whole app (main.tscn, the Servers page's own buttons, no backend): a headset set up with the store at port 8200 goes over to the server's one address, with everything a
+## headset can hold (a queued save, changes made by hand in the folder, a "mine" copy, a clash, a half-finished large upload, an open project), stopped between the two writes, the old
+## address silent, a copy, another store with the same project, an older store; the ways round the button (a pairing code with another `p`, an address typed, Remove store); a store set
+## up anew; and unsent work kept for another store, listed and sent. The stores are tests/fake_project_store.gd behind tests/store_net.gd.
+## NOT covered: a headset, a real press; the real stack is tests/e2e_one_server.gd.
+## Run: "$GODOT" --headless --path . --script res://tests/store_move.gd  (see tests/README.md)
+
+const Rig := preload("res://tests/cloud_rig.gd")
+const FakeStore := preload("res://tests/fake_project_store.gd")
+const StoreNet := preload("res://tests/store_net.gd")
+const Client := preload("res://scripts/cloud/cloud_store_client.gd")
+const Project := preload("res://scripts/cloud/cloud_project.gd")
+const Payload := preload("res://scripts/landing/pairing_payload.gd")
+const StoreNames := preload("res://scripts/cloud/store_names.gd")
+const ServerStore := preload("res://scripts/landing/server_store.gd")
+
+const PI := "http://192.168.1.5:8000"
+const OLD := "http://192.168.1.5:8200"
+const NEW := PI + "/store"
+const ONE := "store-one-aaaa"
+const TWO := "store-two-bbbb"
+const SERVERS := "user://servers_move_test.cfg"
+const SETTINGS := "user://settings_move_test.cfg"
+
+var base := ProjectSettings.globalize_path("user://cloud_test/move")
+var main
+var net: StoreNet
+var one: FakeStore
+
+
+func check(what: String, ok: bool) -> void:
+	print("SMOKE ", what, ": ", ok)
+
+
+func frames(count: int = 3) -> void:
+	for i in count:
+		await process_frame
+
+
+func store(id: String, instance: String) -> FakeStore:
+	var fake := FakeStore.new()
+	fake.store_id = id
+	fake.instance = instance
+	return fake
+
+
+func start() -> void:
+	## The app is started (again), on what is on the disk.
+	main = load("res://scenes/main.tscn").instantiate()
+	main.secrets_file_path = "res://__nonexistent__.cfg"
+	main.landing_enabled = true
+	main._settings.folder_asked = true
+	main.health_override = net.health
+	main.test_server_override = func(url: String, key: String) -> Dictionary:
+		return ({"message": ""} as Dictionary).merged(await net.health(url, key), true)
+	root.add_child(main)
+	while main.cloud == null:
+		await process_frame
+	main.cloud.transport = net
+	main._settings.device_name = "Quest 3"
+	await settle()
+
+
+func stop() -> void:
+	main.queue_free()
+	await frames(2)
+
+
+func settle() -> void:
+	await frames(3)
+	for i in 200:
+		if main._looks_under_way == 0 and main._store_looks == 0 and not page()._store_busy:
+			break
+		await process_frame
+	await frames(3)
+
+
+func page() -> Node:
+	return main.landing.launcher
+
+
+func node(name: String) -> Node:
+	return page()._body.find_child(name, true, false)
+
+
+func press(name: String) -> void:
+	node(name).pressed.emit()
+	await settle()
+
+
+func servers_page() -> void:
+	page().show_page("home")
+	page().show_page("servers")
+	await settle()
+
+
+func fresh(with_store: String = OLD) -> void:
+	## A headset set up with the server and, typed, the store at its old port; storage is also on at the server's one address.
+	for path in [SERVERS, SETTINGS, StoreNames.path()]:
+		DirAccess.remove_absolute(path)
+	Rig.wipe(base)
+	var settings := ConfigFile.new()
+	settings.set_value("cloud", "folder", base + "/DIDSA-Cloud")
+	settings.save(SETTINGS)
+	net = StoreNet.new()
+	one = store(ONE, "instance-1")
+	one.key = "CAD"
+	net.stores = {OLD: one, NEW: one}
+	net.servers = {PI: {"key": "CAD", "services": {"store": "/store"}}}
+	var list := ServerStore.new()
+	list.add({"name": "Pi", "url": PI, "api_key": "CAD", "store_url": with_store, "store_key": "CAD" if with_store != "" else ""}, true)
+	await start()
+
+
+func write(path: String, text: String, project: String = "Gearbox") -> void:
+	Rig.CloudFiles.write_bytes_atomic(main.cloud.mirror_path(project).path_join(path), text.to_utf8_buffer())
+
+
+func with_project(files: Dictionary = {"A.didsa": "a v1", "B.didsa": "b v1"}) -> Project:
+	## The project "Gearbox" on the store, opened and downloaded.
+	for path in files:
+		one.put_direct("Gearbox", path, files[path])
+	await main.cloud.open_project("Gearbox")
+	for path in files:
+		await main.cloud.active.ensure_file(path)
+	await main.cloud.sync_active() # (which saves what was downloaded, as the timer does)
+	return main.cloud.active
+
+
+func entry() -> Dictionary:
+	var list := ServerStore.new()
+	list.load_from_disk()
+	return list.current()
+
+
+func on_store(path: String, fake: FakeStore = one, project: String = "Gearbox") -> String:
+	return fake.file_bytes(project, path).get_string_from_utf8() if fake.has_file(project, path) else ""
+
+
+func tree_of(folder: String) -> Dictionary:
+	## Every file under a folder with its hash: "nothing was moved, copied or renamed".
+	var out := {}
+	for path in Rig.CloudFiles.list_files(folder):
+		out[path] = Rig.CloudFiles.hash_file(folder.path_join(path))
+	return out
+
+
+func _initialize() -> void:
+	OS.set_environment("DIDSA_SERVERS_PATH", SERVERS)
+	OS.set_environment("DIDSA_SETTINGS_PATH", SETTINGS)
+	OS.set_environment("DIDSA_RECENT_PATH", "user://recent_move_test.cfg")
+	OS.set_environment("DIDSA_CLOUD_STATE", base + "/state")
+	OS.set_environment("DIDSA_SESSION_ALLOW_LOOPBACK", "")
+	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, never_moved]:
+		await part.call()
+	for path in [SERVERS, SETTINGS, StoreNames.path()]:
+		DirAccess.remove_absolute(path)
+	Rig.wipe(base)
+	quit()
+
+
+func everything_held() -> void:
+	await fresh()
+	var p := await with_project({"A.didsa": "a v1", "B.didsa": "b v1", "C.didsa": "c v1", "D.didsa": "d v1"})
+	p.chunk_threshold = 1000
+	p.chunk_bytes = 400
+	# a "mine" copy
+	write("D.didsa", "d mine")
+	one.put_direct("Gearbox", "D.didsa", "d theirs")
+	await p.sync()
+	await p.resolve({"D.didsa": Project.TAKE_THEIRS})
+	# a clash, a half-finished large upload, a queued save, a change nothing has looked at
+	write("C.didsa", "c mine")
+	p.scan()
+	one.put_direct("Gearbox", "C.didsa", "c theirs", "Phone")
+	await p.sync()
+	write("Big.step", "x".repeat(3000))
+	p.scan()
+	one.die_after(4) # health, the session, two chunks; then the connection goes
+	var big: Dictionary = await p._upload_chunked("Big.step", 3000, Rig.CloudFiles.hash_file(p.abs_path("Big.step")))
+	one.offline = false
+	one._die_in = -1
+	check("(a large upload is half finished)", not big["ok"] and p.state.uploads.has("Big.step") and one.chunks_received > 0)
+	write("A.didsa", "a queued")
+	p.scan()
+	write("New.didsa", "dropped in by hand")
+	p.state.save()
+
+	await servers_page()
+	check("the button is offered under Advanced, saying where to", node("StoreMove") != null and main.store_settings.offer() == NEW)
+	var folder: String = main.cloud.mirror_path("Gearbox")
+	var before := tree_of(base + "/DIDSA-Cloud")
+	var states := DirAccess.get_directories_at(base + "/state")
+	net.asked.clear()
+	var received := one.chunks_received
+	await press("StoreMove")
+	check("moved: the headset connects to the server's address, in servers.cfg too", main.store_url == NEW and main.cloud.store_url == NEW and entry()["store_url"] == NEW and main.cloud.is_configured())
+	check("...the folder, the sync state and the open project are the same ones", main.cloud.store_name == OLD and main.cloud.mirror_path("Gearbox") == folder and main.cloud.active == p and main.cloud.project("Gearbox") == p)
+	check("...nothing was moved, copied, renamed or sent", tree_of(base + "/DIDSA-Cloud") == before and DirAccess.get_directories_at(base + "/state") == states and net.writes().is_empty())
+	check("...the page says so, and the button is gone", node("StoreSaid") != null and "as they were" in node("StoreSaid").text and node("StoreMove") == null)
+	check("...the \"mine\" copy, the clash and the upload are still there", p.kept_copies() == ["D.didsa"] and p.conflicts().size() == 1 and p.state.uploads.has("Big.step"))
+	net.asked.clear()
+	await main.cloud.sync_active(true)
+	check("the clash is still asked about, and nothing is sent until it is settled", p.conflicts().size() == 1 and on_store("A.didsa") == "a v1")
+	await p.resolve({"C.didsa": Project.KEEP_MINE})
+	var report: Dictionary = await main.cloud.sync_active(true)
+	check("then everything unsent goes (%s)" % str(report["sent"]), on_store("A.didsa") == "a queued" and on_store("New.didsa") == "dropped in by hand" and on_store("C.didsa") == "c mine" and on_store("Big.step").length() == 3000 and p.state.queue.is_empty())
+	check("...once: one version each", one.version_of("Gearbox", "A.didsa") == 2 and one.version_of("Gearbox", "New.didsa") == 1 and one.version_of("Gearbox", "C.didsa") == 3 and one.version_of("Gearbox", "Big.step") == 1)
+	check("...the large upload was carried on, not begun again", one.requests_matching("POST", "/uploads/sessions").size() == 1 and one.chunks_received - received < 8)
+	check("...and nothing was asked at the old address any more", net.asked_at(OLD).is_empty() and not net.asked_at(NEW).is_empty())
+	await stop()
+	await start()
+	check("after a restart: the same address, folder and project, and nothing waiting", main.store_url == NEW and main.cloud.mirror_path("Gearbox") == folder and main.cloud.known_projects() == ["Gearbox"] and main.cloud.waiting()["to_send"] == 0 and main.cloud.elsewhere.is_empty())
+	await main.cloud.refresh_projects()
+	check("...and another project of the store opens in the same place", main.cloud.mirror_path("Second").get_base_dir() == folder.get_base_dir())
+	await stop()
+
+
+func stopped_between() -> void:
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	await servers_page()
+	var plan: Dictionary = await main.store_settings.plan_move()
+	check("asking changes nothing", plan["ok"] and plan["question"] == "" and main.store_url == OLD and entry()["store_url"] == OLD and not main.store_settings.names.knows_address(NEW))
+	# killed after the name was written, before the address
+	main.store_settings.names.name_store(NEW, OLD, ONE)
+	await stop()
+	await start()
+	check("stopped after the first write: still at the old address, with its unsent change", main.store_url == OLD and entry()["store_url"] == OLD and main.cloud.holds_unsent(OLD))
+	await servers_page()
+	await press("StoreMove")
+	check("...and the button finishes it", main.store_url == NEW and main.cloud.store_name == OLD)
+	await stop()
+	# killed after both, before anything else
+	await start()
+	await main.cloud.open_project("Gearbox")
+	check("stopped after the second write: at the new address, and the change is sent once", on_store("A.didsa") == "a unsent" and one.version_of("Gearbox", "A.didsa") == 2)
+	await stop()
+	# the address cannot be saved
+	await fresh()
+	await with_project()
+	DirAccess.remove_absolute(SERVERS)
+	DirAccess.make_dir_recursive_absolute(SERVERS)
+	await servers_page()
+	await press("StoreMove")
+	check("a list of servers that cannot be written: nothing is changed", main.store_url == OLD and main.server_store.current()["store_url"] == OLD and "nothing was changed" in page()._store_said)
+	DirAccess.remove_absolute(SERVERS)
+	await stop()
+
+
+func not_the_same() -> void:
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	for what in [["another store with a project of the same name", store(TWO, "instance-2"), "another one"], ["a copy of the store", store(ONE, "instance-2"), "is a copy"], ["an older store", store("", ""), "too old"]]:
+		what[1].key = "CAD"
+		what[1].put_direct("Gearbox", "A.didsa", "theirs")
+		net.stores[NEW] = what[1]
+		await servers_page()
+		await press("StoreMove")
+		check("%s at the server's address: nothing is changed, and it is said" % what[0], main.store_url == OLD and main.cloud.store_name == OLD and what[2] in node("StoreSaid").text and not main.store_settings.names.knows_address(NEW))
+	net.down[NEW] = true
+	await press("StoreMove")
+	check("no answer there: nothing is changed", main.store_url == OLD and "did not answer" in node("StoreSaid").text)
+	await main.cloud.sync_active(true)
+	check("...and the change still goes to its own store", on_store("A.didsa") == "a unsent")
+	await stop()
+	# an older store in use: no button
+	await fresh()
+	await stop()
+	one.store_id = ""
+	DirAccess.remove_absolute(StoreNames.path())
+	await start()
+	await servers_page()
+	check("a store that cannot say which one it is: the button is not offered", node("StoreMove") == null)
+	await stop()
+
+
+func old_address_silent() -> void:
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	net.down[OLD] = true
+	await servers_page()
+	await press("StoreMove")
+	check("the old address does not answer: it asks first, and has changed nothing", node("StoreQuestion") != null and "Is it the same one?" in node("StoreQuestionText").text and main.store_url == OLD)
+	await press("StoreCancel")
+	check("...Cancel changes nothing", main.store_url == OLD and node("StoreQuestion") == null and entry()["store_url"] == OLD)
+	await press("StoreMove")
+	await press("StoreYes")
+	await main.cloud.sync_active(true)
+	check("...Yes moves, and the unsent change goes", main.store_url == NEW and main.cloud.store_name == OLD and on_store("A.didsa") == "a unsent")
+	await stop()
+
+
+func used_before() -> void:
+	## Both addresses used before, with unsent work under each.
+	await fresh("")
+	check("(set up by the one address first)", main.store_url == NEW and main.cloud.store_name == NEW)
+	await with_project()
+	write("B.didsa", "b from the new address")
+	write("Lost.didsa", "of a project that is not listed", "Gone")
+	main.cloud.project("Gone").scan()
+	main.server_store.set_store(main.active_server_id, OLD, "CAD")
+	await stop()
+	await start()
+	await with_project()
+	write("A.didsa", "a from the old address")
+	await servers_page()
+	check("(then at the old port, under a name of its own)", main.store_url == OLD and main.cloud.store_name == OLD)
+	check("unsent work under the other address is listed, the project the store does not have too", node("Elsewhere_" + NEW.validate_node_name()) != null and "B.didsa" in node("ElsewhereText").text and "Lost.didsa" in node("ElsewhereText").text)
+	page().show_page("home")
+	check("...and the home view says so", main.cloud.elsewhere_text().begins_with("2 unsent changes"))
+	await servers_page()
+	await press("StoreMove")
+	check("moving looks there first, and says that they stay listed", node("StoreQuestion") != null and "listed on this page" in node("StoreQuestionText").text)
+	await press("StoreYes")
+	check("...then moves, and they are still listed", main.store_url == NEW and main.cloud.store_name == OLD and main.cloud.elsewhere_count() == 2)
+	await press("ElsewhereSend")
+	check("sending them asks when it is not proved", node("StoreQuestion") != null and node("StoreNo") == null)
+	await press("StoreYes")
+	await frames(5)
+	check("...the project that was missing is made, with the unsent file in it", on_store("Lost.didsa", one, "Gone") == "of a project that is not listed")
+	var p = main.cloud.project("Gearbox")
+	check("...a file that is there already is asked about", on_store("B.didsa") == "b v1" and p.conflicts().size() == 1 and p.conflicts()[0]["path"] == "B.didsa")
+	await p.resolve({"B.didsa": Project.KEEP_MINE})
+	await p.sync()
+	check("...and nothing is left behind", on_store("B.didsa") == "b from the new address" and on_store("A.didsa") == "a from the old address" and main.cloud.look_elsewhere().is_empty())
+	await stop()
+
+
+func scan_code(p_store: String, key: String = "CAD") -> void:
+	page().show_page("scan")
+	await frames(2)
+	page()._pending = Payload.parse(Payload.build("Pi", PI, "CAD", p_store, key))
+	page()._refresh_card()
+	await page()._connect_pending()
+	await settle()
+
+
+func by_code() -> void:
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	await scan_code(NEW)
+	check("pairing again with a code that names the new address: the same check, so the same folder and unsent change", main.store_url == NEW and main.cloud.store_name == OLD and main.cloud.holds_unsent(OLD) and page().page == "servers")
+	await stop()
+	# the new address is silent
+	await fresh()
+	await with_project()
+	net.down[NEW] = true
+	await scan_code(NEW)
+	check("...a code whose storage does not answer does not replace the one there is", main.store_url == OLD and entry()["store_url"] == OLD and "goes on using" in page()._store_said)
+	# only the address and key
+	await scan_code("")
+	check("...a code without a store keeps it", main.store_url == OLD)
+	# the old address is silent: asked
+	net.down = {OLD: true}
+	await scan_code(NEW)
+	check("...the old address silent: asked, and nothing saved yet", node("StoreQuestion") != null and main.store_url == OLD and entry()["store_url"] == OLD)
+	await press("StoreNo")
+	check("...No keeps the two apart: another folder, the old one kept", main.store_url == NEW and main.cloud.store_name == NEW and DirAccess.dir_exists_absolute(base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox"))
+	await stop()
+	# another store
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.cloud.deactivate()
+	main._opened_native_path = ""
+	var two := store(TWO, "instance-2")
+	two.key = "CAD"
+	two.put_direct("Gearbox", "A.didsa", "theirs")
+	net.stores[NEW] = two
+	await scan_code(NEW)
+	await main.cloud.open_project("Gearbox")
+	check("...another store: used, in a folder of its own, and is not sent the first one's changes", main.store_url == NEW and main.cloud.store_name == NEW and on_store("A.didsa", two) == "theirs")
+	await servers_page()
+	check("...which are listed", main.cloud.elsewhere_count() == 1 and "A.didsa" in node("ElsewhereText").text)
+	await press("ElsewhereSend")
+	check("...with no key left for their own storage, sending them here is asked, and says so", node("StoreQuestion") != null and "has no key for it any more" in node("StoreQuestionText").text and "another storage" in node("StoreQuestionText").text)
+	await press("StoreCancel")
+	main.server_store.add({"name": "The old one", "url": "http://192.168.1.5:8001", "api_key": "x", "store_url": OLD, "store_key": "CAD"}, true)
+	await press("ElsewhereSend")
+	check("...and with one, not sent there while their own storage answers", main.cloud.elsewhere_count() == 1 and node("StoreQuestion") == null and "Use that address to send them" in node("StoreSaid").text and on_store("A.didsa", two) == "theirs")
+	await stop()
+
+
+func type_store(url: String, key: String) -> void:
+	await servers_page()
+	if node("StoreForm") == null:
+		if node("Store_" + str(main.active_server_id)) == null:
+			await press("Advanced_" + str(main.active_server_id))
+		await press("Store_" + str(main.active_server_id))
+	page()._store_form = {"store_url": url, "store_key": key}
+	await press("StoreSave")
+
+
+func typed_and_back() -> void:
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	await type_store(NEW, "")
+	check("typing the new address by hand: the same check, the same folder", main.store_url == NEW and main.cloud.store_name == OLD and main.store_key == "CAD" and entry()["store_key"] == "")
+	await type_store(OLD, "CAD")
+	check("typing the old one again goes back, to the same folder", main.store_url == OLD and main.cloud.store_name == OLD)
+	await main.cloud.sync_active(true)
+	check("...and the change is sent once", on_store("A.didsa") == "a unsent" and one.version_of("Gearbox", "A.didsa") == 2)
+	net.down[NEW] = true
+	await type_store(NEW, "")
+	check("typing one that is known, and silent just now: its own folder still", main.store_url == NEW and main.cloud.store_name == OLD)
+	await type_store("http://192.168.1.9:8200", "CAD")
+	check("typing one that never answered is saved, as before, and says what it means", main.store_url == "http://192.168.1.9:8200" and main.cloud.store_name == main.store_url and "listed on the Servers page" in page()._store_said)
+	await stop()
+
+
+func removed() -> void:
+	await fresh()
+	var p := await with_project()
+	write("A.didsa", "a unsent")
+	await type_store(OLD, "CAD")
+	await press("Store_" + str(main.active_server_id)) if node("StoreForm") == null else null
+	await press("StoreClear")
+	check("Remove store: the server's own storage takes its place, as the same store, with the project open", main.store_url == NEW and main.cloud.store_name == OLD and main.cloud.active == p and entry()["store_url"] == NEW and entry()["store_key"] == "")
+	await main.cloud.sync_active(true)
+	check("...and the unsent change goes", on_store("A.didsa") == "a unsent")
+	await stop()
+	# the store is taken away by hand in servers.cfg: found again, but the old address has no key any more
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.server_store.set_store(main.active_server_id, "", "")
+	await stop()
+	await start()
+	await servers_page()
+	check("a found storage with the ID of a known one is not used until the user has said which it is", main.store_url == "" and node("StoreQuestion") != null and node("StoreCancel") == null and "answer the question" in main.extras_line(main.server_entries()[0]))
+	await press("StoreYes")
+	check("...Yes: the same folder and unsent change", main.store_url == NEW and main.cloud.store_name == OLD and main.cloud.holds_unsent(OLD) and entry()["store_url"] == NEW and node("StoreQuestion") == null)
+	await stop()
+
+
+func set_up_anew() -> void:
+	## Another store answers at the address in use.
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	await stop()
+	var two := store(TWO, "instance-2")
+	two.key = "CAD"
+	two.put_direct("Gearbox", "A.didsa", "another file, also version 1")
+	net.stores = {OLD: two, NEW: two}
+	await start()
+	await servers_page()
+	check("a store set up anew at the address in use is noticed, and the move is not offered", node("StoreAnother") != null and node("StoreMove") == null and main.cloud.store_name == OLD)
+	await press("StoreCheck")
+	check("Check this storage: it gets a folder of its own, and what was unsent is listed", main.store_url == OLD and main.cloud.store_name == OLD + "#" + TWO and main.cloud.mirror_path("Gearbox") != base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox" and node("StoreAnother") == null and main.cloud.elsewhere_count() == 1)
+	await main.cloud.open_project("Gearbox")
+	check("...its file is not taken for the one the change was based on", on_store("A.didsa", two) == "another file, also version 1")
+	await servers_page()
+	await press("ElsewhereSend")
+	await press("StoreYes")
+	check("sent there when the user says so: the file is asked about, not replaced", two.version_of("Gearbox", "A.didsa") == 1 and main.cloud.project("Gearbox").conflicts().size() == 1)
+	await stop()
+	await start()
+	check("...after a restart too", main.cloud.store_name == OLD + "#" + TWO and main.cloud.waiting()["clash"] == 1)
+	await servers_page()
+	await press("StoreMove")
+	check("and it can move to the one address under its own name", main.store_url == NEW and main.cloud.store_name == OLD + "#" + TWO)
+	await stop()
+
+
+func another_server() -> void:
+	## The same server at another address (its IP changed), and the old entry forgotten.
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.cloud.deactivate()
+	var moved := "http://192.168.1.77:8000"
+	net.stores = {moved + "/store": one}
+	net.servers = {moved: {"key": "CAD", "services": {"store": "/store"}}}
+	page().show_page("scan")
+	page()._pending = Payload.parse(Payload.build("Pi again", moved, "CAD"))
+	page()._refresh_card()
+	await page()._connect_pending()
+	await settle()
+	check("the same storage behind another server address: asked, since the old one cannot be", main.backend_url == moved and main.store_url == "" and node("StoreQuestion") != null)
+	await press("StoreYes")
+	await main.cloud.open_project("Gearbox")
+	check("...Yes: the same folder, and the change goes", main.cloud.store_name == OLD and on_store("A.didsa") == "a unsent")
+	await stop()
+	# a server that is forgotten leaves nothing out of sight
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.forget_server(main.active_server_id)
+	await servers_page()
+	check("a server that is forgotten: its unsent change is still listed", main.cloud.elsewhere_count() == 1 and node("ElsewhereText") != null and node("ElsewhereSend") == null)
+	await stop()
+
+
+func open_file() -> void:
+	## A file of a server project is open in the session.
+	await fresh()
+	var p := await with_project()
+	main._opened_native_path = p.abs_path("A.didsa")
+	await servers_page()
+	await press("StoreMove")
+	check("a file of the project is open: moving to the same store leaves it as it is", main.store_url == NEW and main.cloud.active == p and main.cloud.project_for_path(main._opened_native_path) == p)
+	var two := store(TWO, "instance-2")
+	two.key = "CAD"
+	net.stores["http://192.168.1.9:8200"] = two
+	await type_store("http://192.168.1.9:8200", "CAD")
+	check("...going to another store asks to close it first", main.store_url == NEW and main.cloud.active == p and "is open" in page()._store_said)
+	main._opened_native_path = ""
+	await type_store("http://192.168.1.9:8200", "CAD")
+	check("...and then goes", main.store_url == "http://192.168.1.9:8200" and main.cloud.active == null)
+	await stop()
+
+
+func never_moved() -> void:
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	await main.cloud.sync_active()
+	check("a headset that never moves: address, folder and sync as before", main.store_url == OLD and entry()["store_url"] == OLD and main.cloud.mirror_path("Gearbox") == base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox" and on_store("A.didsa") == "a unsent")
+	check("...the server's address was not asked for storage, and no key went there", net.asked_at(NEW).is_empty())
+	await stop()
