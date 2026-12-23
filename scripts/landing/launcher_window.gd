@@ -35,6 +35,7 @@ var _scan_report: Label
 var _scan_read: Label
 var _scan_step: Label ## the Scan page's one-line "what to do now": passthrough on, look at the code, confirm it
 var _scan_passthrough: Button
+var _pairings_left := 0 ## how often Cancel was pressed or the page left: the camera reads the same code again at once, so an equal `_pending` does not say it is still wanted
 var _pending: Dictionary = {} ## a pairing code that was read and is waiting for Connect / Cancel (PairingPayload.parse's result)
 var _scan_card: VBoxContainer
 var _card_test_failed := false
@@ -955,6 +956,7 @@ func _build_scan() -> void:
 
 
 func _leave_scan() -> void:
+	_pairings_left += 1
 	_pending = {}
 	_card_test_failed = false
 	if scanner != null:
@@ -1095,6 +1097,7 @@ func _refresh_card() -> void:
 
 
 func _cancel_pending() -> void:
+	_pairings_left += 1
 	_pending = {}
 	_pending_join = {}
 	_card_test_failed = false
@@ -1107,6 +1110,7 @@ func _connect_pending() -> void:
 	if _pending.is_empty():
 		return
 	var chosen := _pending
+	var left := _pairings_left
 	var result_label: Label = _scan_card.find_child("CardResult", true, false)
 	if not _card_test_failed:
 		for button in _scan_card.find_children("Card*", "Button", true, false):
@@ -1114,7 +1118,7 @@ func _connect_pending() -> void:
 		if result_label != null:
 			result_label.text = "Testing the server and the API key at %s ..." % chosen["url"]
 		var answer: Dictionary = await main.test_server(str(chosen["url"]), str(chosen["api_key"]))
-		if not is_instance_valid(self) or _pending != chosen:
+		if not is_instance_valid(self) or _pairings_left != left or _pending != chosen:
 			return # cancelled, or another code arrived, while it was asking
 		if not answer["ok"]:
 			_card_test_failed = true
@@ -1129,7 +1133,7 @@ func _connect_pending() -> void:
 	await _change_store(main.store_settings.plan_add_server.bind({"name": chosen["name"], "url": chosen["url"], "api_key": chosen["api_key"],
 		"document_session": chosen["document_session"], "relay_url": chosen["relay_url"], "relay_api_key": chosen["relay_api_key"],
 		"store_url": chosen.get("store_url", ""), "store_key": chosen.get("store_api_key", ""),
-		"hub_url": chosen.get("hub_url", ""), "hub_key": chosen.get("hub_api_key", "")}, true), _pairing_done.bind(chosen, tested), func() -> bool: return _pending == chosen)
+		"hub_url": chosen.get("hub_url", ""), "hub_key": chosen.get("hub_api_key", "")}, true), _pairing_done.bind(chosen, tested), func() -> bool: return _pairings_left == left and _pending == chosen)
 
 
 func _pairing_done(result: Dictionary, chosen: Dictionary, tested: bool) -> void:

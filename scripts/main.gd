@@ -226,6 +226,7 @@ func _ready() -> void:
 	store_settings.names.load_from_disk()
 	cloud.names = store_settings.names
 	store_settings.names.filed = cloud.filed_names
+	store_settings.names.saved = func() -> Array: return server_entries().map(func(entry: Dictionary) -> String: return str(entry.get("store_url", "")))
 	_load_servers()
 	_apply_backend()
 	_start_xr()

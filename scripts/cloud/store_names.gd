@@ -9,7 +9,7 @@ extends RefCounted
 ## another address for the same store moves, copies and renames nothing: DIDSA-CAD docs/one-server-scope.md, section 5.
 ##
 ## `servers_stores_last.json` is the file as it was at the last start that could read it (or before its second change ever): when the file itself is damaged (a battery that dies in the middle of a write), it is used
-## instead, and what it does not know is asked about (`damaged`, store_settings.gd) before anything is written over it.
+## instead, and what it does not know is asked about (in_doubt(), store_settings.gd) before anything is written over it.
 ##
 ## Every change is one atomic write, done before anything uses it: names that are only in memory would be gone after a restart, with the new address saved and the
 ## work under the old name hidden. A change that cannot be written is not made.
@@ -20,9 +20,10 @@ const ServerStore := preload("res://scripts/landing/server_store.gd")
 
 var at := {}
 var ids := {}
-var damaged := false ## the file was lost once: the tables are those of the last good start (or empty), so an address they do not know may have had a name. Kept in the
-	## file until settled(), so that one server's answer does not cancel the doubt about another's
-var bad_file := false ## the file is no use, and the next change replaces it
+var bad_file := false ## the file is damaged or gone: the tables are those of the last good start (or empty), and the next change replaces it
+var doubt: Array = [] ## the addresses of this headset's servers that those tables did not know when it was replaced: each may have had a name, and is asked about when it is
+	## used (kept in the file: one server's answer says nothing about another's)
+var saved := Callable() ## () -> the store addresses saved with this headset's servers
 var filed := Callable() ## () -> the names this headset has any sync state for (cloud_manager.gd), a store that never said its ID included
 var _unreadable := false ## the file is there but could not be read: it is not written over
 
@@ -39,7 +40,7 @@ func load_from_disk() -> void:
 	at = {}
 	ids = {}
 	_unreadable = false
-	damaged = false
+	doubt = []
 	bad_file = false
 	var there := FileAccess.file_exists(path())
 	if there:
@@ -55,7 +56,6 @@ func load_from_disk() -> void:
 				return
 	var had := _read(last_good_path())
 	if (there or had) and not _unreadable:
-		damaged = true
 		bad_file = true
 		push_warning("DIDSA VR: %s is damaged or gone" % path())
 
@@ -68,7 +68,8 @@ func _read(from: String) -> bool:
 		return false
 	at = _texts((json.data as Dictionary).get("at"))
 	ids = _texts((json.data as Dictionary).get("ids"))
-	damaged = bool((json.data as Dictionary).get("damaged", false))
+	var in_file = (json.data as Dictionary).get("doubt")
+	doubt = in_file.filter(func(address) -> bool: return address is String and address != "") if in_file is Array else []
 	return true
 
 
@@ -172,7 +173,7 @@ func remember(address: String, id: String) -> bool:
 	var known := id_of(name)
 	if known != "":
 		return known == id
-	if damaged: # it may have had another name: store_settings.gd asks before one is written
+	if in_doubt(url): # it may have had another name: store_settings.gd asks before one is written
 		return true
 	name_store(url, name, id)
 	return true
@@ -190,28 +191,33 @@ func name_store(address: String, name: String, id: String) -> String:
 	next_at[url] = name
 	if owner == "" and id != "":
 		next_ids[name] = id
-	if next_at == at and next_ids == ids and not bad_file:
+	var next_doubt := doubt.filter(func(other: String) -> bool: return not same(other, url))
+	if bad_file and saved.is_valid():
+		for other: String in saved.call():
+			if other != "" and _key_in(next_at, other) == "" and not next_doubt.any(func(d: String) -> bool: return same(d, other)):
+				next_doubt.append(clean(other))
+	if next_at == at and next_ids == ids and next_doubt == doubt and not bad_file:
 		return ""
 	if _unreadable:
 		return "%s can't be read, so it is not written over" % path()
 	if not bad_file and FileAccess.file_exists(path()) and not FileAccess.file_exists(last_good_path()): # (the first change since the table was made)
 		CloudFiles.write_bytes_atomic(last_good_path(), FileAccess.get_file_as_bytes(path()))
-	var error := _write(next_at, next_ids, damaged)
+	var tables := {"at": next_at, "ids": next_ids}
+	if not next_doubt.is_empty():
+		tables["doubt"] = next_doubt
+	var error := CloudFiles.write_bytes_atomic(path(), JSON.stringify(tables, "\t").to_utf8_buffer())
 	if error == "":
 		at = next_at
 		ids = next_ids
+		doubt = next_doubt
 		bad_file = false
 	return error
 
 
-static func _write(next_at: Dictionary, next_ids: Dictionary, doubt: bool) -> String:
-	var tables := {"at": next_at, "ids": next_ids}
-	if doubt:
-		tables["damaged"] = true
-	return CloudFiles.write_bytes_atomic(path(), JSON.stringify(tables, "\t").to_utf8_buffer())
+func in_doubt(address: String) -> bool:
+	## The table was damaged, and what this address was called may have been lost with it.
+	return (bad_file and not knows_address(address)) or doubt.any(func(other: String) -> bool: return same(other, address))
 
 
-func settled() -> void:
-	## Every store in use on this headset is in the tables again: nothing is in doubt any more.
-	if damaged and not bad_file and _write(at, ids, false) == "":
-		damaged = false
+func lost_any() -> bool:
+	return bad_file or not doubt.is_empty()

@@ -38,7 +38,8 @@ var last_synced_ms := 0
 var load_error := ""
 var store_url := "" ## which store and project this state belongs to (so the landing can list what is waiting without asking the network)
 var project := ""
-var mirror := "" ## the folder of its local copies when it was last opened: the folder setting can be changed, and the files stay where they were
+var mirror := "" ## the folder of its local copies when it was last opened, which is the one this record is about
+var former: Array = [] ## the folders before that one (the folder setting can be changed, and the files stay where they were)
 
 
 static func open(state_dir: String) -> RefCounted:
@@ -120,6 +121,17 @@ func load_from_disk() -> void:
 	store_url = str(parsed.get("store_url", ""))
 	project = str(parsed.get("project", ""))
 	mirror = str(parsed.get("mirror", ""))
+	former = parsed["former"].map(func(folder) -> String: return str(folder)) if parsed.get("former") is Array else []
+
+
+func filed_in(folder: String) -> void:
+	## The project is opened over this folder of local copies.
+	if folder == mirror:
+		return
+	if mirror != "" and not former.has(mirror):
+		former.append(mirror)
+	former.erase(folder)
+	mirror = folder
 
 
 static func _info(entry: Dictionary) -> Dictionary:
@@ -147,7 +159,7 @@ static func _clash(raw) -> Variant:
 
 
 func to_dictionary() -> Dictionary:
-	var out := {"store_url": store_url, "project": project, "mirror": mirror, "cursor": cursor, "last_synced_ms": last_synced_ms, "files": [], "tree": [], "queue": [], "mine": mine, "ignored": ignored, "behind": behind, "uploads": uploads, "stat": stat, "used": used}
+	var out := {"store_url": store_url, "project": project, "mirror": mirror, "former": former, "cursor": cursor, "last_synced_ms": last_synced_ms, "files": [], "tree": [], "queue": [], "mine": mine, "ignored": ignored, "behind": behind, "uploads": uploads, "stat": stat, "used": used}
 	for path in files:
 		out["files"].append(files[path])
 	for path in tree:

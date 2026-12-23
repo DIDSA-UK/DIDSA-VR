@@ -76,21 +76,13 @@ func heard(address: String, health: Dictionary) -> void:
 	if str(health.get("store_id", "")) == "" or str(health.get("instance", "")) == "":
 		return
 	var name := names.name_of(address)
-	if names.damaged and names.knows_address(address) and names.id_of(name) == str(health["store_id"]):
-		if names.bad_file:
-			names.name_store(address, name, str(health["store_id"])) # the last good tables have it right: written again
-		_settle()
+	if names.bad_file and names.knows_address(address) and names.id_of(name) == str(health["store_id"]):
+		names.name_store(address, name, str(health["store_id"])) # the last good tables have it right: written again
 	if names.remember(address, str(health["store_id"])):
 		if StoreNames.same(_another_at, address):
 			_another_at = ""
 	else:
 		_another_at = StoreNames.clean(address)
-
-
-func _settle() -> void:
-	## After a damaged table: over once every server's store is in it again.
-	if names.damaged and main.server_entries().all(func(s: Dictionary) -> bool: return str(s.get("store_url", "")) == "" or names.knows_address(str(s["store_url"]))):
-		names.settled()
 
 
 func is_another_store() -> bool:
@@ -102,7 +94,7 @@ func to_check() -> String:
 	## What there is to say beside "Check this storage", "" when the store in use is the one its projects here were made for.
 	if is_another_store():
 		return "Another storage answers at %s than the one your projects on this headset were made for." % main.store_url
-	if names.damaged and main.store_url != "" and not names.knows_address(main.store_url):
+	if main.store_url != "" and names.in_doubt(main.store_url):
 		return "This headset's list of which storage is which was damaged. Projects that seem to be gone are still here."
 	return ""
 
@@ -162,7 +154,6 @@ func _name_and_save(server_id: String, address: String, checked: Dictionary, yes
 	if StoreNames.same(_another_at, address):
 		_another_at = ""
 	var result: Dictionary = save.call()
-	_settle()
 	main.store_renamed() # (also when that could not be saved: the name is written, and must not wait for a restart)
 	if result["ok"] and yes and str(checked.get("note", "")) != "":
 		result["message"] = ("%s %s" % [result["message"], checked["note"]]).strip_edges()
@@ -249,7 +240,7 @@ func _used_by_another(server_id: String, address: String) -> bool:
 
 
 func _nothing_to_compare(address: String) -> bool:
-	return not names.knows_any() and not names.damaged and not names.folder_taken(address, "")
+	return not names.knows_any() and not names.lost_any() and not names.folder_taken(address, "")
 
 
 func _checked_plan(id: String, address: String, replaced: String, checked: Dictionary, save: Callable) -> Dictionary:
@@ -266,6 +257,10 @@ func plan_check() -> Dictionary:
 	if id == "" or url == "":
 		return _refused("No storage is in use.")
 	var checked: Dictionary = await mover.check_address(url, main._key_for_use("store"))
+	if checked["id"] == "" and checked["there"]["answered"] and names.in_doubt(url): # an older store: there is no more to find out, so it goes by its address, as before it could be asked
+		return _plan(func(_yes: bool) -> Dictionary:
+			var error := names.name_store(url, names.name_of(url), "")
+			return _done(error == "", "Storage at %s is too old to say which one it is, so it goes by its address on this headset. Unsent changes made for another name are listed on this page." % url if error == "" else "Nothing was changed: %s." % error))
 	if checked["id"] == "":
 		return _refused("Storage at %s gave no answer that tells, so nothing was changed. Try again." % url)
 	return _checked_plan(id, url, url, checked, func() -> Dictionary: return _done(true, "Checked.")) # (the address stays: there is nothing to save but the name)

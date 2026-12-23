@@ -59,11 +59,6 @@ func configure(url: String, key: String) -> void:
 	url = url.strip_edges().trim_suffix("/")
 	key = key.strip_edges()
 	var name := url if names == null else names.name_of(url)
-	if name != store_name: # spelt as it is on the disk: letter case makes no other store, but it would make another folder
-		for filed in filed_names():
-			if StoreNames.same(filed, name):
-				name = filed
-				break
 	if url == store_url and key == store_key and name == store_name:
 		if not _looked: # a start with no store in use: what is unsent is still counted
 			_look_elsewhere_soon()
@@ -121,6 +116,10 @@ func root_info() -> Dictionary:
 func root_changed() -> void:
 	## The folder setting changed: the open projects are re-made over the new folder at their next use (their private sync states stay). Files already in the old folder
 	## are NOT moved (they stay there, and the next sync downloads what the new folder lacks).
+	for p in _projects.values(): # a change made by hand in the old folder is only seen while the project is there: what is unsent is recorded now, and can be found there later
+		if not p.syncing:
+			p.scan()
+			p.state.save()
 	_projects.clear()
 	active = null
 	changed.emit()
@@ -173,7 +172,14 @@ func cleanup_cache(limit_bytes: int = -1) -> Dictionary:
 
 
 func mirror_path(project_name: String) -> String:
-	return CloudPaths.mirror_dir(str(root_info()["path"]), store_name, project_name)
+	if _projects.has(project_name):
+		return _projects[project_name].mirror_dir
+	return CloudPaths.mirror_dir(str(root_info()["path"]), _filed_name(CloudState.open(_state_dir(project_name))), project_name)
+
+
+func _filed_name(state: CloudState) -> String:
+	## The store's name as this project was filed under it: letter case makes no other store, but on some disks it makes another folder.
+	return state.store_url if StoreNames.same(state.store_url, store_name) else store_name
 
 
 func _state_dir(project_name: String) -> String:
@@ -194,10 +200,11 @@ func project(project_name: String) -> CloudProject:
 			return left
 	var client := CloudStoreClient.new(transport, store_url, store_key, device_name())
 	var state := CloudState.open(_state_dir(project_name))
-	state.store_url = store_name
+	state.store_url = _filed_name(state)
 	state.project = project_name
-	state.mirror = mirror_path(project_name)
-	var p := CloudProject.new(client, project_name, mirror_path(project_name), state)
+	var folder := mirror_path(project_name)
+	state.filed_in(folder)
+	var p := CloudProject.new(client, project_name, folder, state)
 	p.held_provider = func() -> Array:
 		var out: Array = []
 		if held_provider.is_valid():
@@ -493,7 +500,7 @@ func _hand_over_project(entry: Dictionary, same_store: bool, for_store: String) 
 		return stay.call("the storage or the folder was changed meanwhile")
 	if store_name != for_store or target.online != true or target.state.cursor == "" or target.syncing:
 		return stay.call("the storage did not answer")
-	var result := UnsentElsewhere.hand_over(UnsentElsewhere.open_source(entry), target, same_store)
+	var result := UnsentElsewhere.hand_over(UnsentElsewhere.open_source(entry), target, same_store, -1, entry["files"] if entry["former"] else [])
 	out["handed"] = (result["handed"] as Array).size()
 	for path in result["stayed"]:
 		out["stayed"].append("%s: %s" % [path, result["stayed"][path]])
