@@ -44,3 +44,5 @@ models/*
 # Python bytecode (the e2e helpers)
 __pycache__/
 *.pyc
+/one_server.log
+/one_server_stack.log

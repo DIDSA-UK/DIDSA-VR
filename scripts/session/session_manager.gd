@@ -7,7 +7,7 @@ extends Node
 ## Roles: "" (not in a session), "presenter" or "observer". The same app runs both; the role decides which tools exist (main.gd `apply_session_role`).
 ##
 ## Hosting needs, in this order: a model that can be shared (a document on the backend, or a demo glb shipped in the APK; a bare file from a folder cannot be, LS-9), the hub
-## (the saved server's hub address and key, else the address its /health advertises with a key), and for a backend model a read-only VIEW TOKEN minted by the backend
+## (the saved server's hub address and key, else the address its /health advertises with a key; server_extras.gd has the rules), and for a backend model a read-only VIEW TOKEN minted by the backend
 ## (POST /document/view-tokens). End and a failed start revoke every token this session minted. Nothing the hub is sent contains the CAD key; the hub key rides only in the
 ## WebSocket handshake.
 
@@ -26,6 +26,7 @@ const DocumentRevision := preload("res://scripts/session/document_revision.gd")
 const BackendSession := preload("res://scripts/backend_session.gd")
 const DemoCatalog := preload("res://scripts/landing/demo_catalog.gd")
 const ServerAddress := preload("res://scripts/landing/server_address.gd")
+const ServerExtras := preload("res://scripts/landing/server_extras.gd")
 
 signal changed() ## anything the Host / Join / Session pages show changed
 signal ended_for_me(text: String) ## the session is over for this app (ended, removed, lost): the words
@@ -145,20 +146,22 @@ func hostable_model() -> Dictionary:
 	return {"ok": false, "source": {}, "title": "", "error": "Open a model first: a file from your server, or one of the demo models. A file opened from a folder on this headset cannot be shared."}
 
 
-static func choose_hub(saved_url: String, saved_key: String, advertised_url: String) -> Dictionary:
+static func choose_hub(saved_url: String, saved_key: String, advertised_url: String, server_url: String = "", server_key: String = "") -> Dictionary:
 	## {ok, url, key, source, error}. The hub the saved server names (address and key, from Servers, a pairing code or secrets.cfg); failing that the address the backend's /health
-	## advertises, which still needs the hub's key (the backend never knows it).
+	## advertises, with the hub's own saved key, or the server's when the hub is at the server's own address (server_extras.gd key_for).
 	var url := saved_url.strip_edges()
 	var key := saved_key.strip_edges()
 	if url != "" and key != "":
 		return {"ok": true, "url": url, "key": key, "source": "saved", "error": ""}
 	if url != "" and key == "":
-		return {"ok": false, "url": url, "key": "", "source": "saved", "error": "The hub's key is missing. Add it under Servers > Hub (SESSION_HUB_API_KEY on the hub's machine)."}
-	if advertised_url.strip_edges() != "":
-		if key != "":
-			return {"ok": true, "url": advertised_url.strip_edges(), "key": key, "source": "health", "error": ""}
-		return {"ok": false, "url": advertised_url.strip_edges(), "key": "", "source": "health", "error": "Your server says its session hub is at %s, but its key is not set here. Add it under Servers > Hub (SESSION_HUB_API_KEY on the hub's machine)." % advertised_url.strip_edges()}
-	return {"ok": false, "url": "", "key": "", "source": "", "error": "No session hub is set. Add its address and key under Servers > Hub, or scan DIDSA-CAD's Connect a VR headset code after setting the hub there."}
+		return {"ok": false, "url": url, "key": "", "source": "saved", "error": "The hub's key is missing. Add it under Servers > Advanced > Hub (SESSION_HUB_API_KEY on the hub's machine)."}
+	var found := advertised_url.strip_edges()
+	if found != "":
+		var usable := ServerExtras.key_for(server_url, server_key, found, key)
+		if usable != "":
+			return {"ok": true, "url": found, "key": usable, "source": "health", "error": ""}
+		return {"ok": false, "url": found, "key": "", "source": "health", "error": "Your server says its session hub is at %s, which needs its own key. Add it under Servers > Advanced > Hub (SESSION_HUB_API_KEY on the hub's machine)." % found}
+	return {"ok": false, "url": "", "key": "", "source": "", "error": "No session hub is set. Turn live sessions on at your server, or add the hub's address and key under Servers > Advanced > Hub."}
 
 
 func resolve_hub() -> Dictionary:
@@ -166,7 +169,7 @@ func resolve_hub() -> Dictionary:
 	var advertised := ""
 	if main.hub_url.strip_edges() == "" and main.has_backend():
 		advertised = await fetch_advertised_hub()
-	var chosen := choose_hub(main.hub_url, main.hub_key, advertised)
+	var chosen := choose_hub(main.hub_url, main.hub_key, advertised, main.backend_url, main.api_key)
 	if not chosen["ok"]:
 		return chosen
 	var checked := Protocol.hub_address(str(chosen["url"]), allow_loopback)
@@ -177,14 +180,14 @@ func resolve_hub() -> Dictionary:
 
 
 func fetch_advertised_hub() -> String:
-	## The backend's /health `session_hub` ("" when none or on error). Remembered for the run.
+	## Where the backend's /health says the hub is (server_extras.gd offered(): `session_hub`, else `services`), "" when none or on error.
+	## Remembered for the run.
 	if advertised_hub.has(main.backend_url):
 		return str(advertised_hub[main.backend_url])
 	var response: Dictionary = await http.call_http(HTTPClient.METHOD_GET, main.backend_url.rstrip("/") + "/health", BackendSession.headers(main.api_key))
 	if int(response.get("code", 0)) != 200:
 		return ""
-	var parsed = Http.json_of(response)
-	var value := str((parsed as Dictionary).get("session_hub", "")).strip_edges() if parsed is Dictionary and (parsed as Dictionary).get("session_hub") is String else ""
+	var value := ServerExtras.offered("hub", main.backend_url, ServerExtras.health_of(Http.json_of(response)), allow_loopback)
 	advertised_hub[main.backend_url] = value
 	return value
 

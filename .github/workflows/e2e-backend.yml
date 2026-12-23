@@ -10,6 +10,11 @@ on:
     paths:
       - "scripts/design_table/**"
       - "scripts/cloud/**"
+      - "scripts/landing/server_*.gd"
+      - "scripts/landing/pairing_payload.gd"
+      - "scripts/session/**"
+      - "scripts/main.gd"
+      - "tests/ci_one_server.sh"
       - "scripts/mesh_identity.gd"
       - "tests/e2e_*.gd"
       - "tests/fake_project_store.gd"
@@ -30,6 +35,11 @@ on:
     paths:
       - "scripts/design_table/**"
       - "scripts/cloud/**"
+      - "scripts/landing/server_*.gd"
+      - "scripts/landing/pairing_payload.gd"
+      - "scripts/session/**"
+      - "scripts/main.gd"
+      - "tests/ci_one_server.sh"
       - "scripts/mesh_identity.gd"
       - "tests/e2e_*.gd"
       - "tests/fake_project_store.gd"
@@ -142,4 +152,51 @@ jobs:
             e2e.log
             logs/
             backend.log
+          if-no-files-found: ignore
+
+  # One address, one key: DIDSA-CAD's whole `docker compose` (front door, backend without the slicer, project store, session hub), which the job above
+  # does not run (tests/ci_one_server.sh, tests/e2e_one_server.gd).
+  one-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: DIDSA-UK/DIDSA-CAD
+          ref: ${{ inputs.cad_ref || 'main' }}
+          path: didsa-cad
+
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: .godot-bin
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64
+
+      - name: Download Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .godot-bin
+          curl -sSfL --retry 3 -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip -d .godot-bin
+          rm godot.zip
+          chmod +x "$GODOT_BIN"
+
+      - name: One-server stack test
+        env:
+          GODOT: ${{ env.GODOT_BIN }}
+          CAD_DIR: ${{ github.workspace }}/didsa-cad
+          ONE_SERVER_OWN_STORE_KEY: "1"
+        run: tests/ci_one_server.sh
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: one-server-logs
+          path: |
+            one_server.log
+            one_server_stack.log
           if-no-files-found: ignore

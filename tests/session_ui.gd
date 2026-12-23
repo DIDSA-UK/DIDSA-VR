@@ -201,6 +201,8 @@ func _initialize() -> void:
 	var entry: Dictionary = main.add_server({"name": "Workshop", "url": "https://cad.example.net", "api_key": "k1"}, true)
 	launcher.show_page("servers")
 	await process_frame
+	launcher._body.find_child("Advanced_" + str(entry["id"]), true, false).pressed.emit()
+	await process_frame
 	var hub_button: Button = launcher._body.find_child("Hub_" + str(entry["id"]), true, false)
 	_check(hub_button != null and hub_button.text == "Hub", "each saved server has a Hub button on the Servers page")
 	hub_button.pressed.emit()

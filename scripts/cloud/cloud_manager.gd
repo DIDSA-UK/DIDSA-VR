@@ -66,6 +66,7 @@ func configure(url: String, key: String) -> void:
 	else:
 		for name in _projects:
 			(_projects[name] as CloudProject).client.api_key = key
+			(_projects[name] as CloudProject).auth_failed = false # a new key is worth another try
 	changed.emit()
 
 
@@ -196,7 +197,7 @@ func refresh_projects() -> Dictionary:
 	elif answer["kind"] == "unreachable":
 		remote_error = "The project store can't be reached; showing the projects saved on this headset."
 	elif answer["kind"] == "auth":
-		remote_error = "The project store refused the key. Check the store key under Servers."
+		remote_error = "The project store refused the key: it may have a key of its own (PROJECT_STORE_API_KEY). Type it under Servers > Advanced > Store."
 	else:
 		remote_error = str(answer["message"])
 	changed.emit()
@@ -312,7 +313,7 @@ func project_for_path(full_path: String) -> CloudProject:
 
 
 func _on_timer() -> void:
-	if active != null and is_configured() and not active.syncing:
+	if active != null and is_configured() and not active.syncing and not active.auth_failed: # a refused key is not asked about again by itself
 		var report: Dictionary = await active.sync()
 		cleanup_cache() # (cheap when under the limit: it only sums file sizes)
 		var text := str(_with_text(report, active)["text"])

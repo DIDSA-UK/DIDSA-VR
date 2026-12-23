@@ -202,7 +202,7 @@ func _failure(answer: Dictionary, report: Dictionary) -> String:
 	online = true
 	if answer["kind"] == "auth":
 		auth_failed = true
-		report["error"] = "The project store refused the key. Check the store key under Servers."
+		report["error"] = "The project store refused the key: it may have a key of its own (PROJECT_STORE_API_KEY). Type it under Servers > Advanced > Store."
 	else:
 		report["error"] = str(answer["message"])
 	last_error = str(report["error"])
@@ -643,7 +643,7 @@ func _send_failed(answer: Dictionary, paths: Array, size: int) -> Dictionary:
 				return {"error": answer["message"]} # not a store refusal (a file that changed while being read): tried again at the next sync
 		"auth":
 			auth_failed = true
-			return {"error": "The project store refused the key (401). Check the store key under Servers."}
+			return {"error": "The project store refused the key: it may have a key of its own (PROJECT_STORE_API_KEY). Type it under Servers > Advanced > Store. (401)"}
 		"too_large":
 			var said: String = ("It says: %s. " % answer["message"]) if answer["from_store"] else "Something in front of it (a tunnel?) refused it. "
 			return _problem(paths, "%s is %s, which is too large for the project store. %sThe file was not saved to the server; it stays in the local copy until you choose Keep local only." % [str(paths[0]).get_file(), size_text(size), said])
@@ -929,7 +929,7 @@ func ensure_file(path: String) -> Dictionary:
 		why = "%s is not on this headset yet and the project store can't be reached." % path.get_file()
 	elif got["kind"] == "auth":
 		auth_failed = true
-		why = "The project store refused the key. Check the store key under Servers."
+		why = "The project store refused the key: it may have a key of its own (PROJECT_STORE_API_KEY). Type it under Servers > Advanced > Store."
 	return {"ok": false, "downloaded": false, "message": why}
 
 

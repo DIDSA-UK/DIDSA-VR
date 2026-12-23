@@ -1658,7 +1658,7 @@ func _refresh_cloud_info() -> void:
 	var c := _cloud()
 	var lines: PackedStringArray = []
 	if not c.is_configured():
-		lines.append("No project store is set up for this server. Add its address and key on the launcher's Servers page, or pair with DIDSA-CAD's Connect a VR headset.")
+		lines.append("No project store is set up for this server. Turn storage on at the server, add its address and key under Servers > Advanced > Store, or pair with DIDSA-CAD's Connect a VR headset.")
 	else:
 		lines.append("Store: %s" % c.store_url)
 		var root: Dictionary = c.root_info()

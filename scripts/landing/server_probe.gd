@@ -3,11 +3,12 @@ extends Node
 ## One probe is one request; add it to the tree, `await probe.check(url, key)`, then free it.
 
 const BackendSession := preload("res://scripts/backend_session.gd")
+const ServerExtras := preload("res://scripts/landing/server_extras.gd")
 const TIMEOUT_SECONDS := 6.0
 
 
 func check(url: String, api_key: String) -> Dictionary:
-	## {ok: bool, message: String, code: int}
+	## {ok: bool, message: String, code: int}; when it answers, also `health` (server_extras.gd health_of: where its extras are)
 	var request := HTTPRequest.new()
 	request.timeout = TIMEOUT_SECONDS
 	add_child(request)
@@ -19,17 +20,13 @@ func check(url: String, api_key: String) -> Dictionary:
 	request.queue_free()
 	var out := describe(int(answer[0]), int(answer[1]))
 	if out["ok"]:
-		out["session_hub"] = hub_in_health(answer[3]) # P2: where this backend says its session hub is ("" for an older one, or none set)
+		out["health"] = ServerExtras.health_of(answer[3])
 	return out
 
 
 static func hub_in_health(body: PackedByteArray) -> String:
 	## `session_hub` from DIDSA-CAD's /health: the hub's public wss:// address when the backend was told SESSION_HUB_URL (never a key). "" when it says none.
-	var json := JSON.new()
-	if body.is_empty() or json.parse(body.get_string_from_utf8()) != OK or not (json.data is Dictionary):
-		return ""
-	var value = (json.data as Dictionary).get("session_hub", "")
-	return str(value).strip_edges() if value is String else ""
+	return str(ServerExtras.health_of(body)["session_hub"])
 
 
 const NO_INTERNET_HINT := " If every server fails like this, this build may lack Android's Internet permission: Permissions > Internet in the export preset, then rebuild."
