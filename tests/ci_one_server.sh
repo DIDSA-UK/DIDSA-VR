@@ -19,6 +19,9 @@ COMPOSE_PROFILES=storage-on,sessions-on
 WITH_SLICER=0
 PROJECT_STORE_ROOT=$WORK/store
 ENV
+# Compose takes a variable set in this shell over the env file (CI sets CAD_API_KEY for its other job), so set or clear every one the stack reads.
+export CAD_API_KEY="$KEY" DIDSA_STORAGE=on DIDSA_SESSIONS=on COMPOSE_PROFILES=storage-on,sessions-on WITH_SLICER=0 PROJECT_STORE_ROOT="$WORK/store"
+unset DIDSA_BROWSER BROWSER_RELAY_API_KEY SESSION_HUB_API_KEY PROJECT_STORE_URL SESSION_HUB_URL SESSION_HUB_PUBLIC_URL
 compose() { docker compose -p didsa-vr-one-server --env-file "$WORK/env" -f "$CAD_DIR/docker-compose.example.yml" ${COMPOSE_EXTRA:+-f "$COMPOSE_EXTRA"} "$@"; }
 cleanup() { compose logs --no-color > one_server_stack.log 2>&1; compose down -v > /dev/null 2>&1; rm -rf "$WORK" 2>/dev/null; }
 trap cleanup EXIT
