@@ -505,7 +505,7 @@ func _build_relay_form(entry: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	box.name = "RelayForm"
 	_body.add_child(box)
-	box.add_child(_hint("Browser relay for %s: the Browser window's own service (port 8100 by default), The server's own address and key are used when it offers one; fill this in for a relay somewhere else, or with its own key." % entry["name"]))
+	box.add_child(_hint("Browser relay for %s: the Browser window's own service (port 8100 by default). The server's own address and key are used when it offers one; fill this in for a relay somewhere else, or with its own key." % entry["name"]))
 	for field in [["relay_url", "Relay address"], ["relay_api_key", "Relay key"]]:
 		var value := str(_relay_form[field[0]])
 		var shown := ("set, %d characters (hidden)" % value.length() if value != "" else "") if field[0] == "relay_api_key" else value
@@ -551,7 +551,7 @@ func _build_hub_form(entry: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	box.name = "HubForm"
 	_body.add_child(box)
-	box.add_child(_hint("Session hub for %s: the service that runs live sessions (port 8300 by default), The server's own address and key are used when it offers one; fill this in for a hub somewhere else, or with its own key (SESSION_HUB_API_KEY). Only needed to HOST a session." % entry["name"]))
+	box.add_child(_hint("Session hub for %s: the service that runs live sessions (port 8300 by default). The server's own address and key are used when it offers one; fill this in for a hub somewhere else, or with its own key (SESSION_HUB_API_KEY). Only needed to HOST a session." % entry["name"]))
 	for field in [["hub_url", "Hub address"], ["hub_key", "Hub key"]]:
 		var value := str(_hub_form[field[0]])
 		var shown := ("set, %d characters (hidden)" % value.length() if value != "" else "") if field[0] == "hub_key" else value
@@ -597,7 +597,7 @@ func _build_store_form(entry: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	box.name = "StoreForm"
 	_body.add_child(box)
-	box.add_child(_hint("Project store for %s: the service that keeps your server projects (port 8200 by default), The server's own address and key are used when it offers one; fill this in for a store somewhere else, or with its own key (PROJECT_STORE_API_KEY)." % entry["name"]))
+	box.add_child(_hint("Project store for %s: the service that keeps your server projects (port 8200 by default). The server's own address and key are used when it offers one; fill this in for a store somewhere else, or with its own key (PROJECT_STORE_API_KEY)." % entry["name"]))
 	for field in [["store_url", "Store address"], ["store_key", "Store key"]]:
 		var value := str(_store_form[field[0]])
 		var shown := ("set, %d characters (hidden)" % value.length() if value != "" else "") if field[0] == "store_key" else value

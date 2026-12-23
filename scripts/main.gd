@@ -1434,46 +1434,77 @@ func _apply_backend() -> void:
 func _apply_extras() -> void:
 	var watching := is_observer()
 	_browser_window.configure_relay("" if watching else relay_url, "" if watching else relay_api_key)
+	for window in _extra_windows: # a second Browser window follows too
+		if is_instance_valid(window) and window.get_meta("window_kind", "") == "browser":
+			window.configure_relay("" if watching else relay_url, "" if watching else relay_api_key)
 	cloud.configure("" if watching else store_url, "" if watching else store_key)
 
 
 var server_health: Dictionary = {} ## what the server in use said at /health (server_extras.gd health_of); {} = not asked, or no answer yet
 var extras_refused: Dictionary = {} ## kind -> true: that extra answered 401, so it has a key of its own
 var health_override: Callable = Callable() ## tests only: (url, key) -> {ok, code, health} in place of the real request
+var extras_retry_seconds: Array = [5.0, 15.0, 30.0, 60.0, 120.0] ## how long after each unanswered look to look again (a headset often starts before its Wi-Fi is up)
 var _health_for := "" ## the server (address and key) `server_health` belongs to
 var _extras_generation := 0
+var _extras_unanswered := 0
 
 
 func find_extras() -> void:
 	## Asks the server in use where its extras are and takes up the ones with nothing saved (what is saved always wins; an extra switched off or a
-	## server that does not answer deletes nothing). Once per call: a refused key is remembered and reported, never retried by itself.
+	## server that does not answer deletes nothing). A server that does not answer at all is asked again a few times (extras_retry_seconds); an answer,
+	## a refused key included, ends that: a refused key is remembered and reported, never retried by itself.
 	_extras_generation += 1
 	var generation := _extras_generation
 	var wanted := "%s\n%s" % [backend_url, api_key]
 	if wanted != _health_for:
 		_health_for = wanted
+		_extras_unanswered = 0
 		server_health = {}
 	extras_refused = {}
 	if not has_backend() or is_observer() or not is_inside_tree():
 		return
 	var answer: Dictionary = await _ask_health(backend_url, api_key)
-	if generation != _extras_generation or not answer.get("ok", false):
+	if generation != _extras_generation:
 		return
+	if not answer.get("ok", false):
+		if int(answer.get("code", 0)) == 0 and server_health.is_empty() and _extras_unanswered < extras_retry_seconds.size():
+			var delay: float = extras_retry_seconds[_extras_unanswered]
+			_extras_unanswered += 1
+			get_tree().create_timer(delay).timeout.connect(func() -> void:
+				if generation == _extras_generation: # nothing has asked since
+					find_extras())
+		return
+	_extras_unanswered = 0
 	server_health = answer.get("health", {})
 	_take_up_extras()
 	var refused := {}
 	for kind in ["store", "hub"]: # their /health needs the key; the relay's does not, so a wrong relay key only shows when the Browser connects
 		var url := str(get(ServerExtras.URL_FIELDS[kind]))
 		var key := str(get(ServerExtras.KEY_FIELDS[kind]))
-		if url == "" or key == "":
+		if url == "" or key == "" or not _may_send_key(kind, url):
 			continue
-		var said: Dictionary = await _ask_health(ServerExtras.as_http(url), key)
+		var said: Dictionary = await _ask_health(ServerExtras.as_http(url.trim_suffix("/ws")) if kind == "hub" else url, key)
 		if generation != _extras_generation:
 			return
 		if int(said.get("code", 0)) == 401:
 			refused[kind] = true
 	extras_refused = refused
 	extras_changed.emit()
+
+
+func _may_send_key(kind: String, url: String) -> bool:
+	## The address rules a typed address passes, applied before a key goes out unasked (a hand-written servers.cfg or secrets.cfg skips them):
+	## the server's own address always; a loopback hub only where hosting allows it.
+	if ServerExtras.same_origin(backend_url, url):
+		return true
+	var checked := ServerAddress.check(ServerExtras.as_http(url))
+	return checked["level"] != ServerAddress.Level.REFUSED or (kind == "hub" and session != null and session.allow_loopback and ServerAddress.is_loopback(str(checked["host"])))
+
+
+func ensure_extras() -> void:
+	## Looks again when the server has not answered yet: called where someone is about to use an extra.
+	if server_health.is_empty():
+		await find_extras()
 
 
 func _take_up_extras() -> void:

@@ -178,6 +178,60 @@ func _initialize() -> void:
 	check("a server that does not answer deletes nothing", main.store_url == PI + "/store" and saved_entry()["store_url"] == PI + "/store")
 	await close_main()
 
+	# --- a server that does not answer at first -------------------------------------------------------------------------------------
+	fresh()
+	await make_main()
+	main.extras_retry_seconds = [0.05, 0.05]
+	main.add_server({"name": "Late", "url": PI, "api_key": "CAD"})
+	await create_timer(0.5).timeout
+	check("a server that does not answer is asked again, a few times only", asked.filter(func(a) -> bool: return a[0] == PI).size() == 3 and main.store_url == "")
+	answers = {PI: all_on(), PI + "/store": ok_health({}), PI + "/sessions": ok_health({})}
+	await main.ensure_extras()
+	await frames(3)
+	check("...and again when an extra is about to be used", main.store_url == PI + "/store")
+	await close_main()
+	fresh()
+	await make_main()
+	main.extras_retry_seconds = [0.05, 0.05, 0.05, 0.05]
+	answers = {PI: {"ok": false, "code": 401}}
+	main.add_server({"name": "Wrong key", "url": PI, "api_key": "CAD"})
+	await create_timer(0.5).timeout
+	check("a server that refuses the key is not asked again by itself", asked.size() == 1)
+	answers = {}
+	asked = []
+	main.find_extras()
+	await create_timer(0.1).timeout
+	answers = {PI: all_on(), PI + "/store": ok_health({}), PI + "/sessions": ok_health({})}
+	await create_timer(0.4).timeout
+	check("a server that comes up later is found without anyone asking", main.store_url == PI + "/store")
+	await close_main()
+
+	# --- a second Browser window follows, and a key is not sent against the address rules --------------------------------------------
+	fresh()
+	await make_main()
+	var extra = main.spawn_window("browser")
+	answers = {PI: all_on(), PI + "/store": ok_health({}), PI + "/sessions": ok_health({})}
+	main.add_server({"name": "Pi", "url": PI, "api_key": "CAD"})
+	await frames(4)
+	check("a second Browser window gets the found relay too", extra._relay_url == "ws://192.168.1.5:8000/browser" and extra._relay_api_key == "CAD")
+	await close_main()
+	fresh()
+	var hand := ServerStore.new()
+	hand.add({"name": "Hand", "url": PI, "api_key": "CAD", "hub_url": "ws://hub.example.com", "hub_key": "HUB", "store_url": "http://store.example.com", "store_key": "STORE"}, true)
+	answers = {PI: ok_health({})}
+	await make_main()
+	await frames(4)
+	check("a hand-written address the rules refuse is not sent its key", asked == [[PI, "CAD"]])
+	await close_main()
+	fresh()
+	hand = ServerStore.new()
+	hand.add({"name": "Hand", "url": PI, "api_key": "CAD", "hub_url": "ws://192.168.1.5:8300/ws", "hub_key": "HUB"}, true)
+	answers = {PI: ok_health({}), "http://192.168.1.5:8300": {"ok": false, "code": 401}}
+	await make_main()
+	await frames(4)
+	check("a hub saved with /ws on it is asked at its /health, not /ws/health", main.extras_refused.has("hub"))
+	await close_main()
+
 	# --- an existing headset: a typed store on port 8200, with unsent changes -----------------------------------------------------
 	fresh()
 	var old := ServerStore.new()

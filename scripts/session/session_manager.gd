@@ -187,7 +187,10 @@ func fetch_advertised_hub() -> String:
 	var response: Dictionary = await http.call_http(HTTPClient.METHOD_GET, main.backend_url.rstrip("/") + "/health", BackendSession.headers(main.api_key))
 	if int(response.get("code", 0)) != 200:
 		return ""
-	var value := ServerExtras.offered("hub", main.backend_url, ServerExtras.health_of(Http.json_of(response)), allow_loopback)
+	var health := ServerExtras.health_of(Http.json_of(response))
+	var value := ServerExtras.offered("hub", main.backend_url, health, allow_loopback)
+	if value == "":
+		value = str(health["session_hub"]) # one the address rules refuse: resolve_hub() then says so
 	advertised_hub[main.backend_url] = value
 	return value
 
