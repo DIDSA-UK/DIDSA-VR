@@ -84,6 +84,10 @@ static func interpret(answer: Dictionary, commit: bool = false, json_body: bool 
 		var reader := JSON.new() # (an error page that is not JSON is expected, so no error is printed)
 		if reader.parse((out["body"] as PackedByteArray).get_string_from_utf8()) == OK and reader.data is Dictionary:
 			json = reader.data
+		elif status >= 200 and status < 300: # a success that is not JSON never came from the store (a sign-in page of a hotel's Wi-Fi, say)
+			out["kind"] = "unreachable"
+			out["message"] = "an answer that is not the project store's"
+			return out
 	out["json"] = json
 	out["code"] = str(json.get("error", ""))
 	out["from_store"] = json.has("error")
@@ -91,6 +95,10 @@ static func interpret(answer: Dictionary, commit: bool = false, json_body: bool 
 	if status >= 200 and status < 300:
 		out["ok"] = true
 		out["kind"] = "ok"
+		return out
+	if _not_the_stores(status, json):
+		out["kind"] = "unreachable"
+		out["message"] = "no answer from the project store (HTTP %d)" % status
 		return out
 	match status:
 		401:
@@ -120,6 +128,12 @@ static func interpret(answer: Dictionary, commit: bool = false, json_body: bool 
 		_:
 			out["message"] = detail if detail != "" else "The project store answered HTTP %d." % status
 	return out
+
+
+static func _not_the_stores(status: int, json: Dictionary) -> bool:
+	## Something in front of the store answered for it: the front door or a tunnel while the store restarts (502 to 504, a tunnel's 520 to 530), or the front door
+	## because storage is switched off (a 404 that is not the store's JSON). The store has said nothing, so a save waits and a file is not taken for deleted.
+	return status in [502, 503, 504] or (status >= 520 and status <= 530) or (status == 404 and not json.has("error") and not json.has("detail"))
 
 
 # --- the endpoints ------------------------------------------------------------------------------------------------------------------------

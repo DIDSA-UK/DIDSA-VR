@@ -1724,7 +1724,7 @@ func _cloud_refresh_list() -> void:
 		return
 	_cloud_busy = true
 	if not c.is_configured() and _main != null and _main.has_method("ensure_extras"):
-		await _main.ensure_extras() # the server may not have answered when the app started
+		await _main.ensure_extras("store") # the server may not have answered when the app started, or storage has been switched on since
 	await c.refresh_projects()
 	c.look_elsewhere()
 	_cloud_busy = false

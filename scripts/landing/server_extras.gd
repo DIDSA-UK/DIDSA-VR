@@ -7,7 +7,7 @@ const ServerAddress := preload("res://scripts/landing/server_address.gd")
 
 const KINDS: Array[String] = ["store", "hub", "relay"]
 const SERVICE_NAMES := {"store": "store", "hub": "sessions", "relay": "browser"} ## the name in /health's `services`
-const WHOLE_ADDRESS_FIELDS := {"store": "project_store", "hub": "session_hub"} ## the older /health fields, complete addresses: they come first
+const WHOLE_ADDRESS_FIELDS := {"store": "project_store", "hub": "session_hub"} ## the older /health fields, complete addresses: for a server that lists no path (offered())
 const URL_FIELDS := {"store": "store_url", "hub": "hub_url", "relay": "relay_url"} ## in servers.cfg (and on main.gd)
 const KEY_FIELDS := {"store": "store_key", "hub": "hub_key", "relay": "relay_api_key"}
 const LABELS := {"store": "Storage", "hub": "Live sessions", "relay": "VR browser"}
@@ -86,15 +86,24 @@ static func key_for(server_url: String, server_key: String, extra_url: String, o
 	return ""
 
 
+static func own_key_to_save(server_url: String, server_key: String, extra_url: String, key: String) -> String:
+	## The key to save as an extra's own: "" when it is the server's key and would be used there anyway. Saved, it would stay behind when the server's key changes.
+	## With no address yet it is kept: the extra may turn out to be elsewhere, where the server's key is never sent by itself.
+	var typed := key.strip_edges()
+	return "" if typed == server_key.strip_edges() and same_origin(server_url, extra_url) else typed
+
+
 static func offered(kind: String, server_url: String, health: Dictionary, allow_loopback: bool = false) -> String:
-	## Where the server says this extra is, or "" when it does not. A complete address in an older field comes first (refused like a typed one unless it
-	## is on the server itself); else the path in `services` added to the server's address, as ws:// or wss:// for the hub and the relay.
+	## Where the server says this extra is, or "" when it does not: the path in `services` added to the server's address (ws:// or wss:// for the hub and the
+	## relay), because the server's key opens it there. The complete address in an older field only when the server lists no path, or when it is at the server's
+	## own scheme, host and port too; it is refused like a typed one unless it is on the server itself.
+	var own := own_address(kind, server_url, health)
 	var whole := str(health.get(WHOLE_ADDRESS_FIELDS.get(kind, ""), ""))
 	if whole != "":
 		var clean := _whole_address(kind, server_url, whole, allow_loopback)
-		if clean != "":
+		if clean != "" and (own == "" or same_origin(server_url, clean)):
 			return clean
-	return own_address(kind, server_url, health)
+	return own
 
 
 static func own_address(kind: String, server_url: String, health: Dictionary) -> String:

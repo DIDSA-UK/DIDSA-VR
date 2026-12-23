@@ -121,7 +121,10 @@ func rules() -> void:
 	check("...wss on https, and under a server address that has a path of its own", Extras.offered("hub", "https://x.example.net/cad", health) == "wss://x.example.net/cad/sessions" and Extras.offered("store", "https://x.example.net/cad", health) == "https://x.example.net/cad/store")
 	check("...nothing on an address that is not plainly one", Extras.offered("store", "http://user@192.168.1.5", health) == "" and Extras.offered("store", "junk", health) == "")
 	var older := Extras.health_of({"services": {"store": "/store", "sessions": "/sessions"}, "project_store": "http://192.168.1.5:8200/", "session_hub": "wss://hub.example.net/ws"})
-	check("the older whole addresses come first", Extras.offered("store", PI, older) == "http://192.168.1.5:8200" and Extras.offered("hub", PI, older) == "wss://hub.example.net")
+	check("the path comes before the older whole address, because the server's key opens it there", Extras.offered("store", PI, older) == PI + "/store" and Extras.offered("hub", PI, older) == "ws://192.168.1.5:8000/sessions")
+	var whole := Extras.health_of({"services": {}, "project_store": "http://192.168.1.5:8200/", "session_hub": "wss://hub.example.net/ws"})
+	check("...the whole address is used when no path is listed", Extras.offered("store", PI, whole) == "http://192.168.1.5:8200" and Extras.offered("hub", PI, whole) == "wss://hub.example.net")
+	check("...and when it is at the server's own address", Extras.offered("store", PI, Extras.health_of({"services": {"store": "/store"}, "project_store": PI + "/files"})) == PI + "/files")
 	var refused := Extras.health_of({"services": {"store": "/store"}, "project_store": "http://store.example.net", "session_hub": "http://localhost:8300"})
 	check("...but one that could not be typed (plain http on the internet, localhost) is not taken", Extras.offered("store", PI, refused) == PI + "/store" and Extras.offered("hub", PI, refused) == "" and Extras.offered("hub", PI, refused, true) == "ws://localhost:8300")
 	check("an older server offers nothing", Extras.offered("store", PI, Extras.health_of({})) == "" and Extras.offered("relay", PI, {}) == "")
@@ -232,6 +235,22 @@ func _initialize() -> void:
 	main._tablet.pages._cloud_on_select()
 	await frames(6)
 	check("opening Server projects looks again", main.store_url == PI + "/store")
+	await close_main()
+	fresh()
+	await make_main()
+	answers = {PI: ok_health({"services": {}})}
+	main.add_server({"name": "Nothing on", "url": PI, "api_key": "CAD"})
+	await frames(3)
+	var none_yet: String = await main.session.fetch_advertised_hub()
+	answers = {PI: all_on(), PI + "/store": ok_health({}), PI + "/sessions": ok_health({})}
+	main._tablet.pages._cloud_on_select()
+	await frames(6)
+	check("an extra switched on since the server answered is found when it is opened", main.store_url == PI + "/store" and main.hub_url == "ws://192.168.1.5:8000/sessions")
+	main.relay_url = ""
+	main.store_settings.found_question = {"question": "the same store?"}
+	await main.ensure_extras("relay")
+	check("...the browser too, while a question about the storage waits", main.relay_url == "ws://192.168.1.5:8000/browser")
+	check("...and a hub that was not there is not remembered as missing", none_yet == "" and not main.session.advertised_hub.has(PI))
 	await close_main()
 	fresh()
 	await make_main()
@@ -366,7 +385,7 @@ func _initialize() -> void:
 	# --- the old whole address elsewhere: its own key is needed, and the server's is not sent there ---------------------------------
 	fresh()
 	await make_main()
-	answers = {PI: ok_health({"services": {"store": "/store"}, "project_store": "http://192.168.1.9:8200"})}
+	answers = {PI: ok_health({"services": {}, "project_store": "http://192.168.1.9:8200"})}
 	main.add_server({"name": "Pi", "url": PI, "api_key": "CAD"})
 	await frames(4)
 	check("a store said to be elsewhere gets no key from the server, is not saved, and is asked nothing", main.store_url == "" and saved_entry()["store_url"] == "" and asked == [[PI, "CAD"]])
@@ -410,6 +429,18 @@ func _initialize() -> void:
 	var rekeyed := store.add({"url": PI, "api_key": "CAD2", "store_url": "http://192.168.1.9:8200", "store_key": "NEW"}, true)
 	var unkeyed := store.add({"url": PI, "api_key": "CAD2", "store_url": "http://192.168.1.9:8200", "store_key": ""}, true)
 	check("the same address takes a new key, and keeps it when the code has none", rekeyed["store_key"] == "NEW" and unkeyed["store_key"] == "NEW")
+	var both := store.add({"name": "Two", "url": "http://192.168.1.7:8000", "api_key": "ONE", "store_url": "http://192.168.1.7:8000/store", "store_key": "ONE", "hub_url": "ws://192.168.1.7:8300", "hub_key": "ONE", "relay_url": "ws://192.168.1.7:8000/browser", "relay_api_key": "RELAY"})
+	check("the server's own key is not kept as an extra's at the server's own address (elsewhere it is)", both["store_key"] == "" and both["hub_key"] == "ONE" and both["relay_api_key"] == "RELAY")
+	both["store_key"] = "ONE" # as an older version of this app saved it
+	both = store.add({"url": "http://192.168.1.7:8000", "api_key": "TWO"})
+	check("...one saved so before follows the server's new key; a key of its own, and one for another address, stay", both["store_key"] == "" and both["hub_key"] == "ONE" and both["relay_api_key"] == "RELAY")
+	both = store.set_store(str(both["id"]), "http://192.168.1.7:8000/store", " TWO ")
+	check("...nor when it is typed under Advanced", both["store_key"] == "")
+	var waiting := store.add({"url": "http://192.168.1.8:8000", "api_key": "SAME", "hub_key": "SAME"})
+	waiting = store.add({"url": "http://192.168.1.8:8000", "api_key": "SAME"})
+	check("a key with no address yet is kept, also when paired again: the extra may be elsewhere", waiting["hub_key"] == "SAME")
+	store.set_found(str(waiting["id"]), "hub", "ws://192.168.1.8:8000/sessions")
+	check("...and dropped when the extra is found at the server's own address", store.find(str(waiting["id"]))["hub_key"] == "")
 	store.set_found(str(rekeyed["id"]), "store", PI + "/store")
 	check("a found address never replaces a saved one", store.find(str(rekeyed["id"]))["store_url"] == "http://192.168.1.9:8200")
 

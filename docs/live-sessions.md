@@ -42,7 +42,8 @@ A presenter needs the hub's address and its own key (`SESSION_HUB_API_KEY`, not 
 1. **Per saved server** (Servers > the server's **Hub** button): address (`wss://sessions.example.com`, or `ws://192.168.1.20:8300` on your own network) and key. Kept in `servers.cfg` with the server.
 2. **A pairing code** from DIDSA-CAD's Connect a VR headset carries `h` and `hk` when the flat app has the hub set (its "Live sessions (optional)" section).
 3. **`secrets.cfg`**: a `[session_hub]` section with `url` and `api_key` (for the PCVR preview).
-4. If none is saved but the backend's `/health` says `session_hub` (DIDSA-CAD told `SESSION_HUB_URL`), that address is used with the saved key; the key still has to come from 1 to 3.
+4. If none is saved, the hub the server lists itself (`services` in `/health`) is used, with the server's key ([servers.md](servers.md), "One address, one key"). A server that lists none but names one elsewhere
+   (`session_hub`, DIDSA-CAD told `SESSION_HUB_URL`): that address is used with the saved key, which still has to come from 1 to 3.
 
 Plain `ws://` is accepted only for a local-network address; everything else must be `wss://` (the same rule as the browser relay). `localhost` is refused (the headset is not the hub) unless
 `DIDSA_SESSION_ALLOW_LOOPBACK` is set (tests, and a desktop preview with the hub on the same PC).

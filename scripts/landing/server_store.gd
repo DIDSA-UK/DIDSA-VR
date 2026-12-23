@@ -88,6 +88,10 @@ func add(fields: Dictionary, make_current: bool = false) -> Dictionary:
 			return {}
 		entry = {"id": _new_id()}
 		servers.append(entry)
+	if entry.has("api_key") and str(entry["api_key"]) != key: # an extra saved with the server's old key (an older app did) was opened by it, and follows the new one
+		for kind in ServerExtras.KINDS:
+			var saved_url := str(entry.get(ServerExtras.URL_FIELDS[kind], ""))
+			entry[ServerExtras.KEY_FIELDS[kind]] = ServerExtras.own_key_to_save(url, str(entry["api_key"]), saved_url, str(entry.get(ServerExtras.KEY_FIELDS[kind], "")))
 	var extra_fields: Array = ServerExtras.URL_FIELDS.values() + ServerExtras.KEY_FIELDS.values()
 	for field in FIELDS:
 		if field in extra_fields:
@@ -95,9 +99,9 @@ func add(fields: Dictionary, make_current: bool = false) -> Dictionary:
 				entry[field] = ""
 		elif fields.has(field) or not entry.has(field):
 			entry[field] = str(fields.get(field, "")).strip_edges()
+	entry["url"] = url
 	for kind in ServerExtras.KINDS:
 		_merge_extra(entry, fields, ServerExtras.URL_FIELDS[kind], ServerExtras.KEY_FIELDS[kind])
-	entry["url"] = url
 	entry["store_url"] = normalise_url(str(entry.get("store_url", "")))
 	if str(entry["name"]) == "":
 		entry["name"] = url.get_slice("://", 1).get_slice("/", 0)
@@ -120,6 +124,12 @@ func _merge_extra(entry: Dictionary, fields: Dictionary, url_field: String, key_
 		entry[key_field] = key
 	elif key != "":
 		entry[key_field] = key
+	_drop_servers_key(entry, url_field, key_field)
+
+
+static func _drop_servers_key(entry: Dictionary, url_field: String, key_field: String) -> void:
+	## The server's own key is never saved as an extra's at the server's own address: when the server's key changes, the old one would be used there for good.
+	entry[key_field] = ServerExtras.own_key_to_save(str(entry["url"]), str(entry["api_key"]), str(entry[url_field]), str(entry[key_field]))
 
 
 func set_found(id: String, kind: String, url: String) -> void:
@@ -129,6 +139,7 @@ func set_found(id: String, kind: String, url: String) -> void:
 	if entry.is_empty() or str(entry.get(field, "")) != "":
 		return
 	entry[field] = normalise_url(url)
+	_drop_servers_key(entry, field, ServerExtras.KEY_FIELDS[kind])
 	save_to_disk()
 
 
@@ -139,6 +150,7 @@ func set_relay(id: String, relay_url: String, relay_api_key: String) -> Dictiona
 		return {}
 	entry["relay_url"] = relay_url.strip_edges()
 	entry["relay_api_key"] = relay_api_key.strip_edges()
+	_drop_servers_key(entry, "relay_url", "relay_api_key")
 	save_to_disk()
 	return entry
 
@@ -152,6 +164,7 @@ func set_store(id: String, store_url: String, store_key: String) -> Dictionary:
 	var before := [entry["store_url"], entry["store_key"]]
 	entry["store_url"] = normalise_url(store_url)
 	entry["store_key"] = store_key.strip_edges()
+	_drop_servers_key(entry, "store_url", "store_key")
 	if not save_to_disk():
 		entry["store_url"] = before[0]
 		entry["store_key"] = before[1]
@@ -166,6 +179,7 @@ func set_hub(id: String, hub_url: String, hub_key: String) -> Dictionary:
 		return {}
 	entry["hub_url"] = normalise_url(hub_url)
 	entry["hub_key"] = hub_key.strip_edges()
+	_drop_servers_key(entry, "hub_url", "hub_key")
 	save_to_disk()
 	return entry
 

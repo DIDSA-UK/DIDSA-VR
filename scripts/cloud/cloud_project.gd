@@ -62,6 +62,8 @@ var chunk_threshold := CHUNK_THRESHOLD ## tests lower these two
 var chunk_bytes := CHUNK_BYTES
 
 var _rerun := false
+var _gave_up := 0 ## sends in a row that something in front of the store gave up on (504, 524...) while the store itself answered
+const GIVE_UP_AFTER := 3
 var _blocked := "" ## the queue contents a send failed for; not retried by the timer until they change
 var _uploads := {} ## path -> {id, sha, at_ms}
 
@@ -438,6 +440,7 @@ func _sync_once(force: bool) -> Dictionary:
 	scan()
 	if force:
 		_blocked = ""
+		_gave_up = 0
 		problems.clear()
 	if client == null or not client.is_configured():
 		report["reachable"] = false
@@ -511,6 +514,7 @@ func _push(report: Dictionary) -> void:
 		outcome = await _send_commit(entries)
 	for path in outcome.get("sent", []):
 		report["sent"].append(path)
+		_gave_up = 0
 	if str(outcome.get("error", "")) != "":
 		report["error"] = outcome["error"]
 		last_error = outcome["error"]
@@ -695,6 +699,10 @@ func _send_failed(answer: Dictionary, paths: Array, size: int) -> Dictionary:
 	if kind == "unreachable":
 		if size > tunnel_limit and await _answers_without_chunking():
 			return _problem(paths, "%s is %s. A server behind a Cloudflare tunnel can refuse an upload over 100 MB, and this project store cannot take it in pieces. The file was not saved to the server; it stays in the local copy." % [str(paths[0]).get_file(), size_text(size)])
+		if int(answer.get("status", 0)) > 0 and await _server_answers(): # not a store that is restarting: sent again at every sync, a big file would go up for ever
+			_gave_up += 1
+			if _gave_up >= GIVE_UP_AFTER:
+				return _problem(paths, "Something in front of the project store (a tunnel?) gave up on %s %d times (HTTP %d). The file was not saved to the server; it stays in the local copy. Sync now tries again." % [str(paths[0]).get_file(), _gave_up, answer["status"]])
 		online = false
 		return {"unreachable": true}
 	online = true

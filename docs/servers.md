@@ -43,7 +43,8 @@ secrets.cfg again.
 
 `scripts/landing/server_extras.gd`. The rules are shared with DIDSA CAD (DIDSA-CAD `docs/slicer-worker-briefs.md`, "How an app finds the extras"; the server side
 is its `docs/one-server-scope.md`). When a server is used, the headset asks its `/health` what it offers: `services` (paths on the server's own address, such as
-`/store`) and the older `project_store` / `session_hub` fields (complete addresses, which come first).
+`/store`) and the older `project_store` / `session_hub` fields (complete addresses, used when the server lists no path, or when they are at the server's own
+scheme, host and port).
 
 1. **What is saved wins.** An address already saved for an extra, typed or found earlier, is never changed or replaced by itself. So a headset set up with the store at
    `http://pi:8200` keeps that address although the server now also offers `http://pi:8000/store`, until its user presses **Use the server's address for storage**
@@ -53,11 +54,13 @@ is its `docs/one-server-scope.md`). When a server is used, the headset asks its 
 3. **The key** is the extra's own if one is saved, else the server's, **only when the extra is at the server's own scheme, host and port**. The server's key is never
    sent anywhere else. No extra's key is sent to an address the headset [would not accept](#which-addresses-are-accepted) (only a hand-written `servers.cfg`
    or `secrets.cfg` can hold one; the server's line then says "address not allowed"). Loopback is let through beside a server on the same machine (a desktop
-   preview). The server's own address is used as written.
+   preview). The server's own address is used as written. The server's key typed for an extra at the server's own address is not saved as that extra's: it
+   would stay behind when the server's key changes.
 4. A path that is not `/` plus letters, digits, dashes or underscores is ignored.
 5. **Refused (401):** the Servers page says the extra needs its own key; it is typed under **Advanced**. It is not asked again until something changes (the store's
    sync timer also stops asking).
-6. An **older server** (no `services`) behaves as before. An extra switched off later, or a server that does not answer, deletes nothing.
+6. An **older server** (no `services`) behaves as before. An extra switched off later, or a server that does not answer, deletes nothing. One switched on later is
+   found when it is next opened (Server projects, the Browser, hosting).
 7. **Pairing again** with a saved server keeps the extras it has when the code does not mention them. A code that names a different address for one takes that
    address and the code's key, never the old address's key. For the store it is first checked whether it is the same one, and a scanned store that does not answer does not
    replace the one there is.
