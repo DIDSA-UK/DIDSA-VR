@@ -38,8 +38,9 @@ var last_synced_ms := 0
 var load_error := ""
 var store_url := "" ## which store and project this state belongs to (so the landing can list what is waiting without asking the network)
 var project := ""
-var mirror := "" ## the folder of its local copies when it was last opened, which is the one this record is about
-var former: Array = [] ## the folders before that one (the folder setting can be changed, and the files stay where they were)
+var mirror := "" ## the folder of its local copies: `files`, `queue`, `ignored` and `stat` are about the files in THIS folder
+var former: Dictionary = {} ## the folders before it -> {files, queue, ignored, stat}, each about its own (the folder setting can be changed, and the files stay where they were;
+	## access to Documents can be lost for a run). One record for them all would take an old copy in one for a change of the newest version, and replace that unseen
 
 
 static func open(state_dir: String) -> RefCounted:
@@ -63,6 +64,7 @@ func load_from_disk() -> void:
 	uploads.clear()
 	stat.clear()
 	used.clear()
+	former.clear()
 	cursor = ""
 	last_synced_ms = 0
 	load_error = ""
@@ -72,30 +74,15 @@ func load_from_disk() -> void:
 	if not (parsed is Dictionary):
 		load_error = "the sync state couldn't be read; starting clean (the files in the local copy are kept)"
 		return
-	for entry in parsed.get("files", []):
-		if entry is Dictionary and entry.has("path"):
-			files[str(entry["path"])] = _info(entry)
+	_take_record(_record_from(parsed))
 	for entry in parsed.get("tree", []):
 		if entry is Dictionary and entry.has("path"):
 			tree[str(entry["path"])] = _info(entry)
-	for entry in parsed.get("queue", []):
-		if entry is Dictionary and entry.has("path"):
-			queue[str(entry["path"])] = {
-				"base": null if entry.get("base") == null else int(entry["base"]),
-				"queued_at_ms": int(entry.get("queued_at_ms", 0)),
-				"sha": str(entry.get("sha", "")),
-				"clash": _clash(entry.get("clash")),
-				"reconciled": null if entry.get("reconciled") == null else int(entry["reconciled"]),
-			}
 	var kept = parsed.get("mine", {})
 	if kept is Dictionary:
 		for path in kept:
 			var value = kept[path]
 			mine[str(path)] = {"at_ms": int(value.get("at_ms", 0)), "fresh": bool(value.get("fresh", false))} if value is Dictionary else {"at_ms": int(value), "fresh": false}
-	var skipped = parsed.get("ignored", {})
-	if skipped is Dictionary:
-		for path in skipped:
-			ignored[str(path)] = str(skipped[path])
 	var newer = parsed.get("behind", {})
 	if newer is Dictionary:
 		for path in newer:
@@ -106,12 +93,6 @@ func load_from_disk() -> void:
 			var u = started[path]
 			if u is Dictionary and str(u.get("id", "")) != "":
 				uploads[str(path)] = {"id": str(u["id"]), "sha": str(u.get("sha", "")), "size": int(u.get("size", 0)), "at_ms": int(u.get("at_ms", 0))}
-	var seen_hashes = parsed.get("stat", {})
-	if seen_hashes is Dictionary:
-		for path in seen_hashes:
-			var h = seen_hashes[path]
-			if h is Dictionary and str(h.get("sha", "")) != "":
-				stat[str(path)] = {"size": int(h.get("size", -1)), "mtime": int(h.get("mtime", -1)), "sha": str(h["sha"]), "seen": int(h.get("seen", 0))}
 	var touched = parsed.get("used", {})
 	if touched is Dictionary:
 		for path in touched:
@@ -121,17 +102,84 @@ func load_from_disk() -> void:
 	store_url = str(parsed.get("store_url", ""))
 	project = str(parsed.get("project", ""))
 	mirror = str(parsed.get("mirror", ""))
-	former = parsed["former"].map(func(folder) -> String: return str(folder)) if parsed.get("former") is Array else []
+	var others = parsed.get("former")
+	if others is Dictionary:
+		for folder in others:
+			if others[folder] is Dictionary:
+				former[str(folder)] = _record_from(others[folder])
+
+
+static func _record_from(parsed: Dictionary) -> Dictionary:
+	## What is about the files in one folder: {files, queue, ignored, stat}.
+	var out := {"files": {}, "queue": {}, "ignored": {}, "stat": {}}
+	for entry in parsed.get("files", []):
+		if entry is Dictionary and entry.has("path"):
+			out["files"][str(entry["path"])] = _info(entry)
+	for entry in parsed.get("queue", []):
+		if entry is Dictionary and entry.has("path"):
+			out["queue"][str(entry["path"])] = {
+				"base": null if entry.get("base") == null else int(entry["base"]),
+				"queued_at_ms": int(entry.get("queued_at_ms", 0)),
+				"sha": str(entry.get("sha", "")),
+				"clash": _clash(entry.get("clash")),
+				"reconciled": null if entry.get("reconciled") == null else int(entry["reconciled"]),
+			}
+	var skipped = parsed.get("ignored", {})
+	if skipped is Dictionary:
+		for path in skipped:
+			out["ignored"][str(path)] = str(skipped[path])
+	var seen_hashes = parsed.get("stat", {})
+	if seen_hashes is Dictionary:
+		for path in seen_hashes:
+			var h = seen_hashes[path]
+			if h is Dictionary and str(h.get("sha", "")) != "":
+				out["stat"][str(path)] = {"size": int(h.get("size", -1)), "mtime": int(h.get("mtime", -1)), "sha": str(h["sha"]), "seen": int(h.get("seen", 0))}
+	return out
+
+
+static func _record_to(record: Dictionary) -> Dictionary:
+	var out := {"files": (record["files"] as Dictionary).values(), "queue": [], "ignored": record["ignored"], "stat": record["stat"]}
+	for path in record["queue"]:
+		var entry: Dictionary = (record["queue"][path] as Dictionary).duplicate()
+		entry["path"] = path
+		out["queue"].append(entry)
+	return out
+
+
+func _record() -> Dictionary:
+	return {"files": files, "queue": queue, "ignored": ignored, "stat": stat}
+
+
+func _take_record(record: Dictionary) -> void:
+	files = record["files"]
+	queue = record["queue"]
+	ignored = record["ignored"]
+	stat = record["stat"]
 
 
 func filed_in(folder: String) -> void:
-	## The project is opened over this folder of local copies.
+	## The project is looked at over this folder of local copies from now on, with what is known of the files in it: nothing, for one it was never in. (A record from before
+	## folders were kept is about the first one it is opened over.) The whole list of the store is asked for at the next contact, so that old copies are refreshed.
 	if folder == mirror:
 		return
-	if mirror != "" and not former.has(mirror):
-		former.append(mirror)
-	former.erase(folder)
+	if mirror != "":
+		if not files.is_empty() or not queue.is_empty() or not ignored.is_empty():
+			former[mirror] = _record()
+		_take_record(former[folder] if former.has(folder) else _record_from({}))
+		former.erase(folder)
+		cursor = ""
+		behind = {}
 	mirror = folder
+
+
+func waiting_in_other_folders() -> Array:
+	## Paths with an unsent save in a folder this project was in before, which could not be brought along (cloud_project.gd gather()).
+	var out: Array = []
+	for folder in former:
+		for path in former[folder]["queue"]:
+			if not queue.has(path) and not out.has(path):
+				out.append(path)
+	return out
 
 
 static func _info(entry: Dictionary) -> Dictionary:
@@ -159,15 +207,10 @@ static func _clash(raw) -> Variant:
 
 
 func to_dictionary() -> Dictionary:
-	var out := {"store_url": store_url, "project": project, "mirror": mirror, "former": former, "cursor": cursor, "last_synced_ms": last_synced_ms, "files": [], "tree": [], "queue": [], "mine": mine, "ignored": ignored, "behind": behind, "uploads": uploads, "stat": stat, "used": used}
-	for path in files:
-		out["files"].append(files[path])
-	for path in tree:
-		out["tree"].append(tree[path])
-	for path in queue:
-		var entry: Dictionary = (queue[path] as Dictionary).duplicate()
-		entry["path"] = path
-		out["queue"].append(entry)
+	var out := {"store_url": store_url, "project": project, "mirror": mirror, "former": {}, "cursor": cursor, "last_synced_ms": last_synced_ms, "tree": tree.values(), "mine": mine, "behind": behind, "uploads": uploads, "used": used}
+	out.merge(_record_to(_record()))
+	for folder in former:
+		out["former"][folder] = _record_to(former[folder])
 	return out
 
 

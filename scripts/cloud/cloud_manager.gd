@@ -7,7 +7,6 @@ extends Node
 
 const StoreNames := preload("res://scripts/cloud/store_names.gd")
 const UnsentElsewhere := preload("res://scripts/cloud/unsent_elsewhere.gd")
-const CloudFiles := preload("res://scripts/cloud/cloud_files.gd")
 const CloudPaths := preload("res://scripts/cloud/cloud_paths.gd")
 const CloudState := preload("res://scripts/cloud/cloud_state.gd")
 const CloudProject := preload("res://scripts/cloud/cloud_project.gd")
@@ -117,7 +116,7 @@ func root_info() -> Dictionary:
 func root_changed() -> void:
 	## The folder setting changed: the open projects are re-made over the new folder at their next use (their private sync states stay). Files already in the old folder
 	## are NOT moved (they stay there, and the next sync downloads what the new folder lacks). Not while a project is syncing: main.gd set_cloud_folder().
-	for p in _projects.values(): # a change made by hand in the old folder is only seen while the project is there: what is unsent is recorded now, and brought along (project())
+	for p in _projects.values(): # a change made by hand in the old folder is only seen while the project is there: what is unsent is recorded now, and brought along (CloudProject.gather())
 		p.scan()
 		p.state.save()
 	_projects.clear()
@@ -203,7 +202,6 @@ func project(project_name: String) -> CloudProject:
 	state.project = project_name
 	var folder := mirror_path(project_name)
 	state.filed_in(folder)
-	_bring_along(state)
 	var p := CloudProject.new(client, project_name, folder, state)
 	p.held_provider = func() -> Array:
 		var out: Array = []
@@ -215,19 +213,8 @@ func project(project_name: String) -> CloudProject:
 		return out
 	p.changed.connect(func() -> void: changed.emit())
 	_projects[project_name] = p
+	p.gather()
 	return p
-
-
-func _bring_along(state: CloudState) -> void:
-	## The folder of local copies was changed: a waiting save whose file is still in a folder before this one is copied over, so that it is sent. Known by its hash; the other
-	## folder keeps its file.
-	for path in state.queue:
-		var sha := str(state.queue[path]["sha"])
-		if sha == "" or FileAccess.file_exists(state.mirror.path_join(path)):
-			continue
-		for before: String in state.former:
-			if FileAccess.file_exists(before.path_join(path)) and CloudFiles.copy_file_atomic(before.path_join(path), state.mirror.path_join(path), sha) == "":
-				break
 
 
 func is_syncing() -> bool:
@@ -519,7 +506,7 @@ func _hand_over_project(entry: Dictionary, same_store: bool, for_store: String) 
 		return stay.call("the storage or the folder was changed meanwhile")
 	if store_name != for_store or target.online != true or target.state.cursor == "" or target.syncing:
 		return stay.call("the storage did not answer")
-	var result := UnsentElsewhere.hand_over(UnsentElsewhere.open_source(entry), target, same_store, -1, entry["files"] + entry["gone"], not entry["former"]) # (what was listed, and nothing else)
+	var result := UnsentElsewhere.hand_over(UnsentElsewhere.open_source(entry), target, same_store, -1, entry["files"] + entry["gone"]) # (what was listed, and nothing else)
 	out["handed"] = (result["handed"] as Array).size()
 	for path in result["stayed"]:
 		out["stayed"].append("%s: %s" % [path, result["stayed"][path]])

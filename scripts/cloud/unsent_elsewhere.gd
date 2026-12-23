@@ -16,12 +16,11 @@ const FOLDER := CloudPaths.FOLDER_NAME ## the name of a store known only by a fo
 
 static func find(state_base: String, root: String, name_in_use: String, in_use_knows: Callable) -> Array:
 	## [{name, project, state_dir, mirror, recorded, files: [paths that can be sent], gone: [paths whose file is not in the folder any more],
-	## away: the project's folder is not there, former: a folder the project was in before, of which only saves that were recorded can be known}], in a steady order.
+	## away: the project's folder is not there}], one for each folder the project was in, in a steady order.
 	## `in_use_knows` (project) -> bool: the store in use has a project of that name here or on the server, so a folder the two share is looked at by its own sync.
 	var out: Array = []
 	var seen := {} # mirror folder -> true
 	var states: Array = []
-	var accounted := {} # a folder a project was in before -> {hash: true} of what its record says about it
 	var dir := DirAccess.open(state_base)
 	if dir != null:
 		for sub in dir.get_directories():
@@ -31,48 +30,34 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 	states.sort_custom(func(a, b) -> bool: # (a folder's own record last: a store's record of the same folder says more)
 		return [int(a.store_url.begins_with(FOLDER)), a.store_url, a.project] < [int(b.store_url.begins_with(FOLDER)), b.store_url, b.project])
 	for state in states:
-		# The record is about the folder the project was last opened over. In one it was in before, a file that differs from the record may just be old: scanned against it, it
-		# would look like a change of the newest version, and replace it. So there only a file that IS a queued save (its hash) is taken.
 		var named := CloudPaths.mirror_dir(root, state.store_url, state.project)
-		var mirror := named
-		if state.mirror not in ["", named] and (state.former.has(named) or not CloudFiles.list_files(state.mirror).is_empty()):
-			mirror = state.mirror
-		var before: Array = state.former.filter(func(folder: String) -> bool: return folder != mirror)
-		if named != mirror and not before.has(named):
-			before.append(named)
-		for folder: String in before:
-			var hashes: Dictionary = accounted.get_or_add(folder, {})
-			for table: Dictionary in [state.files, state.tree]:
-				for path in table:
-					hashes[str(table[path]["sha256"])] = true
-			for path in state.queue:
-				hashes[str(state.queue[path]["sha"])] = true
-			for path in state.ignored:
-				hashes[str(state.ignored[path])] = true
+		var first: String = state.mirror if state.mirror != "" else named
+		var folders: Array = [first] + state.former.keys() # each has a record of its own (cloud_state.gd)
+		if not folders.has(named) and not CloudFiles.list_files(named).is_empty():
+			folders.append(named)
 		var ours: bool = name_in_use != "" and state.dir.get_file() == CloudPaths.state_dir(name_in_use, state.project, state_base).get_file()
-		var shared: bool = name_in_use != "" and mirror == CloudPaths.mirror_dir(root, name_in_use, state.project)
-		if ours or (shared and bool(in_use_knows.call(state.project))) or (state.store_url.begins_with(FOLDER) and seen.has(mirror)):
-			seen[mirror] = true
-			continue
-		seen[mirror] = true
-		var project := CloudProject.new(null, state.project, mirror, state)
-		project.scan()
-		var gone: Array = project.unsent_missing.duplicate()
-		var files: Array = state.queue.keys().filter(func(path: String) -> bool: return not gone.has(path))
-		if state.store_url.begins_with(FOLDER) and accounted.has(mirror): # (these come last, so every record of the folder has been read)
-			files = files.filter(func(path: String) -> bool: return not accounted[mirror].has(str(state.queue[path]["sha"])))
-		for folder: String in before:
-			var there: Array = gone.filter(func(path: String) -> bool:
-				return str(state.queue[path]["sha"]) != "" and FileAccess.file_exists(folder.path_join(path)) and CloudFiles.hash_file(folder.path_join(path)) == str(state.queue[path]["sha"]))
-			if not there.is_empty():
-				gone = gone.filter(func(path: String) -> bool: return not there.has(path))
-				there.sort()
-				out.append({"name": state.store_url, "project": state.project, "state_dir": state.dir, "mirror": folder, "recorded": not state.store_url.begins_with(FOLDER), "files": there, "gone": [], "away": false, "former": true})
-		if files.is_empty() and gone.is_empty():
-			continue
-		files.sort()
-		gone.sort()
-		out.append({"name": state.store_url, "project": state.project, "state_dir": state.dir, "mirror": mirror, "recorded": not state.store_url.begins_with(FOLDER), "files": files, "gone": gone, "away": not DirAccess.dir_exists_absolute(mirror), "former": false})
+		var cursor: String = state.cursor
+		var behind: Dictionary = state.behind
+		for folder: String in folders:
+			var shared: bool = name_in_use != "" and folder == CloudPaths.mirror_dir(root, name_in_use, state.project)
+			if ours or (shared and bool(in_use_knows.call(state.project))) or (state.store_url.begins_with(FOLDER) and seen.has(folder)):
+				seen[folder] = true
+				continue
+			seen[folder] = true
+			state.filed_in(folder)
+			CloudProject.new(null, state.project, folder, state).scan()
+			var files: Array = state.queue.keys().filter(func(path: String) -> bool: return FileAccess.file_exists(folder.path_join(path)))
+			var gone: Array = state.queue.keys().filter(func(path: String) -> bool: return not files.has(path))
+			if files.is_empty() and gone.is_empty():
+				continue
+			files.sort()
+			gone.sort()
+			out.append({"name": state.store_url, "project": state.project, "state_dir": state.dir, "mirror": folder, "recorded": not state.store_url.begins_with(FOLDER), "files": files, "gone": gone, "away": not DirAccess.dir_exists_absolute(folder)})
+		if state.mirror not in ["", first]: # as it was
+			state.filed_in(first)
+			state.cursor = cursor
+			state.behind = behind
+			state.save()
 	# Folders with no record at all. Those of projects of the store in use are left out: they are looked at when the project is opened.
 	var hosts := DirAccess.open(root)
 	if hosts == null:
@@ -85,14 +70,11 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 			var mirror := root.path_join(host).path_join(project_name)
 			if project_name.begins_with(".") or seen.has(mirror) or (in_use and bool(in_use_knows.call(project_name))):
 				continue
-			var listed: Dictionary = CloudFiles.list_files(mirror)
-			var found: Array = listed.keys()
-			if accounted.has(mirror):
-				found = found.filter(func(path: String) -> bool: return not accounted[mirror].has(CloudFiles.hash_file(listed[path])))
+			var found := CloudFiles.list_files(mirror).keys()
 			if found.is_empty():
 				continue
 			found.sort()
-			out.append({"name": FOLDER + host, "project": project_name, "state_dir": CloudPaths.state_dir(FOLDER + host, project_name, state_base), "mirror": mirror, "recorded": false, "files": found, "gone": [], "away": false, "former": false})
+			out.append({"name": FOLDER + host, "project": project_name, "state_dir": CloudPaths.state_dir(FOLDER + host, project_name, state_base), "mirror": mirror, "recorded": false, "files": found, "gone": [], "away": false})
 	return out
 
 
@@ -101,13 +83,14 @@ static func open_source(entry: Dictionary) -> RefCounted:
 	var state := CloudState.open(str(entry["state_dir"]))
 	state.store_url = str(entry["name"])
 	state.project = str(entry["project"])
+	state.filed_in(str(entry["mirror"]))
 	return CloudProject.new(null, state.project, str(entry["mirror"]), state)
 
 
-static func hand_over(source: CloudProject, target: CloudProject, same_store: bool, stop_after: int = -1, only: Array = [], scan: bool = true) -> Dictionary:
+static func hand_over(source: CloudProject, target: CloudProject, same_store: bool, stop_after: int = -1, only: Array = []) -> Dictionary:
 	## Files `source`'s unsent files for `target` (which must have been in touch with its store, and not be syncing). {handed: [paths], stayed: {path: why}}. No network.
 	##
-	## `only`: the paths that were listed, and nothing else goes ([] = all that is unsent). `scan` false: the entry's folder is a former one, which is not scanned (see find()).
+	## `only`: the paths that were listed, and nothing else goes ([] = all that is unsent).
 	##
 	## Unless it is proved to be the `same_store`, the version a save was based on means nothing there: 1 in one store and 1 in another are not the same file, and could
 	## match by chance and replace it unseen. So it is sent as a new file, and a file that is there already is a clash, for the user to settle.
@@ -116,8 +99,7 @@ static func hand_over(source: CloudProject, target: CloudProject, same_store: bo
 	## version that was there; then the file; the source's record last. Whatever is cut off is still listed, and doing it again finds what was done.
 	var out := {"handed": [], "stayed": {}}
 	var writes := 0
-	if scan:
-		source.scan()
+	source.scan()
 	target.scan()
 	var held := target._held()
 	var copies: Array = []

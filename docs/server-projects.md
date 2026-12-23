@@ -23,7 +23,7 @@ user://didsa-cloud-state/<key>/mine/               PRIVATE: bytes kept after Tak
 * **Why a sibling of `Documents/DIDSA`.** The moved-files index skips dot-folders, and the local Files list would show a nested folder. The root is **one
   setting** (`AppSettings.cloud_folder`, `""` = `Documents/DIDSA-Cloud`; `scripts/cloud/cloud_paths.gd`) so it can move if Launcher > Servers > Check storage shows
   Documents too slow or small. **Launcher > Servers** has it since S4 ("Local copy folder", typed with the keyboard; empty = the default). Changing it does not move
-  files already copied: the new folder starts empty and fills as projects are opened (the sync state is private and stays).
+  files already copied: the new folder starts empty and fills as projects are opened (what is not sent yet is copied to it).
 * **All files access.** Documents needs it on the Quest (as the local project folder does). Without it, or when the folder cannot be made or written, the mirror falls
   back to `user://DIDSA-Cloud` and **Files > Server projects** and the Servers page say so, with the reason.
 * **The state is private** so deleting the mirror cannot delete the queue. A queued save whose mirror file is gone is shown as a warning ("a save is waiting to be
@@ -104,10 +104,15 @@ A change that would put a project's folder out of use while one of its files is 
 **The order** is the name first (one atomic write), the address last. Stopped in between, the old address is still in use.
 
 **Unsent changes kept for another storage** are listed on the Servers page and counted on the first screen, read from the disk each time, so nothing unsent is ever out of sight: every
-sync state on the headset, and every folder with no record. When the folder of local copies has been changed since, a waiting save is looked for in the folders before it, by its hash:
-an older copy there is never taken for a change. **Send them to the storage in use** copies them (never moves them) into its projects, where the ordinary sync sends them or
+sync state on the headset, and every folder with no record.
+**Send them to the storage in use** copies them (never moves them) into its projects, where the ordinary sync sends them or
 asks about a clash. Unless the changes are proved to be made for this store (the ID learnt for them, and both addresses answering as one), the version a change was based on is dropped, so a file already there is asked about and never replaced. "Mine" copies kept after
 Take theirs are not unsent: they stay where they are. The order: the queue entry, the file, the old folder's record; stopped anywhere, the change is still listed or already queued.
+
+**The folder of local copies can change** (the setting, or a run without access to Documents), and files stay where they were. The private state keeps a record for each folder (`mirror`,
+`former` in `cloud_state.gd`): what each file there was at its last sync, and what is unsent. So an old copy in a folder gone back to is refreshed, never sent as a change of the newest
+version. What is unsent in another folder is brought along when the project is next used (`CloudProject.gather()`; changed in both: both are kept, one under another name), and what cannot
+be read just now is counted as waiting. The setting is not changed while a project is syncing.
 
 ## Differences from the scope, and why
 
