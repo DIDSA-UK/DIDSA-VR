@@ -49,6 +49,10 @@ var held_provider := Callable() ## () -> Array of mirror-relative paths the open
 var clock := Callable() ## () -> unix time in ms (tests set it)
 var online: Variant = null ## null: not tried yet, true, false
 var auth_failed := false
+var which_store := Callable() ## (health: Dictionary) -> String: why nothing may go to or come from the store that answers, "" when it is the project's own (store_settings.gd)
+var store_known := Callable() ## () -> bool: the store's ID was learnt, so its /health has answered before
+var _unsure := false ## the store gave no answer to which one it is, right after a download
+var other_store := "" ## what it said last: not "", and the project is stopped
 var problems := {} ## path -> why the store would not take it (memory only; cleared by "Sync now")
 var unsent_missing: Array = [] ## queued saves whose mirror file is gone (the warning)
 var last_error := ""
@@ -189,6 +193,31 @@ func scan() -> Dictionary:
 	return result
 
 
+# --- is it still the same store? --------------------------------------------------------------------------------------------------------------
+
+func _ask_which() -> Dictionary:
+	## The store's /health, asked now: another one may have been put at the address since the last request, also in the middle of a sync. `other_store` says what came of it
+	## ("" too for a store that does not say which it is). No answer: it is not known, so the callers wait, as for a store that can't be reached; but one that never gave its ID
+	## is not held up by a /health that does not work.
+	if not which_store.is_valid():
+		return {"ok": true}
+	var health: Dictionary = await client.health()
+	if health["ok"]:
+		other_store = str(which_store.call(health["json"]))
+	elif health["kind"] != "unreachable" and store_known.is_valid() and not store_known.call():
+		return {"ok": true}
+	return health
+
+
+func _stopped(report: Dictionary) -> bool:
+	## Whether to stop here, with the reason in the report.
+	if _failure(await _ask_which(), report) != "":
+		return true
+	if other_store != "":
+		report["error"] = other_store
+	return other_store != ""
+
+
 # --- reading the store: the feed first, the tree as the fallback -------------------------------------------------------------------------------
 
 func _failure(answer: Dictionary, report: Dictionary) -> String:
@@ -217,6 +246,8 @@ func _pull(report: Dictionary) -> String:
 		var failed := _failure(first, report)
 		if failed != "":
 			return failed
+		if await _stopped(report):
+			return "error"
 		_set_tree(first["json"].get("files", []))
 		state.cursor = str(first["json"].get("cursor", "0"))
 		for path in state.queue: # a save that creates a file the store already has (state lost, or a file dropped in): a clash, before anything is sent
@@ -247,6 +278,8 @@ func _pull(report: Dictionary) -> String:
 		var failed2 := _failure(whole, report)
 		if failed2 != "":
 			return failed2
+		if await _stopped(report):
+			return "error"
 		_set_tree(whole["json"].get("files", []))
 		latest = _changes_from_tree()
 		since = str(whole["json"].get("cursor", "0"))
@@ -255,8 +288,16 @@ func _pull(report: Dictionary) -> String:
 		var failed3 := _failure(listing, report)
 		if failed3 != "":
 			return failed3
+		if await _stopped(report):
+			return "error"
 		_set_tree(listing["json"].get("files", []))
+	elif (since != state.cursor or not latest.is_empty()) and await _stopped(report):
+		return "error"
+	_unsure = false
 	await _apply_changes(latest, held, report)
+	if other_store != "" or _unsure: # cut off in the middle: the cursor stays, so what was not refreshed is named again
+		report["error"] = other_store if other_store != "" else "The project store stopped answering in the middle. The rest comes with the next sync."
+		return "error"
 	state.cursor = since
 	state.save()
 	return ""
@@ -323,6 +364,8 @@ func _apply_changes(latest: Dictionary, held: Dictionary, report: Dictionary) ->
 			if not _mirror_clean(path):
 				continue # changed here since the scan: the next scan queues it
 			var fetched := await _download(path)
+			if other_store != "" or _unsure:
+				return
 			if fetched["ok"]:
 				report["refreshed"].append(path)
 		else:
@@ -345,6 +388,16 @@ func _download(path: String) -> Dictionary:
 			online = false
 		return got
 	online = true
+	var health := await _ask_which() # (after it: what came is thrown away unless it is this store that answers)
+	if not health["ok"]:
+		_unsure = true
+		if health["kind"] == "unreachable":
+			online = false
+		return health
+	if other_store != "":
+		return {"ok": false, "kind": "error", "message": other_store}
+	if state.queue.has(path) or not _mirror_clean(path): # written or handed over here while it was on its way
+		return {"ok": false, "kind": "error", "message": "%s was changed on this headset meanwhile." % path.get_file()}
 	var bytes: PackedByteArray = got["body"]
 	var sha := CloudFiles.hash_bytes(bytes)
 	if str(got.get("sha256", "")) != "" and str(got["sha256"]) != sha:
@@ -389,6 +442,8 @@ func _sync_once(force: bool) -> Dictionary:
 	if client == null or not client.is_configured():
 		report["reachable"] = false
 		report["error"] = "No project store address or key is set (Servers page)."
+		return report
+	if await _stopped(report):
 		return report
 	var pulled: String = await _pull(report)
 	if pulled != "":
@@ -444,6 +499,11 @@ func _push(report: Dictionary) -> void:
 	if signature == _blocked:
 		report["error"] = last_error
 		return
+	if await _stopped(report):
+		return
+	entries = entries.filter(func(path: String) -> bool: return state.queue.has(path) and FileAccess.file_exists(abs_path(path))) # (it may have been settled meanwhile)
+	if entries.is_empty():
+		return
 	var outcome: Dictionary
 	if entries.size() == 1 and CloudFiles.file_size(abs_path(entries[0])) <= chunk_threshold:
 		outcome = await _send_single(entries[0])
@@ -498,6 +558,9 @@ func _send_commit(entries: Array) -> Dictionary:
 			var upload_id := str(up["upload_id"])
 			var base = state.queue[path]["base"]
 			changes.append({"op": "put", "path": path, "base_version": base, "upload_id": upload_id})
+		var now := {"reachable": true, "error": ""}
+		if await _stopped(now): # (the uploads may have taken long)
+			return {"error": now["error"], "unreachable": not now["reachable"]}
 		var answer: Dictionary = await client.commit(project, changes)
 		if answer["ok"]:
 			online = true
@@ -824,6 +887,14 @@ func _take_theirs(path: String, clash, result: Dictionary, as_copy: bool) -> Str
 	var theirs_info := {}
 	if not gone and not (clash != null and str(clash["reason"]) == "path_conflict"):
 		var got: Dictionary = await client.get_file(project, path)
+		var health := await _ask_which() # (after it: what came is thrown away unless it is this store that answers)
+		if other_store != "":
+			return other_store
+		if not health["ok"]:
+			if health["kind"] == "unreachable":
+				online = false
+				return "Taking theirs needs the project store, and it can't be reached."
+			return "Taking theirs needs the project store, and it gave no answer that tells which one it is (%s). Try again." % health["message"]
 		if not got["ok"]:
 			if got["kind"] == "unreachable":
 				online = false
@@ -1132,7 +1203,7 @@ func entries() -> Array:
 
 
 func summary() -> Dictionary:
-	## {symbol: "synced" | "to_send" | "clash" | "offline", online, to_send, clash, missing: [paths], problems, kept, local_only, auth_failed, last_synced_ms}.
+	## {symbol: "synced" | "to_send" | "clash" | "offline", online, to_send, clash, missing: [paths], problems, kept, local_only, auth_failed, other_store (why it is stopped, or ""), last_synced_ms}.
 	var to_send := 0
 	var clash := 0
 	for path in state.queue:
@@ -1143,9 +1214,9 @@ func summary() -> Dictionary:
 	var symbol := "synced"
 	if clash > 0:
 		symbol = "clash"
-	elif online == false or auth_failed:
+	elif online == false or auth_failed or other_store != "":
 		symbol = "offline"
 	elif to_send > 0:
 		symbol = "to_send"
 	return {"symbol": symbol, "online": online, "to_send": to_send, "clash": clash, "missing": unsent_missing.duplicate(), "problems": problems.duplicate(),
-		"kept": state.mine.size(), "local_only": state.ignored.size(), "auth_failed": auth_failed, "last_synced_ms": state.last_synced_ms}
+		"kept": state.mine.size(), "local_only": state.ignored.size(), "auth_failed": auth_failed, "other_store": other_store, "last_synced_ms": state.last_synced_ms}

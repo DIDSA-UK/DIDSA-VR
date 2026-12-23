@@ -101,6 +101,37 @@ static func write_bytes_atomic(path: String, bytes: PackedByteArray) -> String:
 	return ""
 
 
+static func copy_file_atomic(from: String, to: String, sha: String) -> String:
+	## Copies a file a piece at a time beside `to`, checks that what was written is `sha`, then renames over it. "" on success, else why not (and `to` is as it was).
+	var dir := to.get_base_dir()
+	if not DirAccess.dir_exists_absolute(dir):
+		var made := DirAccess.make_dir_recursive_absolute(dir)
+		if made != OK:
+			return "couldn't make the folder %s (error %d)" % [dir, made]
+	var source := FileAccess.open(from, FileAccess.READ)
+	if source == null:
+		return "couldn't read %s (error %d)" % [from.get_file(), FileAccess.get_open_error()]
+	var temp := to + TEMP_SUFFIX
+	var file := FileAccess.open(temp, FileAccess.WRITE)
+	if file == null:
+		return "couldn't write %s (error %d)" % [to.get_file(), FileAccess.get_open_error()]
+	while not source.eof_reached():
+		var piece := source.get_buffer(CHUNK)
+		if piece.is_empty():
+			break
+		file.store_buffer(piece)
+	var wrote_ok := file.get_error() == OK
+	file.close()
+	if not wrote_ok or hash_file(temp) != sha:
+		DirAccess.remove_absolute(temp)
+		return "%s could not be copied (it changed meanwhile, or the disk is full)" % to.get_file()
+	var renamed := DirAccess.rename_absolute(temp, to)
+	if renamed != OK:
+		DirAccess.remove_absolute(temp)
+		return "couldn't replace %s (error %d)" % [to.get_file(), renamed]
+	return ""
+
+
 static func remove_file(path: String) -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)

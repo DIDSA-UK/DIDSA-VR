@@ -35,6 +35,7 @@ var _scan_report: Label
 var _scan_read: Label
 var _scan_step: Label ## the Scan page's one-line "what to do now": passthrough on, look at the code, confirm it
 var _scan_passthrough: Button
+var _pairings_left := 0 ## how often Cancel was pressed or the page left: the camera reads the same code again at once, so an equal `_pending` does not say it is still wanted
 var _pending: Dictionary = {} ## a pairing code that was read and is waiting for Connect / Cancel (PairingPayload.parse's result)
 var _scan_card: VBoxContainer
 var _card_test_failed := false
@@ -49,6 +50,10 @@ var _test_text := "" ## what the last Test or Connect said, kept while the Serve
 var _store_for := "" ## the saved server whose project store is being typed ("" = none): its form shows under the list
 var _store_form := {"store_url": "", "store_key": ""}
 var _store_note := "" ## what the last project store Save said
+var _store_plan: Dictionary = {} ## H4: a plan of store_settings.gd that waits for the user's answer to its question ({} = none)
+var _store_busy := false ## the stores are being asked: one change of the store's address at a time
+var _store_said := "" ## what the last such change said, kept while the Servers page redraws
+var _store_after := Callable() ## (result) called when the waiting plan has been answered
 var _relay_for := "" ## the saved server whose Browser relay is being typed ("" = none): its form shows under the list
 var _relay_form := {"relay_url": "", "relay_api_key": ""}
 var _join_form := {"code": "", "hub": ""} ## the Join page's typed code and hub address: kept while the page redraws
@@ -144,8 +149,10 @@ func show_page(name: String) -> void:
 		_leave_scan()
 	if page != name:
 		_test_text = ""
-		if name in ["servers", "host"] and main.server_health.is_empty():
+		if name in ["servers", "host"] and (main.server_health.is_empty() or main.store_settings.found_silent):
 			main.find_extras.call_deferred() # the server may not have answered when the app started
+		if name == "servers":
+			main.cloud.look_elsewhere() # files may have been changed by hand since
 	page = name
 	if _body == null:
 		return
@@ -253,6 +260,14 @@ func _build_home() -> void:
 		alert.custom_minimum_size = Vector2(0, 56)
 		alert.pressed.connect(func() -> void: landing.open_server_projects())
 		_body.add_child(alert)
+	if main.cloud.elsewhere_text() != "":
+		var other := Button.new()
+		other.name = "ElsewhereWaiting"
+		other.text = main.cloud.elsewhere_text()
+		other.icon = UiIcons.texture("cloud_off", 32)
+		other.custom_minimum_size = Vector2(0, 56)
+		other.pressed.connect(show_page.bind("servers"))
+		_body.add_child(other)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 10)
@@ -339,6 +354,7 @@ func _build_servers() -> void:
 	_server_result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_server_result.text = _test_text
 	_body.add_child(_server_result)
+	_build_store_question()
 	for entry in main.server_entries():
 		_body.add_child(_server_row(entry))
 		var extras: String = main.extras_line(entry)
@@ -348,6 +364,7 @@ func _build_servers() -> void:
 			_body.add_child(found)
 		if not entry.get("readonly", false) and _advanced_shown(entry):
 			_body.add_child(_advanced_row(entry))
+			_build_store_move(entry)
 		if str(entry["id"]) == _relay_for and not entry.get("readonly", false):
 			_build_relay_form(entry)
 		if str(entry["id"]) == _store_for and not entry.get("readonly", false):
@@ -390,6 +407,7 @@ func _build_servers() -> void:
 	row.add_child(save)
 	_body.add_child(_hint("The list is kept in %s on this headset. To load it without typing, see docs/servers.md." % OS.get_user_data_dir()))
 	_build_store_info()
+	_build_unsent_elsewhere()
 	# S0 spike (DIDSA-CAD docs/shared-storage-scope.md): where this app's own storage is and how much room it has, for the owner to read off
 	# the headset (docs/android-build.md, "Storage for server projects").
 	var storage := _action("Check storage", _check_storage, 0)
@@ -621,21 +639,156 @@ func _build_store_form(entry: Dictionary) -> void:
 	box.add_child(row)
 	var save := _action("Save store", func() -> void:
 		var url := str(_store_form["store_url"])
-		var answer: Dictionary = main.set_server_store(str(entry["id"]), "" if url == "https://" else url, str(_store_form["store_key"]))
-		_store_note = str(answer["message"])
-		if answer["ok"]:
-			_store_for = ""
-			main.say(_store_note)
-		show_page("servers"), 0)
+		_change_store(main.store_settings.plan_store.bind(str(entry["id"]), "" if url == "https://" else url, str(_store_form["store_key"])), _store_form_done), 0)
 	save.name = "StoreSave"
+	save.disabled = _store_busy
 	row.add_child(save)
 	if str(entry.get("store_url", "")) != "":
 		var clear := _action("Remove store", func() -> void:
-			main.set_server_store(str(entry["id"]), "", "")
-			_store_for = ""
-			show_page("servers"), 0)
+			_change_store(main.store_settings.plan_store.bind(str(entry["id"]), "", ""), _store_form_done), 0)
 		clear.name = "StoreClear"
+		clear.disabled = _store_busy
 		row.add_child(clear)
+
+
+func _store_form_done(result: Dictionary) -> void:
+	_store_note = str(result["message"])
+	if result["ok"]:
+		_store_for = ""
+
+
+# --- H4: another address for the same store (store_settings.gd decides; here it is asked and shown) -----------------------------------------------------------
+
+func _change_store(planner: Callable, after: Callable = Callable(), still_wanted: Callable = Callable()) -> void:
+	## Runs one plan of store_settings.gd: the stores are asked, then it is done, or its question is shown and it waits for the answer. `after` (result) is told how it ended.
+	## `still_wanted` () -> bool is asked when the stores have answered: false drops the plan, and nothing was changed.
+	if _store_busy:
+		var busy := "Still busy with another change of storage. Try again in a moment."
+		main.say(busy)
+		if after.is_valid():
+			after.call({"ok": false, "message": busy, "entry": {}})
+		return
+	_store_busy = true
+	_store_plan = {}
+	_store_said = "Asking the storage which one it is ..."
+	if page == "servers":
+		show_page("servers")
+	var plan: Dictionary = await planner.call()
+	_store_busy = false
+	if still_wanted.is_valid() and not still_wanted.call():
+		_store_said = ""
+		if page == "servers":
+			show_page("servers")
+		return
+	_store_after = after
+	if not plan["ok"]:
+		_store_done({"ok": false, "message": plan["message"], "entry": {}})
+	elif plan["question"] != "":
+		_store_plan = plan
+		_store_said = ""
+		if page in ["servers", "scan"]: # elsewhere it is found when the page is opened
+			show_page("servers")
+	else:
+		await _apply_store_plan(plan, true)
+
+
+func _apply_store_plan(plan: Dictionary, yes: bool) -> void:
+	_store_plan = {}
+	_store_busy = true
+	var result: Dictionary = await plan["apply"].call(yes)
+	_store_busy = false
+	_store_done(result)
+
+
+func _store_done(result: Dictionary) -> void:
+	_store_said = str(result["message"])
+	if _store_said != "":
+		main.say(_store_said)
+	var after := _store_after
+	_store_after = Callable()
+	if after.is_valid():
+		after.call(result)
+	if page == "servers":
+		show_page("servers")
+
+
+func _build_store_question() -> void:
+	## The question of a change that waits for an answer, what the last one said, and a store that turned out to be another one.
+	var plan := _store_plan if not _store_plan.is_empty() else (main.store_settings.found_question as Dictionary)
+	if _store_busy or (plan.is_empty() and _store_said != ""):
+		var said := _hint(_store_said)
+		said.name = "StoreSaid"
+		_body.add_child(said)
+	if not _store_busy and not plan.is_empty():
+		var box := VBoxContainer.new()
+		box.name = "StoreQuestion"
+		_body.add_child(box)
+		var asked := _info(str(plan["question"]))
+		asked.name = "StoreQuestionText"
+		box.add_child(asked)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		box.add_child(row)
+		var yes := _action(main.store_settings.SAME if plan["no"] != "" else "Yes", _apply_store_plan.bind(plan, true), 0)
+		yes.name = "StoreYes"
+		row.add_child(yes)
+		if plan["no"] != "":
+			var no := _action(str(plan["no"]), _apply_store_plan.bind(plan, false), 0)
+			no.name = "StoreNo"
+			row.add_child(no)
+		if not _store_plan.is_empty(): # (a store the server offers waits for an answer: there is nothing to go back to)
+			var cancel := _action("Cancel", func() -> void:
+				_store_plan = {}
+				_store_done({"ok": false, "message": "Nothing was changed.", "entry": {}}), 0)
+			cancel.name = "StoreCancel"
+			row.add_child(cancel)
+	if main.store_settings.to_check() != "":
+		var other := _hint(main.store_settings.to_check())
+		other.name = "StoreAnother"
+		_body.add_child(other)
+		var check := _action("Check this storage", func() -> void: _change_store(main.store_settings.plan_check), 0)
+		check.name = "StoreCheck"
+		check.disabled = _store_busy
+		_body.add_child(check)
+
+
+func _build_store_move(entry: Dictionary) -> void:
+	var to: String = main.store_settings.offer() if entry["current"] else ""
+	if to == "":
+		return
+	var move := _action("Use the server's address for storage", func() -> void: _change_store(main.store_settings.plan_move), 0)
+	move.name = "StoreMove"
+	move.disabled = _store_busy
+	_body.add_child(move)
+	_body.add_child(_hint("Storage is reached at %s. The server also has it at its own address, %s. Only where the headset connects changes: your projects, their folders and your unsent changes stay as they are." % [entry["store_url"], to]))
+
+
+func _build_unsent_elsewhere() -> void:
+	## Unsent work on this headset that is not filed for the store in use, however it came to be there: always listed, and it can be sent from here.
+	for item in main.store_settings.elsewhere():
+		var box := VBoxContainer.new()
+		box.name = "Elsewhere_" + str(item["title"]).validate_node_name()
+		_body.add_child(box)
+		var lines: PackedStringArray = []
+		if item["recorded"]:
+			lines.append("Unsent changes made for the storage at %s:" % item["title"])
+		else:
+			lines.append("%s holds projects this headset has no record of, so it is not known what was sent:" % item["title"])
+		for project in item["projects"]:
+			var files: Array = project["files"]
+			var some := ", ".join(PackedStringArray(files.slice(0, 3))) + ("" if files.size() <= 3 else " and %d more" % (files.size() - 3))
+			var gone := "" if (project["gone"] as Array).is_empty() else "%s%d whose file is not in the folder any more" % ["" if files.is_empty() else "; ", project["gone"].size()]
+			lines.append("  %s: %s%s" % [project["project"], some, gone])
+		if item["server"] != "":
+			lines.append("Use the server %s to send them to that storage." % item["server"])
+		var text := _hint("\n".join(lines))
+		text.name = "ElsewhereText"
+		box.add_child(text)
+		if int(item["files"]) > 0 and main.cloud.is_configured():
+			var send := _action("Send them to the storage in use ...", func() -> void: _change_store(main.store_settings.plan_hand_over.bind(str(item["name"]))), 0)
+			send.name = "ElsewhereSend"
+			send.disabled = _store_busy
+			box.add_child(send)
 
 
 func _build_store_info() -> void:
@@ -758,14 +911,12 @@ func _save_form() -> void:
 	if not store_check.is_empty() and str(_form.get("store_key", "")) == "" and not ServerExtras.same_origin(str(check["url"]), str(store_check["url"])):
 		main.say("The project store needs its key too (PROJECT_STORE_API_KEY).")
 		return
-	var entry: Dictionary = main.add_server({"name": _form["name"], "url": check["url"], "api_key": _form["api_key"],
-		"store_url": "" if store_check.is_empty() else store_check["url"], "store_key": "" if store_check.is_empty() else _form.get("store_key", "")}, true)
-	if entry.is_empty():
-		main.say("Couldn't save that server (is the list full?).")
-		return
-	_form = {"name": "", "url": "https://", "api_key": "", "store_url": "", "store_key": ""}
-	_form_advanced = false
-	show_page("servers")
+	var fields := {"name": _form["name"], "url": check["url"], "api_key": _form["api_key"],
+		"store_url": "" if store_check.is_empty() else store_check["url"], "store_key": "" if store_check.is_empty() else _form.get("store_key", "")}
+	await _change_store(main.store_settings.plan_add_server.bind(fields, false), func(result: Dictionary) -> void:
+		if result["ok"]:
+			_form = {"name": "", "url": "https://", "api_key": "", "store_url": "", "store_key": ""}
+			_form_advanced = false)
 
 
 # --- Scan a QR code (L5: the headset spike; L6: pairing) --------------------------------------------------------------------
@@ -804,6 +955,7 @@ func _build_scan() -> void:
 
 
 func _leave_scan() -> void:
+	_pairings_left += 1
 	_pending = {}
 	_card_test_failed = false
 	if scanner != null:
@@ -944,6 +1096,7 @@ func _refresh_card() -> void:
 
 
 func _cancel_pending() -> void:
+	_pairings_left += 1
 	_pending = {}
 	_pending_join = {}
 	_card_test_failed = false
@@ -956,6 +1109,7 @@ func _connect_pending() -> void:
 	if _pending.is_empty():
 		return
 	var chosen := _pending
+	var left := _pairings_left
 	var result_label: Label = _scan_card.find_child("CardResult", true, false)
 	if not _card_test_failed:
 		for button in _scan_card.find_children("Card*", "Button", true, false):
@@ -963,7 +1117,7 @@ func _connect_pending() -> void:
 		if result_label != null:
 			result_label.text = "Testing the server and the API key at %s ..." % chosen["url"]
 		var answer: Dictionary = await main.test_server(str(chosen["url"]), str(chosen["api_key"]))
-		if not is_instance_valid(self) or _pending != chosen:
+		if not is_instance_valid(self) or _pairings_left != left or _pending != chosen:
 			return # cancelled, or another code arrived, while it was asking
 		if not answer["ok"]:
 			_card_test_failed = true
@@ -974,16 +1128,25 @@ func _connect_pending() -> void:
 			UiFeedback.haptic(_right, "error")
 			main.say("Pairing: the server did not answer. %s" % answer["message"])
 			return
-	var entry: Dictionary = main.add_server({"name": chosen["name"], "url": chosen["url"], "api_key": chosen["api_key"],
+	var tested := not _card_test_failed # false: the user chose Save anyway after a failed test
+	await _change_store(main.store_settings.plan_add_server.bind({"name": chosen["name"], "url": chosen["url"], "api_key": chosen["api_key"],
 		"document_session": chosen["document_session"], "relay_url": chosen["relay_url"], "relay_api_key": chosen["relay_api_key"],
 		"store_url": chosen.get("store_url", ""), "store_key": chosen.get("store_api_key", ""),
-		"hub_url": chosen.get("hub_url", ""), "hub_key": chosen.get("hub_api_key", "")}, true)
-	if entry.is_empty():
-		if result_label != null:
-			result_label.text = "Couldn't save that server (is the list full? Forget one under Servers)."
+		"hub_url": chosen.get("hub_url", ""), "hub_key": chosen.get("hub_api_key", "")}, true), _pairing_done.bind(chosen, tested), func() -> bool: return _pairings_left == left and _pending == chosen)
+
+
+func _pairing_done(result: Dictionary, chosen: Dictionary, tested: bool) -> void:
+	var entry: Dictionary = result["entry"]
+	if not result["ok"]:
+		if _scan_card != null and is_instance_valid(_scan_card):
+			var label: Label = _scan_card.find_child("CardResult", true, false)
+			if label != null:
+				label.text = str(result["message"])
+			for button in _scan_card.find_children("Card*", "Button", true, false):
+				(button as Button).disabled = false
 		return
-	var tested := not _card_test_failed # false: the user chose Save anyway after a failed test
-	_pending = {}
+	if _pending == chosen:
+		_pending = {}
 	_card_test_failed = false
 	show_page("servers")
 	_say_test(("Connected to %s: the server answered and accepted the API key." if tested else "Saved %s without a working test: it may not connect.") % entry["name"])

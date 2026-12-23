@@ -5,6 +5,8 @@ extends Node
 ## project on a timer while it is open and on "Sync now"; and tells the landing and the Files page what is waiting, from the saved sync states, with no network.
 ## Nothing here draws anything: tablet_pages.gd, launcher_window.gd and main.gd call it.
 
+const StoreNames := preload("res://scripts/cloud/store_names.gd")
+const UnsentElsewhere := preload("res://scripts/cloud/unsent_elsewhere.gd")
 const CloudPaths := preload("res://scripts/cloud/cloud_paths.gd")
 const CloudState := preload("res://scripts/cloud/cloud_state.gd")
 const CloudProject := preload("res://scripts/cloud/cloud_project.gd")
@@ -18,17 +20,23 @@ signal message(text: String) ## a line for the status bar
 
 var settings: RefCounted ## AppSettings (cloud_folder, device_name)
 var transport: Object ## cloud_http_transport.gd, or a fake in tests
-var store_url := ""
+var names: StoreNames ## which store each address is (H4); null (tests): every store goes by its address
+var store_url := "" ## where the store is reached: only the store client uses it
+var store_name := "" ## what the store is called here: the address it was first known by. The local copies, the sync state and the queue are filed under it
 var store_key := ""
 var on_android := func() -> bool: return OS.has_feature("android")
 var all_files_granted := func() -> bool: return false
 var held_provider := Callable() ## () -> Array of ABSOLUTE paths the open session was composed from
+var which_store := Callable() ## store_settings.gd which_store(): (name, url, health) -> why nothing may go to the store that answers there, "" when it is the one called so
 var state_root := "" ## tests: another private folder ("" = CloudPaths.state_root())
 var remote_projects: Array = [] ## the store's last answer: [{name, file_count, total_size, last_change, last_device}]
 var remote_error := ""
 var remote_listed := false
 var active: CloudProject
+var elsewhere: Array = [] ## unsent work that is not filed for the store in use (unsent_elsewhere.gd find()), as of the last look_elsewhere()
+var _looked := false
 var _projects := {}
+var _left: Array = [] ## CloudProjects of a store that was left while they were syncing
 var _timer: Timer
 
 
@@ -47,15 +55,21 @@ func _ready() -> void:
 # --- configuration ------------------------------------------------------------------------------------------------------------------------
 
 func configure(url: String, key: String) -> void:
-	## The store this headset uses now ("" = none). A different store drops the open projects (their sync states stay on disk).
+	## The store this headset uses now ("" = none). A different store drops the open projects (their sync states stay on disk). The same store at another address (it has the
+	## same name) keeps them: nothing they hold depends on the address, so only where their next request goes changes, also in the middle of a sync.
 	url = url.strip_edges().trim_suffix("/")
 	key = key.strip_edges()
-	if url == store_url and key == store_key:
+	var name := url if names == null else names.name_of(url)
+	if url == store_url and key == store_key and name == store_name:
+		if not _looked: # a start with no store in use: what is unsent is still counted
+			_look_elsewhere_soon()
 		return
-	var other_store := url != store_url
+	var other_store := name != store_name
 	store_url = url
+	store_name = name
 	store_key = key
 	if other_store:
+		_left = _left.filter(func(p: CloudProject) -> bool: return p.syncing) + _projects.values().filter(func(p: CloudProject) -> bool: return p.syncing)
 		_projects.clear()
 		active = null
 		remote_projects = []
@@ -63,10 +77,13 @@ func configure(url: String, key: String) -> void:
 		remote_error = ""
 		if _timer != null:
 			_timer.stop()
+		_look_elsewhere_soon()
 	else:
-		for name in _projects:
-			(_projects[name] as CloudProject).client.api_key = key
-			(_projects[name] as CloudProject).auth_failed = false # a new key is worth another try
+		for project_name in _projects:
+			var p: CloudProject = _projects[project_name]
+			p.client.base_url = url
+			p.client.api_key = key
+			p.auth_failed = false # a new key is worth another try
 	changed.emit()
 
 
@@ -152,11 +169,17 @@ func cleanup_cache(limit_bytes: int = -1) -> Dictionary:
 
 
 func mirror_path(project_name: String) -> String:
-	return CloudPaths.mirror_dir(str(root_info()["path"]), store_url, project_name)
+	var state: CloudState = _projects[project_name].state if _projects.has(project_name) else CloudState.open(_state_dir(project_name))
+	return CloudPaths.mirror_dir(str(root_info()["path"]), _filed_name(state), project_name)
+
+
+func _filed_name(state: CloudState) -> String:
+	## The store's name as this project was filed under it: letter case makes no other store, but on some disks it makes another folder.
+	return state.store_url if StoreNames.same(state.store_url, store_name) else store_name
 
 
 func _state_dir(project_name: String) -> String:
-	return CloudPaths.state_dir(store_url, project_name, state_root)
+	return CloudPaths.state_dir(store_name, project_name, state_root)
 
 
 # --- projects -----------------------------------------------------------------------------------------------------------------------------
@@ -164,11 +187,19 @@ func _state_dir(project_name: String) -> String:
 func project(project_name: String) -> CloudProject:
 	if _projects.has(project_name):
 		return _projects[project_name]
+	for left in _left: # back at a store that was left while this project was syncing: the same one goes on, never a second one over the same files
+		if left.syncing and left.state.dir == _state_dir(project_name) and left.mirror_dir == mirror_path(project_name):
+			_left.erase(left)
+			left.client.base_url = store_url
+			left.client.api_key = store_key
+			_projects[project_name] = left
+			return left
 	var client := CloudStoreClient.new(transport, store_url, store_key, device_name())
 	var state := CloudState.open(_state_dir(project_name))
-	state.store_url = store_url
+	state.store_url = _filed_name(state)
 	state.project = project_name
-	var p := CloudProject.new(client, project_name, mirror_path(project_name), state)
+	var folder := mirror_path(project_name)
+	var p := CloudProject.new(client, project_name, folder, state)
 	p.held_provider = func() -> Array:
 		var out: Array = []
 		if held_provider.is_valid():
@@ -177,6 +208,8 @@ func project(project_name: String) -> CloudProject:
 				if rel != "":
 					out.append(rel)
 		return out
+	p.store_known = func() -> bool: return names != null and names.id_of(state.store_url) != ""
+	p.which_store = func(health: Dictionary) -> String: return str(which_store.call(state.store_url, client.base_url, health)) if which_store.is_valid() else ""
 	p.changed.connect(func() -> void: changed.emit())
 	_projects[project_name] = p
 	return p
@@ -200,6 +233,8 @@ func refresh_projects() -> Dictionary:
 		remote_error = "The project store refused the key: it may have a key of its own (PROJECT_STORE_API_KEY). Type it under Servers > Advanced > Store."
 	else:
 		remote_error = str(answer["message"])
+	if answer["ok"] and not elsewhere.is_empty():
+		look_elsewhere() # a folder with no record may be one of these
 	changed.emit()
 	return {"ok": answer["ok"], "error": remote_error}
 
@@ -212,7 +247,7 @@ func known_projects() -> Array:
 	if dir != null:
 		for sub in dir.get_directories():
 			var state := CloudState.open(base.path_join(sub))
-			if state.project != "" and state.store_url == store_url and not names.has(state.project):
+			if state.project != "" and StoreNames.same(state.store_url, store_name) and not names.has(state.project):
 				names.append(state.project)
 	for name in _projects:
 		if not names.has(name):
@@ -236,12 +271,25 @@ func all_project_names() -> Array:
 func create_project(project_name: String) -> Dictionary:
 	if not is_configured():
 		return {"ok": false, "error": "No project store is set up for this server (Servers page)."}
-	var client := CloudStoreClient.new(transport, store_url, store_key, device_name())
-	var answer: Dictionary = await client.create_project(project_name)
+	var answer: Dictionary = await _create(project_name)
 	if not answer["ok"]:
 		return {"ok": false, "error": "The project store: %s" % answer["message"]}
 	await refresh_projects()
 	return {"ok": true, "error": ""}
+
+
+func _create(project_name: String) -> Dictionary:
+	## Makes the project on the store in use, unless another one answers there now (or none does). {ok, message}.
+	var client := CloudStoreClient.new(transport, store_url, store_key, device_name())
+	if which_store.is_valid():
+		var name := store_name
+		var health: Dictionary = await client.health()
+		if not health["ok"] and (health["kind"] == "unreachable" or names.id_of(name) != ""): # (as CloudProject._ask_which())
+			return health
+		var other := str(which_store.call(name, client.base_url, health["json"])) if health["ok"] else ""
+		if other != "":
+			return {"ok": false, "message": other}
+	return await client.create_project(project_name)
 
 
 func open_project(project_name: String) -> Dictionary:
@@ -298,23 +346,32 @@ func project_for_path(full_path: String) -> CloudProject:
 	if store_url == "" or full_path == "":
 		return null
 	var root := str(root_info()["path"])
-	var prefix := root.path_join(CloudPaths.host_folder(store_url)).trim_suffix("/") + "/"
+	var prefix := root.trim_suffix("/") + "/"
 	var normal := full_path
 	if normal.begins_with("user://"):
 		normal = ProjectSettings.globalize_path(normal)
 	var normal_prefix := ProjectSettings.globalize_path(prefix) if prefix.begins_with("user://") else prefix
 	if not normal.begins_with(normal_prefix):
 		return null
-	var name := normal.substr(normal_prefix.length()).get_slice("/", 0)
+	var inside := normal.substr(normal_prefix.length())
+	if inside.get_slice("/", 0).to_lower() != CloudPaths.host_folder(store_name).to_lower(): # (a project may be filed under another spelling of the address)
+		return null
+	var name := inside.get_slice("/", 1)
 	for known in all_project_names():
 		if CloudPaths.safe_segment(str(known)) == name:
-			return project(str(known))
+			return project(str(known)) if mirror_path(str(known)).trim_prefix(prefix).get_slice("/", 0) == inside.get_slice("/", 0) else null
 	return null
 
 
 func _on_timer() -> void:
 	if active != null and is_configured() and not active.syncing and not active.auth_failed: # a refused key is not asked about again by itself
-		var report: Dictionary = await active.sync()
+		var p := active
+		var said := p.other_store
+		var report: Dictionary = await p.sync()
+		if p.other_store != said and p.other_store != "":
+			message.emit(p.other_store)
+		if active == null: # (closed, or another server, meanwhile)
+			return
 		cleanup_cache() # (cheap when under the limit: it only sums file sizes)
 		var text := str(_with_text(report, active)["text"])
 		if report["sent"].size() > 0 or not report["conflicts"].is_empty() or not report["refreshed"].is_empty():
@@ -347,6 +404,131 @@ func waiting_text() -> String:
 	if int(w["clash"]) > 0:
 		bits.append("%d clash%s to settle" % [w["clash"], "" if int(w["clash"]) == 1 else "es"])
 	return ", ".join(bits)
+
+
+# --- unsent work that is not for the store in use (H4) --------------------------------------------------------------------------------------------
+
+func _state_base() -> String:
+	return state_root if state_root != "" else CloudPaths.state_root()
+
+
+func filed_names() -> Array:
+	## Every store name this headset has a sync state for.
+	var out := {}
+	for sub in DirAccess.get_directories_at(_state_base()):
+		var name: String = CloudState.open(_state_base().path_join(sub)).store_url
+		if name != "":
+			out[name] = true
+	return out.keys()
+
+
+func _look_elsewhere_soon() -> void:
+	## At start and when the store changes: only where there is any record of a server project, since looking makes the folder of local copies.
+	_looked = true
+	(func() -> void:
+		if not DirAccess.get_directories_at(_state_base()).is_empty():
+			look_elsewhere()).call_deferred()
+
+
+func look_elsewhere() -> Array:
+	## Looks again on the disk for what is unsent and not filed for the store in use. No network.
+	var before := elsewhere
+	elsewhere = UnsentElsewhere.find(_state_base(), str(root_info()["path"]), store_name, _in_use_knows)
+	if elsewhere != before:
+		changed.emit()
+	return elsewhere
+
+
+func _in_use_knows(project_name: String) -> bool:
+	## A project of the store in use, here or as listed by it, by its name or by its folder's.
+	return all_project_names().any(func(known: String) -> bool: return known == project_name or CloudPaths.safe_segment(known) == project_name)
+
+
+func elsewhere_count() -> int:
+	## How many files are known to be unsent there (not those of a folder with no record, whose files may all have been sent). When a project's whole folder can't be found (it
+	## is on storage this app may not read now, or was deleted) its waiting saves count too; a single file taken out by hand does not.
+	var n := 0
+	for entry in elsewhere:
+		if entry["recorded"]:
+			n += (entry["files"] as Array).size() + ((entry["gone"] as Array).size() if entry["away"] else 0)
+	return n
+
+
+func elsewhere_text() -> String:
+	var n := elsewhere_count()
+	return "" if n == 0 else "%d unsent change%s kept for another storage: see Servers" % [n, "" if n == 1 else "s"]
+
+
+func holds_unsent(name: String) -> bool:
+	## Whether this headset has unsent work filed under that name, the one in use or another.
+	if name == "":
+		return false
+	if StoreNames.same(name, store_name):
+		return known_projects().any(func(known: String) -> bool:
+			project(known).scan()
+			return not project(known).state.queue.is_empty())
+	return UnsentElsewhere.find(_state_base(), str(root_info()["path"]), "", Callable()).any(func(entry: Dictionary) -> bool: return entry["recorded"] and StoreNames.same(entry["name"], name))
+
+
+func hand_over(name: String, same_store: bool) -> Dictionary:
+	## Sends the unsent files filed under `name` to the store in use: copies them into its projects (made there when missing) and syncs those. Whether it may is decided before
+	## (store_mover.gd check_hand_over, and the user). {handed: how many, stayed: [words], projects: [names]}.
+	var out := {"handed": 0, "stayed": [], "projects": []}
+	var for_store := store_name
+	for entry in look_elsewhere().filter(func(e: Dictionary) -> bool: return e["name"] == name):
+		var said := await _hand_over_project(entry, same_store, for_store)
+		out["handed"] += int(said["handed"])
+		(out["stayed"] as Array).append_array(said["stayed"])
+		if int(said["handed"]) > 0:
+			out["projects"].append(said["project"])
+	look_elsewhere()
+	changed.emit()
+	return out
+
+
+func _hand_over_project(entry: Dictionary, same_store: bool, for_store: String) -> Dictionary:
+	var out := {"handed": 0, "stayed": [], "project": str(entry["project"])}
+	var stay := func(why: String) -> Dictionary:
+		out["stayed"].append("%s: %s" % [entry["project"], why])
+		return out
+	if _left.any(func(p: CloudProject) -> bool: return p.syncing and p.state.dir.get_file() == str(entry["state_dir"]).get_file()):
+		return stay.call("it is still being sent to the other storage")
+	if held_provider.is_valid() and held_provider.call().any(func(full: String) -> bool: return CloudPaths.relative(str(entry["mirror"]), full) != ""):
+		return stay.call("a file of it is open. Open something else first")
+	var listed: Dictionary = await CloudStoreClient.new(transport, store_url, store_key, device_name()).list_projects()
+	if store_name != for_store:
+		return stay.call("the storage was changed meanwhile")
+	if not listed["ok"]:
+		return stay.call("the storage could not list its projects")
+	var there: Array = listed["json"].get("projects", []).map(func(p: Dictionary) -> String: return str(p["name"]))
+	if not entry["recorded"]: # only its folder's name is known
+		for project_name in there:
+			if CloudPaths.safe_segment(project_name) == entry["project"]:
+				out["project"] = project_name
+	var folder := CloudPaths.safe_segment(out["project"]).to_lower()
+	for project_name: String in there + known_projects():
+		if project_name != out["project"] and CloudPaths.safe_segment(project_name).to_lower() == folder: # one folder on a headset, so one would be filled with the other's files
+			return stay.call("the storage has a project called %s, which would have the same folder on this headset. Rename one of them" % project_name)
+	if not there.has(out["project"]):
+		var made: Dictionary = await _create(out["project"])
+		if not made["ok"]:
+			return stay.call("it could not be made on the storage (%s)" % made["message"])
+		if store_name != for_store:
+			return stay.call("the storage was changed meanwhile")
+	var target := project(out["project"])
+	if target.syncing:
+		return stay.call("it is syncing just now. Try again in a moment")
+	await target.sync() # so what the store has is known: a file that is there already is asked about, never replaced
+	if _projects.get(out["project"]) != target: # the server or the folder of local copies was changed, and perhaps changed back: this one is no longer the project in use
+		return stay.call("the storage or the folder was changed meanwhile")
+	if store_name != for_store or target.online != true or target.other_store != "" or target.state.cursor == "" or target.syncing:
+		return stay.call("the storage did not answer")
+	var result := UnsentElsewhere.hand_over(UnsentElsewhere.open_source(entry), target, same_store, -1, entry["files"] + entry["gone"]) # (what was listed, and nothing else)
+	out["handed"] = (result["handed"] as Array).size()
+	for path in result["stayed"]:
+		out["stayed"].append("%s: %s" % [path, result["stayed"][path]])
+	await target.sync()
+	return out
 
 
 # --- words --------------------------------------------------------------------------------------------------------------------------------

@@ -46,7 +46,8 @@ is its `docs/one-server-scope.md`). When a server is used, the headset asks its 
 `/store`) and the older `project_store` / `session_hub` fields (complete addresses, which come first).
 
 1. **What is saved wins.** An address already saved for an extra, typed or found earlier, is never changed or replaced by itself. So a headset set up with the store at
-   `http://pi:8200` keeps that address, and with it the folder of local copies and anything not yet sent, although the server now also offers `http://pi:8000/store`.
+   `http://pi:8200` keeps that address although the server now also offers `http://pi:8000/store`, until its user presses **Use the server's address for storage**
+   ([Moving to one address](server-projects.md#moving-to-one-address-h4)): the folder of local copies and anything not yet sent stay as they are.
 2. **Nothing saved, and the server offers it:** the address is the server's address plus the path (`ws://` or `wss://` for the hub and the relay). It is saved once
    there is a key for it.
 3. **The key** is the extra's own if one is saved, else the server's, **only when the extra is at the server's own scheme, host and port**. The server's key is never
@@ -58,13 +59,15 @@ is its `docs/one-server-scope.md`). When a server is used, the headset asks its 
    sync timer also stops asking).
 6. An **older server** (no `services`) behaves as before. An extra switched off later, or a server that does not answer, deletes nothing.
 7. **Pairing again** with a saved server keeps the extras it has when the code does not mention them. A code that names a different address for one takes that
-   address and the code's key, never the old address's key.
+   address and the code's key, never the old address's key. For the store it is first checked whether it is the same one, and a scanned store that does not answer does not
+   replace the one there is.
 
 Under each server the page says what there is: "Storage on, Live sessions on, VR browser off on this server" ("needs its own key"; nothing for an older server).
 
 **Forgetting a found address:** **Remove store** (hub, relay) clears what is saved; if the server offers its own, that is taken up again at once. **A server that
-moves its hub** (a new `SESSION_HUB_URL`) needs **Remove hub** once, because a found address is kept like a typed one. Changing a saved store's address to the new
-one for the same store is not offered yet (moving existing projects is later work): the headset would treat it as another store, with another folder.
+moves its hub** (a new `SESSION_HUB_URL`) needs **Remove hub** once, because a found address is kept like a typed one. Every change of a
+**store's** address goes through one check ([Moving to one address](server-projects.md#moving-to-one-address-h4)). `servers_stores.json`, beside `servers.cfg`, is where the
+headset keeps which address is which store: replacing `servers.cfg` by hand leaves it alone. Do not delete it: the folders would go by the address again.
 
 ## Using the Servers page
 

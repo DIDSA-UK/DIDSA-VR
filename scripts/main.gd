@@ -106,6 +106,7 @@ const RecentFile := preload("res://scripts/landing/recent_file.gd") ## the last 
 const ServerStore := preload("res://scripts/landing/server_store.gd") ## the servers this headset knows (user://servers.cfg)
 const ServerProbe := preload("res://scripts/landing/server_probe.gd") ## the Servers page's Test button
 const ServerAddress := preload("res://scripts/landing/server_address.gd") ## the Servers page's address rules (a Browser relay's too)
+const StoreSettings := preload("res://scripts/landing/store_settings.gd") ## H4: moving to another address of the same project store
 const ServerExtras := preload("res://scripts/landing/server_extras.gd") ## one address, one key: where the store, hub and relay are
 const GraphicsOverrides := preload("res://scripts/graphics_overrides.gd") ## user://graphics.cfg: switches for finding a headset rendering fault without a rebuild
 const SessionManager := preload("res://scripts/session/session_manager.gd") ## P2: live sessions (host, join, the presenter's publisher, the observer's applier)
@@ -221,6 +222,12 @@ func _ready() -> void:
 	$XROrigin3D/LeftController.laser_select_enabled = false # real-headset feedback: left trigger-select blocked left-hand locomotion (controller.gd's is_manipulating()) — grip-grab stays on both hands, left laser is freed up for a later tool (context menu, multi-select — not decided yet)
 	$XROrigin3D/RightController.button_pressed.connect(_on_right_stick_click)
 	_load_secrets()
+	store_settings = StoreSettings.new(self)
+	store_settings.names.load_from_disk()
+	cloud.names = store_settings.names
+	cloud.which_store = store_settings.which_store
+	store_settings.names.filed = cloud.filed_names
+	store_settings.names.saved = func() -> Array: return server_entries().map(func(entry: Dictionary) -> String: return str(entry.get("store_url", "")))
 	_load_servers()
 	_apply_backend()
 	_start_xr()
@@ -1399,6 +1406,22 @@ func _load_servers() -> void:
 			active_server_id = str(saved["id"])
 
 
+func check_server_store(id: String, url: String, key: String) -> Dictionary:
+	## Whether a store typed for a saved server may be saved: {ok, message, url (tidied; "" = none)}. The address goes through ServerAddress.check() (plain http:// only on a
+	## local network).
+	var server := server_store.find(id)
+	if server.is_empty():
+		return {"ok": false, "message": "That server is not in the list any more.", "url": ""}
+	if url.strip_edges() == "":
+		return {"ok": true, "message": "", "url": ""}
+	var check := ServerAddress.check(url)
+	if check["level"] == ServerAddress.Level.REFUSED:
+		return {"ok": false, "message": str(check["message"]), "url": ""}
+	if key.strip_edges() == "" and not ServerExtras.same_origin(str(server["url"]), str(check["url"])):
+		return {"ok": false, "message": "The project store needs its key (PROJECT_STORE_API_KEY on the store's machine).", "url": ""}
+	return {"ok": true, "message": "", "url": str(check["url"])}
+
+
 func _set_backend_from(entry: Dictionary) -> void:
 	backend_url = str(entry.get("url", ""))
 	api_key = str(entry.get("api_key", ""))
@@ -1467,6 +1490,10 @@ var _health_for := "" ## the server (address and key) `server_health` belongs to
 var _extras_generation := 0
 var _extras_unanswered := 0
 var _retry_for := "" ## the server a retry is waiting for ("" = none)
+var store_settings: StoreSettings ## H4: every change of the project store's address (made before the servers are read)
+var _store_looks := 0 ## checks of a found store not yet answered
+var _store_unanswered := 0 ## looks at a found store that did not answer, one after the other
+var _store_retry_waiting := false
 var _looks_under_way := 0 ## /health asks of the server not yet answered
 
 
@@ -1480,8 +1507,11 @@ func find_extras() -> void:
 	if wanted != _health_for:
 		_health_for = wanted
 		_extras_unanswered = 0
+		_store_unanswered = 0
 		server_health = {}
 	extras_refused = {}
+	store_settings.found_question = {}
+	store_settings.found_silent = false
 	if not has_backend() or is_observer() or not is_inside_tree():
 		return
 	_looks_under_way += 1
@@ -1495,7 +1525,9 @@ func find_extras() -> void:
 		return
 	_extras_unanswered = 0
 	server_health = answer.get("health", {})
-	_take_up_extras()
+	await _take_up_extras(generation)
+	if generation != _extras_generation:
+		return
 	var refused := {}
 	for kind in ["store", "hub"]: # their /health needs the key; the relay's does not, so a wrong relay key only shows when the Browser connects
 		var url := str(get(ServerExtras.URL_FIELDS[kind]))
@@ -1507,6 +1539,8 @@ func find_extras() -> void:
 			return
 		if int(said.get("code", 0)) == 401:
 			refused[kind] = true
+		if kind == "store" and said.get("ok", false):
+			store_settings.heard(url, said.get("health", {}))
 	extras_refused = refused
 	extras_changed.emit()
 
@@ -1527,10 +1561,14 @@ func _retry_later() -> void:
 
 
 func _may_send_key(kind: String, url: String) -> bool:
+	return may_send_key_from(backend_url, kind, url)
+
+
+func may_send_key_from(server_url: String, kind: String, url: String) -> bool:
 	## The address rules a typed address passes, applied before an extra's key goes anywhere (a hand-written servers.cfg or secrets.cfg skips them).
 	## Allowed besides: the server's own address; and this machine itself (loopback) where that is no headset's mistake: where hosting already
 	## allows it, or a store or relay beside a server that is on this machine too (a desktop preview; hosting has its own rule for the hub).
-	if ServerExtras.same_origin(backend_url, url):
+	if ServerExtras.same_origin(server_url, url):
 		return true
 	var checked := ServerAddress.check(ServerExtras.as_http(url))
 	if checked["level"] != ServerAddress.Level.REFUSED:
@@ -1539,7 +1577,7 @@ func _may_send_key(kind: String, url: String) -> bool:
 		return false
 	if session.allow_loopback if session != null else OS.get_environment("DIDSA_SESSION_ALLOW_LOOPBACK") != "": # no session node yet at start
 		return true
-	var server := ServerAddress.split(ServerAddress.normalise(backend_url))
+	var server := ServerAddress.split(ServerAddress.normalise(server_url))
 	return kind != "hub" and not server.is_empty() and _is_this_machine(str(server["host"]))
 
 
@@ -1552,15 +1590,17 @@ static func _is_this_machine(host: String) -> bool:
 func ensure_extras() -> void:
 	## Looks again when the server has not answered yet: called where someone is about to use an extra. Returns when no look is still under way,
 	## so a newer look (a retry, another window) that overtook this one is waited for too.
-	if server_health.is_empty():
+	if server_health.is_empty() or store_settings.found_silent:
 		await find_extras()
-	while _looks_under_way > 0 and server_health.is_empty() and is_inside_tree():
+	while ((_looks_under_way > 0 and server_health.is_empty()) or _store_looks > 0) and is_inside_tree():
 		await get_tree().process_frame
 
 
-func _take_up_extras() -> void:
-	## Fills each empty extra the server offers and there is a key for, and keeps its address with the saved server.
+func _take_up_extras(generation: int) -> void:
+	## Fills each empty extra the server offers and there is a key for, and keeps its address with the saved server. A store is looked at first when this headset knows
+	## another one: it may be the same at a new address, and then its projects and unsent changes are filed under the name it has (store_settings.gd).
 	var taken := false
+	var look := []
 	for kind in ServerExtras.KINDS:
 		var url_field: String = ServerExtras.URL_FIELDS[kind]
 		var key_field: String = ServerExtras.KEY_FIELDS[kind]
@@ -1570,13 +1610,58 @@ func _take_up_extras() -> void:
 		var key := ServerExtras.key_for(backend_url, api_key, url, str(get(key_field)))
 		if url == "" or key == "":
 			continue
-		set(url_field, url)
-		set(key_field, key)
-		if active_server_id != "secrets":
-			server_store.set_found(active_server_id, kind, url)
+		if kind == "store" and store_settings.needs_check(url):
+			look = [url, key]
+			continue
+		_take_up(kind, url, key)
 		taken = true
 	if taken:
 		_apply_extras()
+	if look.is_empty():
+		return
+	_store_looks += 1
+	var plan: Dictionary = await store_settings.check_found(look[0], look[1])
+	_store_looks -= 1
+	if generation != _extras_generation:
+		return
+	if not plan["ok"]:
+		if store_settings.found_silent:
+			_look_for_store_later()
+	elif plan["question"] != "":
+		store_settings.found_question = plan # not used until the user has answered, on the Servers page
+	else:
+		plan["apply"].call(true)
+
+
+func _look_for_store_later() -> void:
+	## The server offers a store that does not answer (it may still be starting), and whether this headset knows it cannot be told: it is not used, and looked at again.
+	if _store_retry_waiting or _store_unanswered >= extras_retry_seconds.size():
+		return
+	var delay: float = extras_retry_seconds[_store_unanswered]
+	_store_unanswered += 1
+	_store_retry_waiting = true
+	get_tree().create_timer(delay).timeout.connect(func() -> void:
+		_store_retry_waiting = false
+		if store_settings.found_silent and store_url == "":
+			find_extras())
+
+
+func _take_up(kind: String, url: String, key: String) -> void:
+	set(ServerExtras.URL_FIELDS[kind], url)
+	set(ServerExtras.KEY_FIELDS[kind], key)
+	if active_server_id != "secrets":
+		server_store.set_found(active_server_id, kind, url)
+
+
+func store_renamed() -> void:
+	## The store in use has another name now (its address is as it was): what is open and filed follows.
+	if cloud.store_url != "" and not StoreSettings.StoreNames.same(cloud.store_name, store_settings.names.name_of(cloud.store_url)):
+		_apply_extras()
+
+
+func take_up_store(url: String, key: String) -> void:
+	_take_up("store", url, key)
+	_apply_extras()
 
 
 func _ask_health(url: String, key: String) -> Dictionary:
@@ -1599,7 +1684,12 @@ func extras_line(entry: Dictionary) -> String:
 	for kind in ServerExtras.KINDS:
 		if current and address_not_allowed(kind):
 			not_allowed[kind] = true
-	return ServerExtras.status_words(str(entry.get("url", "")), server_health if current else {}, addresses, keys, extras_refused if current else {}, not_allowed)
+	var asked := {}
+	if current and not store_settings.found_question.is_empty():
+		asked["store"] = "found: answer the question below"
+	elif current and store_settings.found_silent:
+		asked["store"] = "found, but it does not answer yet"
+	return ServerExtras.status_words(str(entry.get("url", "")), server_health if current else {}, addresses, keys, extras_refused if current else {}, not_allowed, asked)
 
 
 func server_entries() -> Array[Dictionary]:
@@ -1729,19 +1819,15 @@ func set_device_name(value: String) -> void:
 
 
 func set_server_store(id: String, url: String, key: String) -> Dictionary:
-	## The Servers page's project store for a saved server: {ok, message}. The address goes through ServerAddress.check() (plain http:// only on a local network); "" clears it.
-	## Applied at once if that server is in use.
-	var clean := ""
-	if url.strip_edges() != "":
-		var check := ServerAddress.check(url)
-		if check["level"] == ServerAddress.Level.REFUSED:
-			return {"ok": false, "message": str(check["message"])}
-		clean = str(check["url"])
-		if key.strip_edges() == "" and not ServerExtras.same_origin(str(server_store.find(id).get("url", "")), clean):
-			return {"ok": false, "message": "The project store needs its key (PROJECT_STORE_API_KEY on the store's machine)."}
+	## Saves a saved server's project store: {ok, message}; "" clears it. Applied at once if that server is in use. It asks nobody whether it is a store this headset knows by
+	## another address: what a person presses goes through store_settings.plan_store(), which does and then calls this.
+	var checked := check_server_store(id, url, key)
+	if not checked["ok"]:
+		return checked
+	var clean := str(checked["url"])
 	var entry := server_store.set_store(id, clean, key if clean != "" else "")
 	if entry.is_empty():
-		return {"ok": false, "message": "That server is not in the list any more."}
+		return {"ok": false, "message": "The list of servers could not be saved, so nothing was changed."}
 	if active_server_id == id:
 		_set_backend_from(entry)
 		_apply_backend()

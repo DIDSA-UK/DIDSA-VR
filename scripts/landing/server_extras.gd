@@ -13,11 +13,13 @@ const KEY_FIELDS := {"store": "store_key", "hub": "hub_key", "relay": "relay_api
 const LABELS := {"store": "Storage", "hub": "Live sessions", "relay": "VR browser"}
 
 static var _PATH := RegEx.create_from_string("\\A/[A-Za-z0-9_-]+\\z") ## the only paths a server may name
+static var _ID := RegEx.create_from_string("\\A[A-Za-z0-9_-]{8,128}\\z")
 static var _AUTHORITY := RegEx.create_from_string("\\A(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(?::([0-9]{1,5}))?\\z") ## host[:port], nothing that could be read two ways
 
 
 static func health_of(body: Variant) -> Dictionary:
-	## What matters in a /health answer (parsed JSON, or its text): {services: {name: path} or null, project_store: String, session_hub: String}.
+	## What matters in a /health answer (parsed JSON, or its text): {services: {name: path} or null, project_store: String, session_hub: String}, and from a project
+	## store's own /health which one it is: {store_id, instance}, "" when it does not say (an older store) or says something odd.
 	## `services` is null for a server that does not say (an older one). Anything that is not text, and any path that is not `/name`, is ignored.
 	var data: Variant = body
 	if data is PackedByteArray:
@@ -25,12 +27,16 @@ static func health_of(body: Variant) -> Dictionary:
 	if data is String:
 		var json := JSON.new()
 		data = json.data if data != "" and json.parse(data) == OK else null
-	var out := {"services": null, "project_store": "", "session_hub": ""}
+	var out := {"services": null, "project_store": "", "session_hub": "", "store_id": "", "instance": ""}
 	if not data is Dictionary:
 		return out
 	for field in ["project_store", "session_hub"]:
 		var value = (data as Dictionary).get(field, "")
 		out[field] = str(value).strip_edges() if value is String else ""
+	for field in ["store_id", "instance"]:
+		var value = (data as Dictionary).get(field)
+		if value is String and _ID.search(value) != null:
+			out[field] = value
 	var services = (data as Dictionary).get("services")
 	if services is Dictionary:
 		var named := {}
@@ -88,6 +94,11 @@ static func offered(kind: String, server_url: String, health: Dictionary, allow_
 		var clean := _whole_address(kind, server_url, whole, allow_loopback)
 		if clean != "":
 			return clean
+	return own_address(kind, server_url, health)
+
+
+static func own_address(kind: String, server_url: String, health: Dictionary) -> String:
+	## The extra at the server's own address (the path in `services` added to it), or "" when the server does not list it there.
 	var services = health.get("services")
 	if not services is Dictionary or not (services as Dictionary).has(SERVICE_NAMES[kind]):
 		return ""
@@ -135,9 +146,9 @@ static func as_http(url: String) -> String:
 	return url
 
 
-static func status_words(server_url: String, health: Dictionary, addresses: Dictionary, keys: Dictionary, refused: Dictionary = {}, not_allowed: Dictionary = {}) -> String:
+static func status_words(server_url: String, health: Dictionary, addresses: Dictionary, keys: Dictionary, refused: Dictionary = {}, not_allowed: Dictionary = {}, asked: Dictionary = {}) -> String:
 	## The line beside a server: "Storage on, Live sessions on, VR browser off on this server". `addresses` and `keys` are by kind (saved, or found and
-	## usable); `refused` marks an extra that answered 401, `not_allowed` one whose address the rules refuse. An older server (no `services`) says
+	## usable); `refused` marks an extra that answered 401, `not_allowed` one whose address the rules refuse, `asked` one that is found but not used yet, with the words for why. An older server (no `services`) says
 	## nothing about what it does not have.
 	var services = health.get("services")
 	var bits: PackedStringArray = []
@@ -154,6 +165,8 @@ static func status_words(server_url: String, health: Dictionary, addresses: Dict
 				bits.append("%s needs its own key" % label)
 			else:
 				bits.append("%s on" % label)
+		elif asked.has(kind):
+			bits.append("%s %s" % [label, asked[kind]])
 		elif offered(kind, server_url, health) != "":
 			bits.append("%s needs its own key" % label)
 		elif services is Dictionary:

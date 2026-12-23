@@ -17,6 +17,8 @@ extends RefCounted
 
 var key := "test-key"
 var offline := false
+var store_id := "" ## H4: which store it is, in /health; "" = an older store, which does not say
+var instance := "" ## H4: random at each start in the real store
 var max_bytes := 200 * 1024 * 1024
 var chunked := true ## advertise and serve chunked uploads
 var chunk_cap := 0 ## > 0: a request body over this many bytes is refused by "a tunnel" (413, an HTML page, not the store's JSON)
@@ -56,6 +58,8 @@ func restart_store() -> void:
 	## Switched off and on again: the data stays (the real store keeps uploads, sessions and versions on disk), the connection is back.
 	offline = false
 	_die_in = -1
+	if instance != "":
+		instance = "instance-%d" % Time.get_ticks_usec()
 
 
 func expire_uploads() -> void:
@@ -166,7 +170,7 @@ func _request_inner(method: String, url: String, headers: Dictionary, body: Pack
 	if body.size() > max_bytes and method in ["PUT", "POST"]:
 		return _json(413, {"error": "too_large", "detail": "a file may be at most %d bytes" % max_bytes})
 	if segments.size() == 1 and segments[0] == "health":
-		return _json(200, {"status": "ok", "api_features": ["files.if_match", "commit.all_or_nothing", "uploads", "changes.cursor", "parts.index"] + (["uploads.chunked"] if chunked else []), "version": "fake"})
+		return _json(200, {"status": "ok", "api_features": ["files.if_match", "commit.all_or_nothing", "uploads", "changes.cursor", "parts.index"] + (["uploads.chunked"] if chunked else []), "version": "fake"}.merged({"store_id": store_id, "instance": instance} if store_id != "" else {}))
 	if segments.size() == 1 and segments[0] == "projects":
 		if method == "GET":
 			var list := []

@@ -285,7 +285,7 @@ func _build_home() -> void:
 		row.pressed.connect(press_tile.bind(id))
 		rows.add_child(row)
 	var waiting: Dictionary = main.cloud.waiting() # S3: saves not yet on the project store and any clash, from the saved sync state (no network)
-	_waiting_shown = main.cloud.waiting_text()
+	_waiting_shown = main.cloud.waiting_text() + main.cloud.elsewhere_text()
 	if int(waiting["to_send"]) > 0 or int(waiting["clash"]) > 0:
 		var alert := DeckButton.new()
 		alert.name = "CloudWaiting"
@@ -294,6 +294,14 @@ func _build_home() -> void:
 		alert.custom_minimum_size = Vector2(0, 72)
 		alert.pressed.connect(open_server_projects_page)
 		rows.add_child(alert)
+	if main.cloud.elsewhere_text() != "": # H4: unsent changes that are not for the storage in use; the Servers page lists them
+		var other := DeckButton.new()
+		other.name = "ElsewhereWaiting"
+		other.setup("row", "Unsent changes", main.cloud.elsewhere_text(), "cloud_off")
+		other.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		other.custom_minimum_size = Vector2(0, 72)
+		other.pressed.connect(show_page.bind("servers"))
+		rows.add_child(other)
 
 	# the status line, the tips ticker, and Settings / About at the foot
 	_home_status = Label.new()
@@ -340,7 +348,7 @@ func open_server_projects_page() -> void:
 
 func _on_cloud_changed() -> void:
 	## What is waiting to sync changed: the home view shows the line, so redraw it when the words differ (not on every sync).
-	if _home_root != null and is_instance_valid(_home_root) and page == "home" and main.cloud.waiting_text() != _waiting_shown:
+	if _home_root != null and is_instance_valid(_home_root) and page == "home" and main.cloud.waiting_text() + main.cloud.elsewhere_text() != _waiting_shown:
 		_build_home()
 
 

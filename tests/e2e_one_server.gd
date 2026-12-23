@@ -1,7 +1,8 @@
 extends SceneTree
 ## REAL STACK: one address, one key, against DIDSA-CAD's `docker compose` (front door on one port, storage and live sessions on). The headset is paired with
 ## only the server's address and key; then a server project is made and opened, and a session hosted and joined. Also: a headset already set up with the
-## store's old port 8200 keeps that address, its folder and its unsent change. NOT in e2e_ci_list.txt (that job runs a backend alone, with no front door):
+## store's old port 8200 keeps that address, its folder and its unsent change, until its user moves it to the one address (H4: the button, a pairing code, Remove store):
+## what was unsent goes once, and a second client still on the old port gets it. NOT in e2e_ci_list.txt (that job runs a backend alone, with no front door):
 ## tests/ci_one_server.sh runs this one.
 ## Needs DIDSA_ONE_SERVER_URL (the front door, on a private network address: http://172.17.0.1:8000, not localhost, which a pairing code may not name) and
 ## DIDSA_ONE_SERVER_KEY. DIDSA_ONE_SERVER_STORE_KEY: set when the store was given a key of its own (PROJECT_STORE_API_KEY); the test then expects to be
@@ -12,6 +13,11 @@ const PairingPayload := preload("res://scripts/landing/pairing_payload.gd")
 const ServerAddress := preload("res://scripts/landing/server_address.gd")
 const SessionClient := preload("res://scripts/session/session_client.gd")
 const Protocol := preload("res://scripts/session/session_protocol.gd")
+
+const Client := preload("res://scripts/cloud/cloud_store_client.gd")
+const Project := preload("res://scripts/cloud/cloud_project.gd")
+const CloudState := preload("res://scripts/cloud/cloud_state.gd")
+const StoreNames := preload("res://scripts/cloud/store_names.gd")
 
 const SERVERS := "user://servers_e2e_one.cfg"
 const BASE := "user://e2e_one_server"
@@ -84,15 +90,16 @@ func _initialize() -> void:
 	OS.set_environment("DIDSA_CLOUD_STATE", BASE + "/state")
 	OS.set_environment("DIDSA_RECENT_PATH", "user://recent_e2e_one.cfg")
 	OS.set_environment("DIDSA_SETTINGS_PATH", "user://settings_e2e_one.cfg")
-	for path in [SERVERS, "user://recent_e2e_one.cfg", "user://settings_e2e_one.cfg"]:
+	for path in [SERVERS, StoreNames.path(), StoreNames.last_good_path(), "user://recent_e2e_one.cfg", "user://settings_e2e_one.cfg"]:
 		DirAccess.remove_absolute(path)
 	wipe(ProjectSettings.globalize_path(BASE))
-	run = "%d" % Time.get_ticks_msec()
+	run = "%d-%d" % [int(Time.get_unix_time_from_system()), OS.get_process_id()]
 
 	await one_address_one_key()
 	await old_port()
+	await moving()
 
-	for path in [SERVERS, "user://recent_e2e_one.cfg", "user://settings_e2e_one.cfg"]:
+	for path in [SERVERS, StoreNames.path(), StoreNames.last_good_path(), "user://recent_e2e_one.cfg", "user://settings_e2e_one.cfg"]:
 		DirAccess.remove_absolute(path)
 	wipe(ProjectSettings.globalize_path(BASE))
 	print("SMOKE PASSED")
@@ -197,4 +204,92 @@ func old_port() -> void:
 	check("...its folder is the same, and the unsent change still waits", main.cloud.mirror_path(project) == mirror and int(main.cloud.waiting()["to_send"]) >= 1)
 	var sent: Dictionary = await main.cloud.project(project).sync()
 	check("...and syncs there (%s)" % str(sent["error"]), sent["sent"].has("Unsent.didsa") and str(sent["error"]) == "")
+	await close_main()
+
+
+func write(path: String, text: String) -> void:
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+
+
+func settled() -> void:
+	await wait_for(func() -> bool: return main._looks_under_way == 0 and main._store_looks == 0 and not main.landing.launcher._store_busy and main.server_health.get("services") != null)
+	await frames(3)
+
+
+func press(button: String) -> void:
+	main.landing.launcher.show_page("servers")
+	await settled()
+	var found: Node = main.landing.launcher._body.find_child(button, true, false)
+	if found == null:
+		check("(there is a button %s)" % button, false)
+		return
+	found.pressed.emit()
+	await settled()
+
+
+func moving() -> void:
+	## H4, against the real store at both of its addresses.
+	var parts := ServerAddress.split(url)
+	var port := OS.get_environment("DIDSA_ONE_SERVER_STORE_PORT")
+	var old_url := "%s://%s:%s" % [parts["scheme"], parts["host"], port if port != "" else "8200"]
+	var old_key := store_own_key if store_own_key != "" else key
+	for path in [SERVERS, StoreNames.path(), StoreNames.last_good_path()]:
+		DirAccess.remove_absolute(path)
+	await make_main()
+	main.add_server({"name": "Old set-up", "url": url, "api_key": key, "store_url": old_url, "store_key": old_key})
+	await settled()
+	var project := "Move-" + run
+	await main.cloud.create_project(project)
+	var mirror: String = main.cloud.mirror_path(project)
+	write(mirror.path_join("Kept.txt"), "kept")
+	write(mirror.path_join("Queued.txt"), "one")
+	await main.cloud.open_project(project)
+	var p: Project = main.cloud.active
+	# the second client, on the old port: another device, with files of its own
+	var second := Project.new(Client.new(main.cloud.transport, old_url, old_key, "Second"), project, ProjectSettings.globalize_path(BASE + "/second"), CloudState.open(BASE + "/second_state"))
+	await second.sync()
+	check("two clients on the old port have the project", p.state.files.has("Queued.txt") and second.state.tree.has("Queued.txt"))
+
+	write(mirror.path_join("Queued.txt"), "two, queued")
+	p.scan()
+	write(mirror.path_join("By hand.txt"), "put in the folder by hand")
+	await press("StoreMove")
+	check("the button moves the headset to the one address (%s)" % main.landing.launcher._store_said, main.store_url == url + "/store" and main.server_store.current()["store_url"] == url + "/store")
+	check("...with the same folder and the same open project", main.cloud.mirror_path(project) == mirror and main.cloud.active == p)
+	var report: Dictionary = await main.cloud.sync_active(true)
+	var sent: Array = report["sent"].duplicate()
+	sent.sort()
+	check("...and what was unsent goes, with no clash (%s %s)" % [str(sent), str(report["error"])], p.state.queue.is_empty() and p.conflicts().is_empty() and str(report["error"]) == "")
+	await main.cloud.sync_active(true)
+	await second.sync()
+	check("a second client on the old port sees them, once each", second.state.tree.size() == 3 and int(second.state.tree["Queued.txt"]["version"]) == 2 and int(second.state.tree["By hand.txt"]["version"]) == 1 and int(second.state.tree["Kept.txt"]["version"]) == 1)
+	await second.ensure_file("Queued.txt")
+	await second.ensure_file("By hand.txt")
+	check("...with their bytes", FileAccess.get_file_as_string(second.abs_path("Queued.txt")) == "two, queued" and FileAccess.get_file_as_string(second.abs_path("By hand.txt")) == "put in the folder by hand")
+	await close_main()
+
+	# started again, and back at the old port by a pairing code that names it
+	write(mirror.path_join("Queued.txt"), "three")
+	await make_main()
+	await settled()
+	second.client.transport = main.cloud.transport # (the first one went with the app that was closed)
+	check("after a restart: still the one address and the same folder", main.store_url == url + "/store" and main.cloud.mirror_path(project) == mirror)
+	main.landing.launcher.show_page("scan")
+	main.landing.launcher._pending = PairingPayload.parse(PairingPayload.build("Old set-up", url, key, old_url, old_key))
+	main.landing.launcher._refresh_card()
+	await main.landing.launcher._connect_pending()
+	await settled()
+	check("a pairing code with the old port: the same store, so the same folder", main.store_url == old_url and main.cloud.mirror_path(project) == mirror)
+	if store_own_key == "": # (with a key of its own, removing it leaves the server's key, which this store refuses)
+		main.landing.launcher._store_for = str(main.active_server_id)
+		main.landing.launcher._store_form = {"store_url": old_url, "store_key": old_key}
+		main.landing.launcher._advanced[str(main.active_server_id)] = true
+		await press("StoreClear")
+		check("Remove store: the server's own storage, as the same store", main.store_url == url + "/store" and main.cloud.mirror_path(project) == mirror)
+	await main.cloud.open_project(project)
+	await second.sync()
+	check("...and the change made meanwhile goes once too", int(second.state.tree["Queued.txt"]["version"]) == 3 and main.cloud.waiting()["to_send"] == 0 and main.cloud.look_elsewhere().is_empty())
 	await close_main()

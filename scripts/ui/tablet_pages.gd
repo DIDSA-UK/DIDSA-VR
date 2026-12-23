@@ -1670,6 +1670,10 @@ func _refresh_cloud_info() -> void:
 		lines.append("This device is called \"%s\"." % c.device_name())
 		if str(c.remote_error) != "":
 			lines.append(str(c.remote_error))
+		if _main.store_settings.to_check() != "":
+			lines.append("%s Launcher > Servers > Check this storage settles it." % _main.store_settings.to_check())
+	if c.elsewhere_text() != "":
+		lines.append("%s." % c.elsewhere_text())
 	_cloud_info_label.text = "\n".join(lines)
 
 
@@ -1693,7 +1697,9 @@ static func _cloud_summary_words(s: Dictionary) -> String:
 		bits.append("%d clash%s to settle" % [s["clash"], "" if int(s["clash"]) == 1 else "es"])
 	if int(s["to_send"]) > 0:
 		bits.append("%d to send" % s["to_send"])
-	if bool(s.get("auth_failed", false)):
+	if str(s.get("other_store", "")) != "":
+		bits.append("another storage answers, so nothing is sent")
+	elif bool(s.get("auth_failed", false)):
 		bits.append("the store refused the key")
 	elif s["online"] == false:
 		bits.append("not connected")
@@ -1720,6 +1726,7 @@ func _cloud_refresh_list() -> void:
 	if not c.is_configured() and _main != null and _main.has_method("ensure_extras"):
 		await _main.ensure_extras() # the server may not have answered when the app started
 	await c.refresh_projects()
+	c.look_elsewhere()
 	_cloud_busy = false
 	_cloud_note = ""
 	_cloud_dirty = true

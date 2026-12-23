@@ -13,7 +13,7 @@ stale copy) can be opened on the headset. Opening it copies what is needed into 
 `native_compose.gd`, `file_lookup.gd`, `file_index.gd` and `project_save.gd` work on it **unchanged**. A sync step keeps the mirror level with the store.
 
 ```
-Documents/DIDSA-Cloud/<server host>/<project>/     the mirror: VISIBLE, a sibling of Documents/DIDSA (not inside it, not a dot-folder)
+Documents/DIDSA-Cloud/<store>/<project>/           the mirror: VISIBLE, a sibling of Documents/DIDSA (not inside it, not a dot-folder)
 user://didsa-cloud-state/<key>/state.json          PRIVATE: what each file was at the last sync, the queue, the feed cursor, "mine" copies
 user://didsa-cloud-state/<key>/mine/               PRIVATE: bytes kept after Take theirs
 ```
@@ -70,12 +70,49 @@ and the file it names is fetched. `native_compose.gd` then runs on the mirror un
 | Landing | A row "Waiting to sync" / "Clash to settle" with the words, which opens Files > Server projects. Built from the saved state, no network. |
 | Launcher > Servers | The store is found from the server's one address and key when storage is on there (`docs/servers.md`, "One address, one key"). A separate address and key are under **Advanced** (in the add form, and **Store** on a saved server); where server projects are copied (and why not Documents); this device's name. |
 | Pairing | The QR code's `p=<store address>` and `pk=<store key>` (not `s` / `sk`: `s` is the document session), only for a store typed by hand or away from the server's address. The card says "Project store: ...". A known server paired again without them keeps the store it has. |
-| Which address names the project | The local copy's folder is `<store host>_<port>` and its sync state is kept under the store's whole address, so **a saved store address is never changed by itself**: a headset set up with `http://pi:8200` keeps it, with its folder and unsent changes, when the server also offers `http://pi:8000/store`. |
+| Which address names the project | The local copy's folder is `<store host>_<port>` and its sync state is kept under the store's whole address, where "address" is the one the store was **first** known by, its *name* ([below](#moving-to-one-address-h4)). A saved store address is never changed by itself: a headset set up with `http://pi:8200` keeps it until its user moves it. |
 | `secrets.cfg` | Optional `[project_store] url= api_key=` (developer override, like `[browser_relay]`). |
 
 `scripts/cloud/`: `cloud_paths.gd` (where), `cloud_files.gd`, `cloud_state.gd` (private state), `cloud_store_client.gd` (the API, every status as a `kind`),
 `cloud_http_transport.gd` (HTTPRequest), `cloud_project.gd` (scan, sync, choices, opening), `cloud_manager.gd` (what main.gd and the screens use; the timer),
 `cloud_remint.gd`.
+
+## Moving to one address (H4)
+
+A headset set up with the store at `http://pi:8200` can use the server's one address, `http://pi:8000/store`, without moving, copying, renaming or losing anything. The rules are
+DIDSA-CAD's (`docs/one-server-scope.md` section 5 there); the code is `scripts/cloud/store_names.gd`, `store_mover.gd`, `unsent_elsewhere.gd` and `scripts/landing/store_settings.gd`.
+
+**A store has a name and an address.** The name is the address it was first known by; the folder, the sync state and the queue are filed under it. Only `CloudStoreClient` gets the
+address. `servers_stores.json`, beside `servers.cfg`, has two tables: address -> name, and name -> the store's permanent ID (`store_id` of its `/health`), which never changes once
+learnt. An address that is not in the table is its own name, so a headset that never moves works as before.
+A last good copy of it (`servers_stores_last.json`) is used when it is damaged, and the page then asks for **Check this storage** if the store in use is not in that copy.
+Two addresses that would give one folder (only `http` / `https` or the path differs) but are not one store get a folder each.
+
+**Is it the same store?** Both addresses are asked. The same `store_id` **and** the same `instance` (random at each start of a store): proved. The same ID and another `instance`, twice:
+a copy of its folder. Another ID: another store. One of them silent: only the user can say, so it asks. A store too old to say is never moved.
+
+| Way | What happens |
+| --- | --- |
+| **Use the server's address for storage** (Servers, under Advanced) | Shown when the store in use is not at the server's own address. The same store moves; a silent old address asks; anything else changes nothing and says why. An open project stays open. |
+| An address typed under **Store**, or a pairing code with another `p` | The same check. The same store keeps its folder; another gets a folder of its own. A **scanned** store that does not answer, or refuses its key, does not replace the one there is. |
+| **Remove store** | The server's own store takes its place in the same step, after the same check. |
+| A store the server offers, on a headset that knows another | Checked before it is used; when only the user can say, it is not used until they have. One that does not answer yet is not used, and is looked at again. |
+| Another store answers at the address in use (set up anew) | Nothing is sent to it or fetched from it, and it says why. **Check this storage** gives it a name and folder of its own. |
+
+A change that would put a project's folder out of use while one of its files is open is refused: open something else first.
+
+**The order** is the name first (one atomic write), the address last. Stopped in between, the old address is still in use.
+
+**Stopping.** Versions are plain numbers, so "replace version 3" meant for one store can match another file's version 3 in another store, and replace it unseen. So the store's `/health` is
+asked at the start of a sync, before a listing is taken over, right before the queue is sent, right before a commit (the uploads can take long) and after each download, before the
+file is kept (`CloudProject._ask_which()`, `StoreSettings.which_store()`). Another ID than the one learnt for the name: nothing goes either way until the user has pressed **Check this storage**, or the right store answers again.
+No answer: it waits, as for a store that can't be reached. A store that gives no ID: as before. A restored copy of the same store at the same address has the same ID and cannot be told from a restart.
+
+**Unsent changes kept for another storage** are listed on the Servers page and counted on the first screen, read from the disk each time, so nothing unsent is ever out of sight: every
+sync state on the headset, and every folder with no record.
+**Send them to the storage in use** copies them (never moves them) into its projects, where the ordinary sync sends them or
+asks about a clash. Unless the changes are proved to be made for this store (the ID learnt for them, and both addresses answering as one), the version a change was based on is dropped, so a file already there is asked about and never replaced. "Mine" copies kept after
+Take theirs are not unsent: they stay where they are. The order: the queue entry, the file, the old folder's record; stopped anywhere, the change is still listed or already queued.
 
 ## Differences from the scope, and why
 
@@ -107,6 +144,8 @@ and the file it names is fetched. `native_compose.gd` then runs on the mirror un
   killing the *app* mid-sync (the store was killed and restarted, and the app "closed and reopened" by building a new `CloudProject` over the same state, but the process itself was
   not killed mid-write) are covered by design (atomic state writes, the queue as the source of truth), not by a test that kills the app.
 * The Servers page's new buttons (folder, room for local copies, free up space) were built and their logic tested; they were not pressed with a laser, and the folder keyboard was not used on a headset.
+
+* **Moving to one address (H4):** not tried on a headset, through a tunnel or against a Pi. The app is "stopped between two writes" by building a new one over the same files, not by a kill.
 
 ## What DIDSA-CAD does (done in S4)
 
@@ -149,6 +188,8 @@ the demo catalogue, the Files list or a server project's tile: they have no pict
 (`thumbnail_render`).
 
 ## Tests
+
+Moving to one address: `store_names`, `store_move` (headless, `tests/store_net.gd`) and `e2e_one_server` (the real stack, `tests/ci_one_server.sh`).
 
 `cloud_paths`, `cloud_remint`, `cloud_sync`, `cloud_moved_files`, `cloud_manager`, `cloud_ui`, `cloud_hardening` (S4) and `thumbnail_store` (headless, a fake store:
 `tests/fake_project_store.gd`, which can now be switched off and on, dropped after N requests, lose a reply after applying it, and serve/forget chunked uploads;
