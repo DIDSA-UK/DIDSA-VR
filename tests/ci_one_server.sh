@@ -23,12 +23,21 @@ compose() { docker compose -p didsa-vr-one-server --env-file "$WORK/env" -f "$CA
 cleanup() { compose logs --no-color > one_server_stack.log 2>&1; compose down -v > /dev/null 2>&1; rm -rf "$WORK" 2>/dev/null; }
 trap cleanup EXIT
 # A private address of this machine (the Docker bridge's): a pairing code may not name localhost.
-HOST="${ONE_SERVER_HOST:-$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')}"
+HOST="${ONE_SERVER_HOST:-$(ip -4 -o addr show docker0 2>/dev/null | awk '{split($4, a, "/"); print a[1]; exit}')}"
+HOST="${HOST:-$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}')}"
+echo "one server at http://$HOST:8000"
 export DIDSA_ONE_SERVER_URL="http://$HOST:8000" DIDSA_ONE_SERVER_KEY="$KEY"
 "$GODOT" --headless --path . --import > /dev/null 2>&1
 
 : > "$LOG"
 fail=0
+code_of() { curl -s --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' -H "X-API-Key: $2" "$DIDSA_ONE_SERVER_URL$1"; }
+why_not_up() { # $1 = the store's key: what a run that never started needs to be understood (the uploaded logs are not always reachable)
+  echo "the stack did not come up: /health $(code_of /health "$KEY"), /store/health $(code_of /store/health "$1"), /sessions/health $(code_of /sessions/health "$KEY")"
+  curl -sS --noproxy '*' --max-time 5 -o /dev/null "$DIDSA_ONE_SERVER_URL/health"
+  compose ps -a
+  compose logs --no-color --tail 30
+}
 run_once() { # $1 = the store's own key, or "" for the server's
   PROJECT_STORE_API_KEY="$1" compose up -d ${COMPOSE_BUILD---build} || return 1
   for i in $(seq 1 90); do
@@ -36,7 +45,7 @@ run_once() { # $1 = the store's own key, or "" for the server's
       && curl -sf --noproxy '*' -o /dev/null -H "X-API-Key: ${1:-$KEY}" "$DIDSA_ONE_SERVER_URL/store/health" \
       && curl -sf --noproxy '*' -o /dev/null -H "X-API-Key: $KEY" "$DIDSA_ONE_SERVER_URL/sessions/health" && break
     sleep 2
-    [ "$i" = 90 ] && { echo "the stack did not come up"; return 1; }
+    [ "$i" = 90 ] && { why_not_up "${1:-$KEY}"; return 1; }
   done
   echo "== e2e_one_server" | tee -a "$LOG"
   DIDSA_ONE_SERVER_STORE_KEY="$1" timeout 400 "$GODOT" --headless --path . --script res://tests/e2e_one_server.gd > "$WORK/out.log" 2>&1
