@@ -69,6 +69,8 @@ func configure_relay(relay_url: String, relay_api_key: String, start_url: String
 	_relay_url = relay_ws_url(relay_url)
 	_relay_api_key = relay_api_key
 	_start_url = start_url
+	if _ws == null and is_open() and _relay_url != "" and _relay_api_key != "":
+		_connect_to_relay() # opened before the server said where its relay is
 
 
 static func relay_ws_url(raw: String) -> String:

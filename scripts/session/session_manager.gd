@@ -169,6 +169,10 @@ func resolve_hub() -> Dictionary:
 	var advertised := ""
 	if main.hub_url.strip_edges() == "" and main.has_backend():
 		advertised = await fetch_advertised_hub()
+	if advertised != "": # the address rules come before the question of a key: a refused address is not one to type a key for
+		var refused := Protocol.hub_address(advertised, allow_loopback)
+		if not refused["ok"]:
+			return {"ok": false, "url": advertised, "key": "", "source": "health", "error": "The hub's address is not allowed: %s" % refused["message"]}
 	var chosen := choose_hub(main.hub_url, main.hub_key, advertised, main.backend_url, main.api_key)
 	if not chosen["ok"]:
 		return chosen

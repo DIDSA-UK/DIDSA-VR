@@ -206,6 +206,43 @@ func _initialize() -> void:
 	check("a server that comes up later is found without anyone asking", main.store_url == PI + "/store")
 	await close_main()
 
+	# --- what is opened asks again, and a refused hub is called refused ---------------------------------------------------------------
+	fresh()
+	await make_main()
+	main.extras_retry_seconds = []
+	main.add_server({"name": "Late", "url": PI, "api_key": "CAD"})
+	await frames(3)
+	answers = {PI: all_on(), PI + "/store": ok_health({}), PI + "/sessions": ok_health({})}
+	main.health_override = func(url: String, key: String) -> Dictionary: # answers after the window is already open
+		await create_timer(0.1).timeout
+		return answers.get(url, {"ok": false, "code": 0})
+	var window = main.open_window("browser")
+	var opened_without: bool = window.is_open() and window._relay_url == ""
+	await create_timer(0.5).timeout
+	var tried: bool = window._ws != null or "ws://192.168.1.5:8000/browser" in window._status_label.text # nothing answers there, so it may have given up already
+	check("opening the Browser looks again, and the open window connects when the relay is found", opened_without and window._relay_url == "ws://192.168.1.5:8000/browser" and tried)
+	window.close()
+	await close_main()
+	fresh()
+	await make_main()
+	main.extras_retry_seconds = []
+	main.add_server({"name": "Late", "url": PI, "api_key": "CAD"})
+	await frames(3)
+	answers = {PI: all_on(), PI + "/store": ok_health({}), PI + "/sessions": ok_health({})}
+	main._tablet.pages._cloud_on_select()
+	await frames(6)
+	check("opening Server projects looks again", main.store_url == PI + "/store")
+	await close_main()
+	fresh()
+	await make_main()
+	answers = {PI: ok_health({"session_hub": "ws://hub.example.com"})}
+	main.add_server({"name": "Pi", "url": PI, "api_key": "CAD"})
+	await frames(4)
+	main.session.advertised_hub[PI] = "ws://hub.example.com"
+	var hub: Dictionary = await main.session.resolve_hub()
+	check("an advertised hub the rules refuse is called not allowed, not short of a key", not hub["ok"] and "not allowed" in hub["error"])
+	await close_main()
+
 	# --- a second Browser window follows, and a key is not sent against the address rules --------------------------------------------
 	fresh()
 	await make_main()

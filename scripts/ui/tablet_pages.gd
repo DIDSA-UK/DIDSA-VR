@@ -1627,8 +1627,8 @@ func _cloud_on_select() -> void:
 		_cloud_view = "project"
 		_cloud_name = c.active.project
 	_cloud_dirty = true
-	if c != null and c.is_configured() and not c.remote_listed:
-		_cloud_refresh_list()
+	if c != null and (not c.is_configured() or not c.remote_listed):
+		_cloud_refresh_list() # with no store yet, this looks at the server again first
 
 
 func _build_cloud_page() -> Control:

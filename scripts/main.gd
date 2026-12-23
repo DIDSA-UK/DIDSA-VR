@@ -576,6 +576,8 @@ var _extra_windows: Array = []
 
 func open_window(kind: String) -> Node:
 	var primary: Node = _browser_window if kind == "browser" else _image_viewer_window
+	if kind == "browser" and relay_url == "":
+		ensure_extras() # not waited for: the window connects when the relay is found (browser_window.gd configure_relay)
 	if not primary.is_open():
 		primary.open()
 		return primary
@@ -596,7 +598,7 @@ func spawn_window(kind: String) -> Node:
 		window.name = "BrowserWindowExtra%d" % siblings
 		add_child(window)
 		window.setup_browser(left, right, camera)
-		window.configure_relay(relay_url, relay_api_key)
+		window.configure_relay("" if is_observer() else relay_url, "" if is_observer() else relay_api_key)
 		window.set_keyboard(_keyboard)
 	else:
 		window = preload("res://scripts/image_viewer_window.gd").new()
@@ -1447,6 +1449,7 @@ var extras_retry_seconds: Array = [5.0, 15.0, 30.0, 60.0, 120.0] ## how long aft
 var _health_for := "" ## the server (address and key) `server_health` belongs to
 var _extras_generation := 0
 var _extras_unanswered := 0
+var _retry_for := "" ## the server a retry is waiting for ("" = none)
 
 
 func find_extras() -> void:
@@ -1467,12 +1470,8 @@ func find_extras() -> void:
 	if generation != _extras_generation:
 		return
 	if not answer.get("ok", false):
-		if int(answer.get("code", 0)) == 0 and server_health.is_empty() and _extras_unanswered < extras_retry_seconds.size():
-			var delay: float = extras_retry_seconds[_extras_unanswered]
-			_extras_unanswered += 1
-			get_tree().create_timer(delay).timeout.connect(func() -> void:
-				if generation == _extras_generation: # nothing has asked since
-					find_extras())
+		if int(answer.get("code", 0)) in [0, 502, 503, 504]: # nothing there yet, or a proxy in front of a server still starting
+			_retry_later()
 		return
 	_extras_unanswered = 0
 	server_health = answer.get("health", {})
@@ -1483,13 +1482,28 @@ func find_extras() -> void:
 		var key := str(get(ServerExtras.KEY_FIELDS[kind]))
 		if url == "" or key == "" or not _may_send_key(kind, url):
 			continue
-		var said: Dictionary = await _ask_health(ServerExtras.as_http(url.trim_suffix("/ws")) if kind == "hub" else url, key)
+		var said: Dictionary = await _ask_health(ServerExtras.as_http(ServerAddress.normalise(url).trim_suffix("/ws")) if kind == "hub" else url, key)
 		if generation != _extras_generation:
 			return
 		if int(said.get("code", 0)) == 401:
 			refused[kind] = true
 	extras_refused = refused
 	extras_changed.emit()
+
+
+func _retry_later() -> void:
+	## One retry waits at a time, and only these count towards the limit: what the user presses meanwhile does not use them up.
+	if not server_health.is_empty() or _retry_for == _health_for or _extras_unanswered >= extras_retry_seconds.size():
+		return
+	var server := _health_for
+	var delay: float = extras_retry_seconds[_extras_unanswered]
+	_extras_unanswered += 1
+	_retry_for = server
+	get_tree().create_timer(delay).timeout.connect(func() -> void:
+		if _retry_for == server:
+			_retry_for = ""
+		if server == _health_for and server_health.is_empty():
+			find_extras())
 
 
 func _may_send_key(kind: String, url: String) -> bool:
