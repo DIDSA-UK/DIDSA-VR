@@ -59,6 +59,8 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 		project.scan()
 		var gone: Array = project.unsent_missing.duplicate()
 		var files: Array = state.queue.keys().filter(func(path: String) -> bool: return not gone.has(path))
+		if state.store_url.begins_with(FOLDER) and accounted.has(mirror): # (these come last, so every record of the folder has been read)
+			files = files.filter(func(path: String) -> bool: return not accounted[mirror].has(str(state.queue[path]["sha"])))
 		for folder: String in before:
 			var there: Array = gone.filter(func(path: String) -> bool:
 				return str(state.queue[path]["sha"]) != "" and FileAccess.file_exists(folder.path_join(path)) and CloudFiles.hash_file(folder.path_join(path)) == str(state.queue[path]["sha"]))
@@ -102,10 +104,10 @@ static func open_source(entry: Dictionary) -> RefCounted:
 	return CloudProject.new(null, state.project, str(entry["mirror"]), state)
 
 
-static func hand_over(source: CloudProject, target: CloudProject, same_store: bool, stop_after: int = -1, only: Array = []) -> Dictionary:
+static func hand_over(source: CloudProject, target: CloudProject, same_store: bool, stop_after: int = -1, only: Array = [], scan: bool = true) -> Dictionary:
 	## Files `source`'s unsent files for `target` (which must have been in touch with its store, and not be syncing). {handed: [paths], stayed: {path: why}}. No network.
 	##
-	## `only`: the paths of an entry whose folder is a former one, which is not scanned (see find()).
+	## `only`: the paths that were listed, and nothing else goes ([] = all that is unsent). `scan` false: the entry's folder is a former one, which is not scanned (see find()).
 	##
 	## Unless it is proved to be the `same_store`, the version a save was based on means nothing there: 1 in one store and 1 in another are not the same file, and could
 	## match by chance and replace it unseen. So it is sent as a new file, and a file that is there already is a clash, for the user to settle.
@@ -114,7 +116,7 @@ static func hand_over(source: CloudProject, target: CloudProject, same_store: bo
 	## version that was there; then the file; the source's record last. Whatever is cut off is still listed, and doing it again finds what was done.
 	var out := {"handed": [], "stayed": {}}
 	var writes := 0
-	if only.is_empty():
+	if scan:
 		source.scan()
 	target.scan()
 	var held := target._held()

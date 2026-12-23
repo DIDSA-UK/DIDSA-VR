@@ -71,6 +71,13 @@ func stop() -> void:
 	await frames(2)
 
 
+func wait_until(condition: Callable) -> void:
+	for i in 600:
+		if condition.call():
+			return
+		await process_frame
+
+
 func settle() -> void:
 	await frames(3)
 	for i in 200:
@@ -847,29 +854,38 @@ func former_folders() -> void:
 	await fresh()
 	var p := await with_project({"A.didsa": "a v1", "B.didsa": "b v1", "C.didsa": "c v1"})
 	write("A.didsa", "a unsent")
-	main.set_cloud_folder(base + "/Another")
+	net.slow = 5
+	main.cloud.sync_active()
+	await frames(2)
+	check("the folder of local copies is not changed while a project is syncing", not main.set_cloud_folder(base + "/Another") and main.cloud.active == p and "syncing" in main.status_text)
+	net.slow = 0
+	await wait_until(func() -> bool: return not p.syncing)
+	write("A.didsa", "a unsent too")
+	check("...and is, after it", main.set_cloud_folder(base + "/Another"))
 	await main.cloud.open_project("Gearbox")
+	check("a change made by hand in the first folder is brought along, and sent once", on_store("A.didsa") == "a unsent too" and one.version_of("Gearbox", "A.didsa") == 3 and p.state.dir == main.cloud.active.state.dir and FileAccess.file_exists(base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox/A.didsa"))
 	one.put_direct("Gearbox", "B.didsa", "b v2", "Phone")
 	await main.cloud.active.sync()
 	await main.cloud.active.ensure_file("B.didsa")
 	await main.cloud.active.sync() # the record says B is at version 2; the first folder still has version 1
+	write("A.didsa", "a third")
+	Rig.CloudFiles.write_bytes_atomic(base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox/Notes.txt", "dropped in".to_utf8_buffer())
 	var two := store(TWO, "instance-2")
 	two.key = "CAD"
 	net.stores[other_url] = two
 	main.cloud.deactivate()
 	main.set_server_store(main.active_server_id, other_url, "CAD")
 	await settle()
+	main.set_cloud_folder(base + "/DIDSA-Cloud") # back to the first folder
 	await servers_page()
-	check("the folder changed while the store was in use: the unsent change is found in the first one, and can be sent", main.cloud.elsewhere_count() == 1 and main.cloud.elsewhere[0]["files"] == ["A.didsa"] and main.cloud.elsewhere[0]["mirror"] == base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox" and node("ElsewhereSend") != null)
-	check("...and the older copy of another file there is not taken for a change", main.cloud.elsewhere.all(func(e: Dictionary) -> bool: return not (e["files"] as Array).has("B.didsa")))
-	main.server_store.set_store(main.active_server_id, NEW, "")
-	net.stores = {NEW: one} # the same storage at the one address, the old one silent
-	main.store_settings.names.name_store(NEW, NEW, ONE)
-	main.switch_server("")
-	main.switch_server(str(main.server_store.servers[0]["id"]))
-	await settle()
-	var done: Dictionary = await main.cloud.hand_over(OLD, true)
-	check("...sent: once, and nothing else", done["handed"] == 1 and on_store("A.didsa") == "a unsent" and one.version_of("Gearbox", "A.didsa") == 2 and one.version_of("Gearbox", "B.didsa") == 2 and main.cloud.elsewhere_count() == 0)
+	var recorded: Array = main.cloud.elsewhere.filter(func(e: Dictionary) -> bool: return e["recorded"])
+	var loose: Array = main.cloud.elsewhere.filter(func(e: Dictionary) -> bool: return not e["recorded"])
+	check("another store, and the folder changed back: the unsent change is found where it was made", recorded.size() == 1 and recorded[0]["files"] == ["A.didsa"] and recorded[0]["mirror"] == base + "/Another/192.168.1.5_8200/Gearbox")
+	check("...the older copies in the first folder are not taken for changes of the newest version", loose.size() == 1 and not (recorded[0]["files"] as Array).has("B.didsa"))
+	check("...and what no record accounts for is listed by its folder", (loose[0]["files"] as Array).has("Notes.txt") and not (loose[0]["files"] as Array).has("C.didsa"))
+	var listed: Array = loose[0]["files"].duplicate()
+	await main.cloud.hand_over(loose[0]["name"], false)
+	check("sending that folder sends what was listed, and nothing else (%s)" % str(listed), listed.all(func(f: String) -> bool: return two.has_file("Gearbox", f)) and not two.has_file("Gearbox", "C.didsa") and main.cloud.elsewhere.all(func(e: Dictionary) -> bool: return e["recorded"]))
 	await stop()
 	# access to Documents is lost for one run, and another file is downloaded elsewhere meanwhile
 	await fresh()
@@ -898,6 +914,8 @@ func former_folders() -> void:
 	filed.project = "Second"
 	filed.queue["S.didsa"] = {"base": null, "queued_at_ms": 1, "sha": "", "clash": null, "reconciled": null}
 	filed.save()
+	Rig.CloudFiles.write_bytes_atomic(base + "/DIDSA-Cloud/Pi.local_8200/Second/S.didsa", "s v1".to_utf8_buffer())
+	check("...a file of it is known for a file of that project", main.cloud.project_for_path(base + "/DIDSA-Cloud/Pi.local_8200/Second/S.didsa") == main.cloud.project("Second") and main.cloud.project_for_path(base + "/DIDSA-Cloud/pi.local_8200/Gearbox/A.didsa") == main.cloud.project("Gearbox"))
 	check("two spellings of one address: each project keeps its folder", main.cloud.mirror_path("Second") == base + "/DIDSA-Cloud/Pi.local_8200/Second" and main.cloud.mirror_path("Gearbox") == base + "/DIDSA-Cloud/pi.local_8200/Gearbox" and main.cloud.known_projects() == ["Gearbox", "Second"])
 	await stop()
 	# a damaged table, and a store too old to say which it is
@@ -911,4 +929,21 @@ func former_folders() -> void:
 	await servers_page()
 	await press("StoreCheck")
 	check("a damaged table and an older store: checked once, it goes by its address and is not asked about again", node("StoreAnother") == null and "too old to say" in node("StoreSaid").text and main.cloud.store_name == OLD and not main.store_settings.names.lost_any())
+	await stop()
+	# ...whose address would give the folder of another storage
+	await fresh("http://192.168.1.5:8200/other")
+	await stop()
+	one.store_id = ""
+	net.stores = {"http://192.168.1.5:8200/other": one}
+	Rig.wipe(base + "/state")
+	var theirs := Rig.CloudState.open(CloudPaths.state_dir(OLD, "Gearbox", base + "/state"))
+	theirs.store_url = OLD
+	theirs.project = "Gearbox"
+	theirs.save()
+	FileAccess.open(StoreNames.path(), FileAccess.WRITE).close()
+	DirAccess.remove_absolute(StoreNames.last_good_path())
+	await start()
+	await servers_page()
+	await press("StoreCheck")
+	check("...and one whose folder would be another storage's gets its own", main.cloud.store_name.begins_with("http://192.168.1.5:8200/other#") and not main.cloud.mirror_path("Gearbox").begins_with(base + "/DIDSA-Cloud/192.168.1.5_8200/"))
 	await stop()

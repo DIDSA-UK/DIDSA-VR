@@ -136,7 +136,7 @@ func _open_project_in_the_way(server_id: String, name_after: String) -> String:
 	if server_id != main.active_server_id or main.cloud.store_name == "" or StoreNames.same(main.cloud.store_name, name_after):
 		return ""
 	var folder: String = str(main.cloud.root_info()["path"]).path_join(CloudPaths.host_folder(main.cloud.store_name))
-	if not main.cloud.held_provider.call().any(func(full: String) -> bool: return CloudPaths.relative(folder, full) != ""):
+	if not main.cloud.held_provider.call().any(func(full: String) -> bool: return CloudPaths.relative(folder, full) != "" or main.cloud.project_for_path(full) != null):
 		return ""
 	return "A file of a server project is open. Open something else (or start a new assembly) first, so that what you save in it still goes to its own storage. Nothing was changed."
 
@@ -258,9 +258,9 @@ func plan_check() -> Dictionary:
 		return _refused("No storage is in use.")
 	var checked: Dictionary = await mover.check_address(url, main._key_for_use("store"))
 	if checked["id"] == "" and checked["there"]["answered"] and names.in_doubt(url): # an older store: there is no more to find out, so it goes by its address, as before it could be asked
-		return _plan(func(_yes: bool) -> Dictionary:
-			var error := names.name_store(url, names.name_of(url), "")
-			return _done(error == "", "Storage at %s is too old to say which one it is, so it goes by its address on this headset. Unsent changes made for another name are listed on this page." % url if error == "" else "Nothing was changed: %s." % error))
+		if checked["name"] == "": # (else its address would give another storage's folder, and it was given a name of its own)
+			checked["name"] = names.name_of(url)
+		return _checked_plan(id, url, url, checked, func() -> Dictionary: return _done(true, "Storage at %s is too old to say which one it is, so it goes by its address on this headset. Unsent changes made for another name are listed on this page." % url))
 	if checked["id"] == "":
 		return _refused("Storage at %s gave no answer that tells, so nothing was changed. Try again." % url)
 	return _checked_plan(id, url, url, checked, func() -> Dictionary: return _done(true, "Checked.")) # (the address stays: there is nothing to save but the name)

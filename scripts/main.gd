@@ -1796,10 +1796,15 @@ func device_name() -> String:
 	return cloud.device_name()
 
 
-func set_cloud_folder(value: String) -> void:
+func set_cloud_folder(value: String) -> bool:
 	## Where the local copies of server projects live ("" = Documents/DIDSA-Cloud). Takes effect at the next use; files already copied are not moved.
+	## False, and nothing is changed, while a project is syncing: it goes on in the folder it began in, and a second one must not be opened over the same record.
+	if cloud.is_syncing():
+		_set_status("A server project is syncing. Change the folder when it is done.")
+		return false
 	_settings.set_cloud_folder(value)
 	cloud.root_changed()
+	return true
 
 
 func set_cloud_cache_mb(value: int) -> void:

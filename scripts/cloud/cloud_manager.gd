@@ -7,6 +7,7 @@ extends Node
 
 const StoreNames := preload("res://scripts/cloud/store_names.gd")
 const UnsentElsewhere := preload("res://scripts/cloud/unsent_elsewhere.gd")
+const CloudFiles := preload("res://scripts/cloud/cloud_files.gd")
 const CloudPaths := preload("res://scripts/cloud/cloud_paths.gd")
 const CloudState := preload("res://scripts/cloud/cloud_state.gd")
 const CloudProject := preload("res://scripts/cloud/cloud_project.gd")
@@ -115,11 +116,10 @@ func root_info() -> Dictionary:
 
 func root_changed() -> void:
 	## The folder setting changed: the open projects are re-made over the new folder at their next use (their private sync states stay). Files already in the old folder
-	## are NOT moved (they stay there, and the next sync downloads what the new folder lacks).
-	for p in _projects.values(): # a change made by hand in the old folder is only seen while the project is there: what is unsent is recorded now, and can be found there later
-		if not p.syncing:
-			p.scan()
-			p.state.save()
+	## are NOT moved (they stay there, and the next sync downloads what the new folder lacks). Not while a project is syncing: main.gd set_cloud_folder().
+	for p in _projects.values(): # a change made by hand in the old folder is only seen while the project is there: what is unsent is recorded now, and brought along (project())
+		p.scan()
+		p.state.save()
 	_projects.clear()
 	active = null
 	changed.emit()
@@ -172,9 +172,8 @@ func cleanup_cache(limit_bytes: int = -1) -> Dictionary:
 
 
 func mirror_path(project_name: String) -> String:
-	if _projects.has(project_name):
-		return _projects[project_name].mirror_dir
-	return CloudPaths.mirror_dir(str(root_info()["path"]), _filed_name(CloudState.open(_state_dir(project_name))), project_name)
+	var state: CloudState = _projects[project_name].state if _projects.has(project_name) else CloudState.open(_state_dir(project_name))
+	return CloudPaths.mirror_dir(str(root_info()["path"]), _filed_name(state), project_name)
 
 
 func _filed_name(state: CloudState) -> String:
@@ -204,6 +203,7 @@ func project(project_name: String) -> CloudProject:
 	state.project = project_name
 	var folder := mirror_path(project_name)
 	state.filed_in(folder)
+	_bring_along(state)
 	var p := CloudProject.new(client, project_name, folder, state)
 	p.held_provider = func() -> Array:
 		var out: Array = []
@@ -216,6 +216,22 @@ func project(project_name: String) -> CloudProject:
 	p.changed.connect(func() -> void: changed.emit())
 	_projects[project_name] = p
 	return p
+
+
+func _bring_along(state: CloudState) -> void:
+	## The folder of local copies was changed: a waiting save whose file is still in a folder before this one is copied over, so that it is sent. Known by its hash; the other
+	## folder keeps its file.
+	for path in state.queue:
+		var sha := str(state.queue[path]["sha"])
+		if sha == "" or FileAccess.file_exists(state.mirror.path_join(path)):
+			continue
+		for before: String in state.former:
+			if FileAccess.file_exists(before.path_join(path)) and CloudFiles.copy_file_atomic(before.path_join(path), state.mirror.path_join(path), sha) == "":
+				break
+
+
+func is_syncing() -> bool:
+	return (_projects.values() + _left).any(func(p: CloudProject) -> bool: return p.syncing)
 
 
 func refresh_projects() -> Dictionary:
@@ -336,17 +352,20 @@ func project_for_path(full_path: String) -> CloudProject:
 	if store_url == "" or full_path == "":
 		return null
 	var root := str(root_info()["path"])
-	var prefix := root.path_join(CloudPaths.host_folder(store_name)).trim_suffix("/") + "/"
+	var prefix := root.trim_suffix("/") + "/"
 	var normal := full_path
 	if normal.begins_with("user://"):
 		normal = ProjectSettings.globalize_path(normal)
 	var normal_prefix := ProjectSettings.globalize_path(prefix) if prefix.begins_with("user://") else prefix
 	if not normal.begins_with(normal_prefix):
 		return null
-	var name := normal.substr(normal_prefix.length()).get_slice("/", 0)
+	var inside := normal.substr(normal_prefix.length())
+	if inside.get_slice("/", 0).to_lower() != CloudPaths.host_folder(store_name).to_lower(): # (a project may be filed under another spelling of the address)
+		return null
+	var name := inside.get_slice("/", 1)
 	for known in all_project_names():
 		if CloudPaths.safe_segment(str(known)) == name:
-			return project(str(known))
+			return project(str(known)) if mirror_path(str(known)).trim_prefix(prefix).get_slice("/", 0) == inside.get_slice("/", 0) else null
 	return null
 
 
@@ -500,7 +519,7 @@ func _hand_over_project(entry: Dictionary, same_store: bool, for_store: String) 
 		return stay.call("the storage or the folder was changed meanwhile")
 	if store_name != for_store or target.online != true or target.state.cursor == "" or target.syncing:
 		return stay.call("the storage did not answer")
-	var result := UnsentElsewhere.hand_over(UnsentElsewhere.open_source(entry), target, same_store, -1, entry["files"] if entry["former"] else [])
+	var result := UnsentElsewhere.hand_over(UnsentElsewhere.open_source(entry), target, same_store, -1, entry["files"] + entry["gone"], not entry["former"]) # (what was listed, and nothing else)
 	out["handed"] = (result["handed"] as Array).size()
 	for path in result["stayed"]:
 		out["stayed"].append("%s: %s" % [path, result["stayed"][path]])
