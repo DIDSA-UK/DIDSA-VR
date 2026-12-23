@@ -172,13 +172,12 @@ func filed_in(folder: String) -> void:
 	mirror = folder
 
 
-func waiting_in_other_folders() -> Array:
-	## Paths with an unsent save in a folder this project was in before, which could not be brought along (cloud_project.gd gather()).
-	var out: Array = []
+func waiting_in_other_folders() -> Dictionary:
+	## {folder: [paths]} with an unsent save, of the folders this project was in before. They wait there, and are sent when the folder is used again.
+	var out := {}
 	for folder in former:
-		for path in former[folder]["queue"]:
-			if not queue.has(path) and not out.has(path):
-				out.append(path)
+		if not (former[folder]["queue"] as Dictionary).is_empty():
+			out[folder] = (former[folder]["queue"] as Dictionary).keys()
 	return out
 
 

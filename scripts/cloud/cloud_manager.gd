@@ -116,7 +116,7 @@ func root_info() -> Dictionary:
 func root_changed() -> void:
 	## The folder setting changed: the open projects are re-made over the new folder at their next use (their private sync states stay). Files already in the old folder
 	## are NOT moved (they stay there, and the next sync downloads what the new folder lacks). Not while a project is syncing: main.gd set_cloud_folder().
-	for p in _projects.values(): # a change made by hand in the old folder is only seen while the project is there: what is unsent is recorded now, and brought along (CloudProject.gather())
+	for p in _projects.values(): # a change made by hand in the old folder is only seen while the project is there: what is unsent is recorded now, and sent when that folder is used again
 		p.scan()
 		p.state.save()
 	_projects.clear()
@@ -201,7 +201,10 @@ func project(project_name: String) -> CloudProject:
 	state.store_url = _filed_name(state)
 	state.project = project_name
 	var folder := mirror_path(project_name)
+	var unfiled: bool = state.mirror == "" and not (state.files.is_empty() and state.queue.is_empty())
 	state.filed_in(folder)
+	if unfiled: # a record from before folders were kept: it is about this one, also if the folder is changed before anything else is written
+		state.save()
 	var p := CloudProject.new(client, project_name, folder, state)
 	p.held_provider = func() -> Array:
 		var out: Array = []
@@ -213,7 +216,6 @@ func project(project_name: String) -> CloudProject:
 		return out
 	p.changed.connect(func() -> void: changed.emit())
 	_projects[project_name] = p
-	p.gather()
 	return p
 
 
@@ -453,7 +455,7 @@ func holds_unsent(name: String) -> bool:
 	if StoreNames.same(name, store_name):
 		return known_projects().any(func(known: String) -> bool:
 			project(known).scan()
-			return not project(known).state.queue.is_empty())
+			return not project(known).state.queue.is_empty() or not project(known).state.waiting_in_other_folders().is_empty())
 	return UnsentElsewhere.find(_state_base(), str(root_info()["path"]), "", Callable()).any(func(entry: Dictionary) -> bool: return entry["recorded"] and StoreNames.same(entry["name"], name))
 
 

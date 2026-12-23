@@ -840,7 +840,7 @@ func _build_cloud_space(cloud: Node) -> void:
 			show_page("servers"), {"mode": "full", "title": "Folder for server projects (empty = the default)"}), 0)
 	folder.name = "CloudFolder"
 	_body.add_child(folder)
-	_body.add_child(_hint("Changing it does not move files already copied: the new folder starts empty and fills as you open projects (changes not sent yet are copied to it). A folder outside the app needs All files access."))
+	_body.add_child(_hint("Changing it does not move files already copied: the new folder starts empty and fills as you open projects. Changes not sent yet stay where they are, are counted, and are sent when their folder is used again. A folder outside the app needs All files access."))
 	var used_mb: float = float(cloud.cache_used_bytes()) / 1048576.0
 	var limit_mb := int(main._settings.cloud_cache_mb)
 	var cache := _action("Room for local copies: %s (using %d MB)" % [cache_text(limit_mb), int(round(used_mb))], func() -> void:

@@ -1827,6 +1827,8 @@ func _cloud_build_rows(c: Node) -> Array:
 			rows.append({"id": "problem:" + path, "title": path, "subtitle": str(summary["problems"][path]), "state": "error", "icon": "warn",
 				"actions": [{"label": "Keep local only", "callback": func() -> void:
 					p.keep_local_only(path), "confirm": true}, {"label": "Try again", "callback": _cloud_sync_now}]})
+		for folder in summary["other_folders"]:
+			rows.append({"id": "folder:" + folder, "title": "Unsent work in another folder", "subtitle": p.other_folder_text(folder, summary["other_folders"][folder]), "state": "warn", "icon": "warn"})
 		for path in summary["missing"]:
 			rows.append({"id": "missing:" + path, "title": path, "subtitle": "A save is waiting to be sent, but its file is gone from the local copy. Put the file back (or sync after restoring it).", "state": "error", "icon": "warn"})
 		for path in p.kept_copies():

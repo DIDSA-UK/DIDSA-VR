@@ -44,7 +44,10 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 				seen[folder] = true
 				continue
 			seen[folder] = true
+			var unfiled: bool = state.mirror == ""
 			state.filed_in(folder)
+			if unfiled:
+				state.save()
 			CloudProject.new(null, state.project, folder, state).scan()
 			var files: Array = state.queue.keys().filter(func(path: String) -> bool: return FileAccess.file_exists(folder.path_join(path)))
 			var gone: Array = state.queue.keys().filter(func(path: String) -> bool: return not files.has(path))

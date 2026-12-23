@@ -23,7 +23,7 @@ user://didsa-cloud-state/<key>/mine/               PRIVATE: bytes kept after Tak
 * **Why a sibling of `Documents/DIDSA`.** The moved-files index skips dot-folders, and the local Files list would show a nested folder. The root is **one
   setting** (`AppSettings.cloud_folder`, `""` = `Documents/DIDSA-Cloud`; `scripts/cloud/cloud_paths.gd`) so it can move if Launcher > Servers > Check storage shows
   Documents too slow or small. **Launcher > Servers** has it since S4 ("Local copy folder", typed with the keyboard; empty = the default). Changing it does not move
-  files already copied: the new folder starts empty and fills as projects are opened (what is not sent yet is copied to it).
+  files already copied: the new folder starts empty and fills as projects are opened (what is not sent yet waits in the old one, below).
 * **All files access.** Documents needs it on the Quest (as the local project folder does). Without it, or when the folder cannot be made or written, the mirror falls
   back to `user://DIDSA-Cloud` and **Files > Server projects** and the Servers page say so, with the reason.
 * **The state is private** so deleting the mirror cannot delete the queue. A queued save whose mirror file is gone is shown as a warning ("a save is waiting to be
@@ -111,8 +111,8 @@ Take theirs are not unsent: they stay where they are. The order: the queue entry
 
 **The folder of local copies can change** (the setting, or a run without access to Documents), and files stay where they were. The private state keeps a record for each folder (`mirror`,
 `former` in `cloud_state.gd`): what each file there was at its last sync, and what is unsent. So an old copy in a folder gone back to is refreshed, never sent as a change of the newest
-version. What is unsent in another folder is brought along when the project is next used (`CloudProject.gather()`; changed in both: both are kept, one under another name), and what cannot
-be read just now is counted as waiting. The setting is not changed while a project is syncing.
+version. What is unsent in another folder stays there: it is counted as waiting, the tablet names the folder to set, and it is sent when that folder is used again (a clash, if the store
+has a newer version by then). It is not copied between folders. The setting is not changed while a project is syncing.
 
 ## Differences from the scope, and why
 

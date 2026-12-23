@@ -184,76 +184,9 @@ func scan() -> Dictionary:
 	for rel in state.queue:
 		if not found.has(rel):
 			unsent_missing.append(rel)
-	unsent_missing.append_array(state.waiting_in_other_folders())
 	if dirty or hashed:
 		state.save()
 	return result
-
-
-func gather() -> void:
-	## The folder of local copies was changed at some time: what is unsent in the folders before this one is brought along, so that it is sent. Copied: they keep their files.
-	## What can't be (its folder can't be read now, the file here is open) stays in that folder's record, is counted as waiting, and is tried again the next time.
-	if state.former.is_empty():
-		return
-	var cursor: String = state.cursor
-	var behind: Dictionary = state.behind
-	for folder: String in state.former.keys():
-		if DirAccess.dir_exists_absolute(folder): # changes made by hand there since
-			state.filed_in(folder)
-			get_script().new(null, project, folder, state).scan()
-	state.filed_in(mirror_dir)
-	state.cursor = cursor
-	state.behind = behind
-	var held := _held()
-	for folder: String in state.former.keys():
-		var record: Dictionary = state.former[folder]
-		for path: String in record["queue"].keys():
-			var entry: Dictionary = record["queue"][path]
-			var sha := str(entry["sha"])
-			var from := folder.path_join(path)
-			var here := CloudFiles.hash_file(abs_path(path)) if FileAccess.file_exists(abs_path(path)) else ""
-			var synced = state.files.get(path)
-			if sha == "" or held.has(path) or (here != sha and not FileAccess.file_exists(from)):
-				continue
-			if here == sha:
-				if (synced != null and int(synced["version"]) > 0 and str(synced["sha256"]) == sha) or (state.tree.has(path) and str(state.tree[path]["sha256"]) == sha):
-					_dealt_with(record, path, sha) # the store has these bytes
-					continue
-			elif not state.queue.has(path) and (here == "" or (synced != null and str(synced["sha256"]) == here)):
-				if CloudFiles.copy_file_atomic(from, abs_path(path), sha) != "": # (over nothing, or over a copy the store has)
-					continue
-			else: # changed in both folders: the other one beside this one, for the user to look at
-				var copy_path := conflict_copy_path(path, "another folder", Time.get_datetime_dict_from_system(), func(candidate: String) -> bool:
-					return FileAccess.file_exists(abs_path(candidate)) or state.tree.has(candidate) or state.queue.has(candidate)) if is_native_name(path) else _beside(path)
-				var bytes := CloudFiles.read_bytes(from)
-				if CloudFiles.hash_bytes(bytes) != sha or CloudFiles.write_bytes_atomic(abs_path(copy_path), CloudRemint.remint_bytes(bytes) if is_native_name(path) else bytes) != "":
-					continue
-				_dealt_with(record, path, sha) # (the scan finds the new file)
-				continue
-			if not state.queue.has(path):
-				state.queue[path] = entry
-			if synced != null and str(synced["sha256"]) == sha:
-				state.files.erase(path) # (else it would count as sent)
-			_dealt_with(record, path, sha)
-	unsent_missing = state.waiting_in_other_folders()
-	state.save()
-
-
-func _dealt_with(record: Dictionary, path: String, sha: String) -> void:
-	## In the folder it came from it is an old copy from now on: version 0, which any version of the store replaces.
-	record["queue"].erase(path)
-	record["files"][path] = CloudState.info_from_store({"path": path, "version": 0, "sha256": sha})
-
-
-func _beside(path: String) -> String:
-	## A free name for another version of a file that is no DIDSA file: "notes (another folder).txt".
-	var n := 1
-	while true:
-		var candidate := "%s (another folder%s).%s" % [path.get_basename(), "" if n == 1 else " %d" % n, path.get_extension()] if path.get_extension() != "" else "%s (another folder%s)" % [path, "" if n == 1 else " %d" % n]
-		if not FileAccess.file_exists(abs_path(candidate)) and not state.tree.has(candidate) and not state.queue.has(candidate):
-			return candidate
-		n += 1
-	return path
 
 
 # --- reading the store: the feed first, the tree as the fallback -------------------------------------------------------------------------------
@@ -293,6 +226,10 @@ func _pull(report: Dictionary) -> String:
 				entry["clash"] = {"reason": "exists", "current_version": listed["version"], "deleted": false, "moved_to": null, "modified_by": listed["modified_by"], "modified_at": listed["modified_at"]}
 		if not state.files.is_empty() or not state.queue.is_empty(): # not the first contact: the folder of local copies was changed, and what this one has may be old
 			await _apply_changes(_changes_from_tree(), held, report)
+			for path in _changes_from_tree():
+				if state.files.has(path) and not state.queue.has(path) and not held.has(path) and _mirror_clean(path): # could not be fetched just now: the feed will not name it again
+					state.cursor = ""
+					break
 		state.save()
 		return ""
 	var since: String = state.cursor
@@ -476,6 +413,8 @@ func _sync_once(force: bool) -> Dictionary:
 	report["conflicts"] = conflicts()
 	if not unsent_missing.is_empty():
 		report["warnings"].append("%d unsent save%s %s no file in the local copy any more: %s" % [unsent_missing.size(), "" if unsent_missing.size() == 1 else "s", "has" if unsent_missing.size() == 1 else "have", ", ".join(PackedStringArray(unsent_missing))])
+	for folder: String in state.waiting_in_other_folders():
+		report["warnings"].append(other_folder_text(folder, state.waiting_in_other_folders()[folder]))
 	state.save()
 	return report
 
@@ -1200,9 +1139,18 @@ func entries() -> Array:
 	return out
 
 
+static func other_folder_text(folder: String, paths: Array) -> String:
+	## `folder` is a project's, <the setting>/<server>/<project>; the setting is what the user can change.
+	var one := paths.size() == 1
+	return "%d unsent save%s in another folder of local copies: %s. To send %s, set Local copy folder (Launcher > Servers) to %s" % [paths.size(), " is" if one else "s are", ", ".join(PackedStringArray(paths)), "it" if one else "them", folder.get_base_dir().get_base_dir()]
+
+
 func summary() -> Dictionary:
-	## {symbol: "synced" | "to_send" | "clash" | "offline", online, to_send, clash, missing: [paths], problems, kept, local_only, auth_failed, last_synced_ms}.
-	var to_send: int = state.waiting_in_other_folders().size()
+	## {symbol: "synced" | "to_send" | "clash" | "offline", online, to_send, clash, missing: [paths], other_folders: {folder: [paths with an unsent save there]} (counted in to_send), problems, kept, local_only, auth_failed, last_synced_ms}.
+	var elsewhere: Dictionary = state.waiting_in_other_folders()
+	var to_send := 0
+	for folder in elsewhere:
+		to_send += (elsewhere[folder] as Array).size()
 	var clash := 0
 	for path in state.queue:
 		if state.queue[path]["clash"] != null:
@@ -1216,5 +1164,5 @@ func summary() -> Dictionary:
 		symbol = "offline"
 	elif to_send > 0:
 		symbol = "to_send"
-	return {"symbol": symbol, "online": online, "to_send": to_send, "clash": clash, "missing": unsent_missing.duplicate(), "problems": problems.duplicate(),
+	return {"symbol": symbol, "online": online, "to_send": to_send, "clash": clash, "missing": unsent_missing.duplicate(), "other_folders": elsewhere, "problems": problems.duplicate(),
 		"kept": state.mine.size(), "local_only": state.ignored.size(), "auth_failed": auth_failed, "last_synced_ms": state.last_synced_ms}
