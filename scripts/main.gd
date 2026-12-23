@@ -1467,6 +1467,7 @@ var _health_for := "" ## the server (address and key) `server_health` belongs to
 var _extras_generation := 0
 var _extras_unanswered := 0
 var _retry_for := "" ## the server a retry is waiting for ("" = none)
+var _looks_under_way := 0 ## /health asks of the server not yet answered
 
 
 func find_extras() -> void:
@@ -1483,7 +1484,9 @@ func find_extras() -> void:
 	extras_refused = {}
 	if not has_backend() or is_observer() or not is_inside_tree():
 		return
+	_looks_under_way += 1
 	var answer: Dictionary = await _ask_health(backend_url, api_key)
+	_looks_under_way -= 1
 	if generation != _extras_generation:
 		return
 	if not answer.get("ok", false):
@@ -1525,23 +1528,34 @@ func _retry_later() -> void:
 
 func _may_send_key(kind: String, url: String) -> bool:
 	## The address rules a typed address passes, applied before an extra's key goes anywhere (a hand-written servers.cfg or secrets.cfg skips them).
-	## Allowed besides: the server's own address; and this machine itself (loopback) where that is no headset's mistake: beside a server that is
-	## on this machine too (a desktop preview), or where hosting already allows it.
+	## Allowed besides: the server's own address; and this machine itself (loopback) where that is no headset's mistake: where hosting already
+	## allows it, or a store or relay beside a server that is on this machine too (a desktop preview; hosting has its own rule for the hub).
 	if ServerExtras.same_origin(backend_url, url):
 		return true
 	var checked := ServerAddress.check(ServerExtras.as_http(url))
 	if checked["level"] != ServerAddress.Level.REFUSED:
 		return true
-	if not ServerAddress.is_loopback(str(checked["host"])):
+	if not _is_this_machine(str(checked["host"])):
 		return false
+	if session.allow_loopback if session != null else OS.get_environment("DIDSA_SESSION_ALLOW_LOOPBACK") != "": # no session node yet at start
+		return true
 	var server := ServerAddress.split(ServerAddress.normalise(backend_url))
-	return (not server.is_empty() and ServerAddress.is_loopback(str(server["host"]))) or (session != null and session.allow_loopback)
+	return kind != "hub" and not server.is_empty() and _is_this_machine(str(server["host"]))
+
+
+static func _is_this_machine(host: String) -> bool:
+	## Stricter than ServerAddress.is_loopback, which refuses any name starting "127.": a key is let through only to a real loopback address.
+	var ip := ServerAddress.ipv4(host)
+	return ServerAddress.is_loopback(host) and (not host.begins_with("127.") or not ip.is_empty())
 
 
 func ensure_extras() -> void:
-	## Looks again when the server has not answered yet: called where someone is about to use an extra.
+	## Looks again when the server has not answered yet: called where someone is about to use an extra. Returns when no look is still under way,
+	## so a newer look (a retry, another window) that overtook this one is waited for too.
 	if server_health.is_empty():
 		await find_extras()
+	while _looks_under_way > 0 and server_health.is_empty() and is_inside_tree():
+		await get_tree().process_frame
 
 
 func _take_up_extras() -> void:

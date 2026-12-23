@@ -295,6 +295,34 @@ func _initialize() -> void:
 	await close_main()
 	fresh()
 	hand = ServerStore.new()
+	hand.add({"name": "Desk", "url": "http://127.0.0.1:8000", "api_key": "CAD", "store_url": "http://127.example.com", "store_key": "STORE", "hub_url": "ws://127.0.0.1:8300", "hub_key": "HUB"}, true)
+	answers = {"http://127.0.0.1:8000": ok_health({})}
+	await make_main()
+	await frames(4)
+	check("a name that only starts 127. is not this machine: no key", main.cloud.store_key == "")
+	check("...and a loopback hub that hosting would refuse is not asked, or called on", asked == [["http://127.0.0.1:8000", "CAD"]] and main.address_not_allowed("hub"))
+	await close_main()
+	fresh()
+	await make_main()
+	main.extras_retry_seconds = []
+	main.add_server({"name": "Slow", "url": PI, "api_key": "CAD"})
+	await frames(3)
+	main.health_override = func(url: String, key: String) -> Dictionary:
+		await create_timer(0.3 if url == PI else 0.01).timeout
+		return answers.get(url, {"ok": false, "code": 0})
+	answers = {PI: all_on(), PI + "/store": ok_health({}), PI + "/sessions": ok_health({})}
+	var seen := []
+	var waiter := func() -> void:
+		await main.ensure_extras()
+		seen.append(main.store_url)
+	waiter.call()
+	await create_timer(0.1).timeout
+	main.find_extras() # overtakes the look being waited for
+	await create_timer(0.8).timeout
+	check("an overtaken look is waited out: the caller comes back to a found store", seen == [PI + "/store"])
+	await close_main()
+	fresh()
+	hand = ServerStore.new()
 	hand.add({"name": "Hand", "url": PI, "api_key": "CAD", "hub_url": "ws://192.168.1.5:8300/ws", "hub_key": "HUB"}, true)
 	answers = {PI: ok_health({}), "http://192.168.1.5:8300": {"ok": false, "code": 401}}
 	await make_main()

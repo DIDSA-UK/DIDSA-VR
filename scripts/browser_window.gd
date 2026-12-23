@@ -169,7 +169,7 @@ func _on_opened() -> void:
 		_status_label.text = "No browser relay set for this server. Turn the VR browser on at your server, or add it under Servers > Advanced > Relay (docs/servers.md)."
 		return
 	if _relay_api_key.is_empty():
-		_status_label.text = "No key is sent to the browser relay at %s: it has none saved, or its address is not allowed (plain ws:// is for your own network only). Servers > Advanced > Relay." % _relay_url
+		_status_label.text = "No key is sent to the browser relay at %s: it has none saved, or its address is not allowed (docs/servers.md). Servers > Advanced > Relay." % _relay_url
 		return
 	_connect_to_relay()
 
