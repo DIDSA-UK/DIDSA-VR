@@ -92,6 +92,10 @@ static func interpret(answer: Dictionary, commit: bool = false, json_body: bool 
 		out["ok"] = true
 		out["kind"] = "ok"
 		return out
+	if _not_the_stores(status, json):
+		out["kind"] = "unreachable"
+		out["message"] = "no answer from the project store (HTTP %d)" % status
+		return out
 	match status:
 		401:
 			out["kind"] = "auth"
@@ -120,6 +124,12 @@ static func interpret(answer: Dictionary, commit: bool = false, json_body: bool 
 		_:
 			out["message"] = detail if detail != "" else "The project store answered HTTP %d." % status
 	return out
+
+
+static func _not_the_stores(status: int, json: Dictionary) -> bool:
+	## Something in front of the store answered for it: the front door or a tunnel while the store restarts (502 to 504, a tunnel's 520 to 530), or the front door
+	## because storage is switched off (a 404 that is not the store's JSON). The store has said nothing, so a save waits and a file is not taken for deleted.
+	return status in [502, 503, 504] or (status >= 520 and status <= 530) or (status == 404 and not json.has("error") and not json.has("detail"))
 
 
 # --- the endpoints ------------------------------------------------------------------------------------------------------------------------

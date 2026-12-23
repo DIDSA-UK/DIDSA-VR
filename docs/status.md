@@ -518,3 +518,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Verified:** the headless suite (7715 SMOKE lines, no unexpected `false`); `tests/ci_one_server.sh` against DIDSA-CAD's `docker compose`: a headset on port 8200 moves with unsent changes, they go once,
   and a second client gets them.
 - **Not verified:** a headset, a tunnel, a Pi; a real kill of the app between two writes.
+
+## 2026-12-23: One server, reviewed as a whole (DIDSA-CAD `docs/slicer-worker-briefs.md` R1)
+
+- **Fixed:** an answer from in front of the store (502 to 504, 520 to 530, a 404 that is not the store's) counts as none, so a save made while the store restarts waits instead of being blocked for good.
+  The server's key is no longer kept as an extra's own, so extras follow it when it changes. An extra switched on later is found when it is opened. The path in `/health` `services` comes before the older whole address (as DIDSA CAD).
+- **Verified:** the headless suite; `tests/ci_one_server.sh`; and with DIDSA CAD's own code on the same real stack (`tests/e2e_both_apps.gd`): both apps with unsent changes, moving in both orders, then paired again.
+- **Not verified:** a headset, a tunnel, a Pi; the Browser window through the front door.

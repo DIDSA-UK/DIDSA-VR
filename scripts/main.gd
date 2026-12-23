@@ -584,7 +584,7 @@ var _extra_windows: Array = []
 func open_window(kind: String) -> Node:
 	var primary: Node = _browser_window if kind == "browser" else _image_viewer_window
 	if kind == "browser" and relay_url == "":
-		ensure_extras() # not waited for: the window connects when the relay is found (browser_window.gd configure_relay)
+		ensure_extras("relay") # not waited for: the window connects when the relay is found (browser_window.gd configure_relay)
 	if not primary.is_open():
 		primary.open()
 		return primary
@@ -1587,12 +1587,13 @@ static func _is_this_machine(host: String) -> bool:
 	return ServerAddress.is_loopback(host) and (not host.begins_with("127.") or not ip.is_empty())
 
 
-func ensure_extras() -> void:
-	## Looks again when the server has not answered yet: called where someone is about to use an extra. Returns when no look is still under way,
-	## so a newer look (a retry, another window) that overtook this one is waited for too.
-	if server_health.is_empty() or store_settings.found_silent:
+func ensure_extras(kind: String = "") -> void:
+	## Looks again when the server has not answered yet, or when `kind` has no address (it may have been switched on since): called where someone is about to
+	## use an extra. Returns when no look is still under way, so a newer look (a retry, another window) that overtook this one is waited for too.
+	var lacks := func() -> bool: return kind != "" and str(get(ServerExtras.URL_FIELDS[kind])) == "" and store_settings.found_question.is_empty()
+	if server_health.is_empty() or store_settings.found_silent or lacks.call():
 		await find_extras()
-	while ((_looks_under_way > 0 and server_health.is_empty()) or _store_looks > 0) and is_inside_tree():
+	while ((_looks_under_way > 0 and (server_health.is_empty() or lacks.call())) or _store_looks > 0) and is_inside_tree():
 		await get_tree().process_frame
 
 

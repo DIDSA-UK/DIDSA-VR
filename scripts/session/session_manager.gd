@@ -184,8 +184,8 @@ func resolve_hub() -> Dictionary:
 
 
 func fetch_advertised_hub() -> String:
-	## Where the backend's /health says the hub is (server_extras.gd offered(): `session_hub`, else `services`), "" when none or on error.
-	## Remembered for the run.
+	## Where the backend's /health says the hub is (server_extras.gd offered()), "" when none or on error.
+	## Remembered for the run, but only when there is one: live sessions may be switched on later.
 	if advertised_hub.has(main.backend_url):
 		return str(advertised_hub[main.backend_url])
 	var response: Dictionary = await http.call_http(HTTPClient.METHOD_GET, main.backend_url.rstrip("/") + "/health", BackendSession.headers(main.api_key))
@@ -195,7 +195,8 @@ func fetch_advertised_hub() -> String:
 	var value := ServerExtras.offered("hub", main.backend_url, health, allow_loopback)
 	if value == "":
 		value = str(health["session_hub"]) # one the address rules refuse: resolve_hub() then says so
-	advertised_hub[main.backend_url] = value
+	if value != "":
+		advertised_hub[main.backend_url] = value
 	return value
 
 

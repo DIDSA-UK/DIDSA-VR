@@ -352,6 +352,28 @@ func _statuses() -> void:
 	d.fake.fail_next("/files/", 0)
 	report = await d.project.sync()
 	_check(not report["reachable"] and d.project.state.queue.has("D.didsa"), "a dropped connection on a small file is offline: queued")
+	# the front door or a tunnel answers for a store that is restarting (or switched off: a 404 that is not the store's): the store has said nothing, so the save waits and is sent
+	for status in [502, 503, 504, 530, 404]:
+		var p := _rig()
+		p.put_remote("P.didsa", "x")
+		await p.project.sync()
+		await p.project.ensure_file("P.didsa")
+		p.write_local("P.didsa", "yy")
+		p.fake.fail_next("/files/", status, {"page": "not the store's"})
+		report = await p.project.sync()
+		var waits: bool = not report["reachable"] and p.project.problems.is_empty() and p.project.state.queue.has("P.didsa")
+		report = await p.project.sync()
+		_check(waits and report["sent"] == ["P.didsa"] and p.fake.file_bytes("Gearbox", "P.didsa").get_string_from_utf8() == "yy", "a save answered %d by something in front of the store waits, and goes at the next sync" % status)
+	var taken := _rig()
+	taken.put_remote("T.didsa", "x")
+	await taken.project.sync()
+	await taken.project.ensure_file("T.didsa")
+	taken.write_local("T.didsa", "mine")
+	taken.put_remote("T.didsa", "theirs", "Desktop")
+	await taken.project.sync()
+	taken.fake.fail_next("/files/", 404, {"page": "not the store's"})
+	var settled: Dictionary = await taken.project.resolve({"T.didsa": "take_theirs"})
+	_check(str(settled["error"]).contains("can't be reached") and taken.read_local("T.didsa") == "mine", "Take theirs does not take the front door's 404 for a deletion")
 
 
 func _feed_and_held() -> void:
