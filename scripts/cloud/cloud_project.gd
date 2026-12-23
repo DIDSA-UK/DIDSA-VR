@@ -891,7 +891,10 @@ func _take_theirs(path: String, clash, result: Dictionary, as_copy: bool) -> Str
 		if other_store != "":
 			return other_store
 		if not health["ok"]:
-			return "Taking theirs needs the project store, and it stopped answering. Try again."
+			if health["kind"] == "unreachable":
+				online = false
+				return "Taking theirs needs the project store, and it can't be reached."
+			return "Taking theirs needs the project store, and it gave no answer that tells which one it is (%s). Try again." % health["message"]
 		if not got["ok"]:
 			if got["kind"] == "unreachable":
 				online = false

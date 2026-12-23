@@ -908,6 +908,11 @@ func another_answers() -> void:
 	one.store_id = ""
 	await main.cloud.sync_active(true)
 	check("a store that does not say which it is: sent, as before", q.other_store == "" and on_store("A.didsa") == "a unsent")
+	var ids: Dictionary = main.store_settings.names.ids
+	main.store_settings.names.ids = {} # (one that never gave its ID)
+	one.fail_next("/health", 404)
+	check("a store that never gave its ID, and whose /health does not work: a project is made, as before", (await main.cloud.create_project("Made"))["ok"] and one.projects.has("Made"))
+	main.store_settings.names.ids = ids
 	one.store_id = ONE
 	one.restart_store()
 	write("A.didsa", "a again")
@@ -995,7 +1000,15 @@ func in_between() -> void:
 	Rig.CloudFiles.write_bytes_atomic(base + "/kept/parts/b.didsa", "in the other folder".to_utf8_buffer())
 	said = Elsewhere.hand_over(source, p, false, -1, ["parts/b.didsa"])
 	check("...nor one in a folder that does", said["handed"].is_empty() and "capital letters" in str(said["stayed"].get("parts/b.didsa", "")))
-	p.state.tree.erase("Parts/a.didsa")
+	for path in ["parts/b.didsa", "parts/c.didsa"]:
+		p.state.tree[path] = {"path": path, "version": 1, "sha256": "x", "size": 1, "modified_at": "", "modified_by": "", "part_id": null}
+	Rig.CloudFiles.write_bytes_atomic(base + "/kept/Parts/C.didsa", "other letters".to_utf8_buffer())
+	said = Elsewhere.hand_over(source, p, false, -1, ["parts/b.didsa", "Parts/C.didsa"])
+	check("a store with the folder in both: a file that is there is asked about, one in other letters stays", said["handed"] == ["parts/b.didsa"] and p.state.queue["parts/b.didsa"]["clash"] != null and said["stayed"].has("Parts/C.didsa"))
+	p.state.queue.erase("parts/b.didsa")
+	Rig.CloudFiles.remove_file(p.abs_path("parts/b.didsa"))
+	for path in ["Parts/a.didsa", "parts/b.didsa", "parts/c.didsa"]:
+		p.state.tree.erase(path)
 	# cut off after the queue entry, and changed again since
 	Rig.CloudFiles.write_bytes_atomic(base + "/kept/New.didsa", "new, first".to_utf8_buffer())
 	Elsewhere.hand_over(source, p, false, 1, ["New.didsa"])

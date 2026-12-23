@@ -284,9 +284,9 @@ func _create(project_name: String) -> Dictionary:
 	if which_store.is_valid():
 		var name := store_name
 		var health: Dictionary = await client.health()
-		if not health["ok"]:
+		if not health["ok"] and (health["kind"] == "unreachable" or names.id_of(name) != ""): # (as CloudProject._ask_which())
 			return health
-		var other := str(which_store.call(name, client.base_url, health["json"]))
+		var other := str(which_store.call(name, client.base_url, health["json"])) if health["ok"] else ""
 		if other != "":
 			return {"ok": false, "message": other}
 	return await client.create_project(project_name)

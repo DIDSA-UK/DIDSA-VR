@@ -88,18 +88,24 @@ static func hand_over(source: CloudProject, target: CloudProject, same_store: bo
 	source.scan()
 	target.scan()
 	var held := target._held()
-	var letters := {} # a file or folder in small letters -> as it is there: Documents on a headset takes two that differ only so for one
-	var spelt := func(name: String, note: bool) -> bool: # false: it, or a folder it is in, is there in other letters
+	var letters := {} # a file or folder in small letters -> {as it is there: true}: Documents on a headset takes two that differ only so for one
+	var note := func(name: String) -> void:
 		var part := ""
 		for piece in name.split("/"):
 			part = part.path_join(piece)
-			if letters.get(part.to_lower(), part) != part:
-				return false
-			if note:
-				letters[part.to_lower()] = part
-		return true
+			letters.get_or_add(part.to_lower(), {})[part] = true
+	var other_letters := func(part: String) -> bool: return letters.get(part.to_lower(), {}).keys().any(func(there: String) -> bool: return there != part)
 	for name: String in target.state.tree.keys() + target.state.queue.keys() + target.state.files.keys() + CloudFiles.list_files(target.mirror_dir).keys():
-		spelt.call(name, true)
+		note.call(name)
+	var clashes := func(path: String) -> bool: # a file that is there already is only compared with files, for its folder is there as it is
+		if other_letters.call(path):
+			return true
+		var folder := path.get_base_dir()
+		while folder != "" and not letters.has(path.to_lower()):
+			if other_letters.call(folder):
+				return true
+			folder = folder.get_base_dir()
+		return false
 	var copies: Array = []
 	var paths: Array = source.state.queue.keys().filter(func(path: String) -> bool: return only.is_empty() or only.has(path))
 	paths.sort()
@@ -117,7 +123,7 @@ static func hand_over(source: CloudProject, target: CloudProject, same_store: bo
 			out["stayed"][path] = "a version of it is kept on this headset only"
 		elif there_already == sha or here == source.abs_path(path):
 			out["handed"].append(path) # the scan above has queued it
-		elif not spelt.call(path, false):
+		elif clashes.call(path):
 			out["stayed"][path] = "a file or folder whose name differs only in capital letters is there: rename one of them"
 		elif waiting != null and str(waiting["sha"]) != sha and there_already != "": # (with no file it is one that was cut off here, or lost: this one takes its place)
 			out["stayed"][path] = "another change of it is waiting already: send that one first"
@@ -125,7 +131,7 @@ static func hand_over(source: CloudProject, target: CloudProject, same_store: bo
 			out["stayed"][path] = "it is open"
 		else:
 			copies.append(path)
-			spelt.call(path, true)
+			note.call(path)
 	for path in copies:
 		var from: Dictionary = source.state.queue[path]
 		var base = from["base"] if same_store else null

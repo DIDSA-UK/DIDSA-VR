@@ -104,9 +104,9 @@ A change that would put a project's folder out of use while one of its files is 
 **The order** is the name first (one atomic write), the address last. Stopped in between, the old address is still in use.
 
 **Stopping.** Versions are plain numbers, so "replace version 3" meant for one store can match another file's version 3 in another store, and replace it unseen. So the store's `/health` is
-asked at the start of a sync, right before the queue is sent, right before a commit (the uploads can take long) and before a download (`CloudProject._ask_which()`,
-`StoreSettings.which_store()`). Another ID than the one learnt for the name: nothing goes either way until the user has pressed **Check this storage**, or the right store answers again.
-No answer, or no ID: as before. A restored copy of the same store at the same address has the same ID and cannot be told from a restart.
+asked at the start of a sync, before a listing is taken over, right before the queue is sent, right before a commit (the uploads can take long) and after each download, before the
+file is kept (`CloudProject._ask_which()`, `StoreSettings.which_store()`). Another ID than the one learnt for the name: nothing goes either way until the user has pressed **Check this storage**, or the right store answers again.
+No answer: it waits, as for a store that can't be reached. A store that gives no ID: as before. A restored copy of the same store at the same address has the same ID and cannot be told from a restart.
 
 **Unsent changes kept for another storage** are listed on the Servers page and counted on the first screen, read from the disk each time, so nothing unsent is ever out of sight: every
 sync state on the headset, and every folder with no record.
