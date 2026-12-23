@@ -1697,7 +1697,9 @@ static func _cloud_summary_words(s: Dictionary) -> String:
 		bits.append("%d clash%s to settle" % [s["clash"], "" if int(s["clash"]) == 1 else "es"])
 	if int(s["to_send"]) > 0:
 		bits.append("%d to send" % s["to_send"])
-	if bool(s.get("auth_failed", false)):
+	if str(s.get("other_store", "")) != "":
+		bits.append("another storage answers, so nothing is sent")
+	elif bool(s.get("auth_failed", false)):
 		bits.append("the store refused the key")
 	elif s["online"] == false:
 		bits.append("not connected")
@@ -1827,11 +1829,6 @@ func _cloud_build_rows(c: Node) -> Array:
 			rows.append({"id": "problem:" + path, "title": path, "subtitle": str(summary["problems"][path]), "state": "error", "icon": "warn",
 				"actions": [{"label": "Keep local only", "callback": func() -> void:
 					p.keep_local_only(path), "confirm": true}, {"label": "Try again", "callback": _cloud_sync_now}]})
-		for folder in summary["other_folders"]:
-			rows.append({"id": "folder:" + folder, "title": "Unsent work in another folder", "subtitle": p.other_folder_text(folder, summary["other_folders"][folder]), "state": "warn", "icon": "warn",
-				"actions": [{"label": "Stop counting", "callback": func() -> void:
-					p.stop_counting(folder)
-					_cloud_dirty = true, "confirm": true}]})
 		for path in summary["missing"]:
 			rows.append({"id": "missing:" + path, "title": path, "subtitle": "A save is waiting to be sent, but its file is gone from the local copy. Put the file back (or sync after restoring it).", "state": "error", "icon": "warn"})
 		for path in p.kept_copies():
@@ -1868,7 +1865,7 @@ func _cloud_build_rows(c: Node) -> Array:
 		var summary2: Dictionary = {}
 		var icon := "cloud"
 		var proj = c.project(str(name))
-		if proj.state.cursor != "" or not proj.state.queue.is_empty() or not proj.state.waiting_in_other_folders(true).is_empty():
+		if proj.state.cursor != "" or not proj.state.queue.is_empty():
 			known = true
 			summary2 = proj.summary()
 			icon = cloud_icon(str(summary2["symbol"]))

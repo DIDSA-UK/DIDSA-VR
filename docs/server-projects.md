@@ -23,7 +23,7 @@ user://didsa-cloud-state/<key>/mine/               PRIVATE: bytes kept after Tak
 * **Why a sibling of `Documents/DIDSA`.** The moved-files index skips dot-folders, and the local Files list would show a nested folder. The root is **one
   setting** (`AppSettings.cloud_folder`, `""` = `Documents/DIDSA-Cloud`; `scripts/cloud/cloud_paths.gd`) so it can move if Launcher > Servers > Check storage shows
   Documents too slow or small. **Launcher > Servers** has it since S4 ("Local copy folder", typed with the keyboard; empty = the default). Changing it does not move
-  files already copied: the new folder starts empty and fills as projects are opened (what is not sent yet waits in the old one, below).
+  files already copied: the new folder starts empty and fills as projects are opened (the sync state is private and stays).
 * **All files access.** Documents needs it on the Quest (as the local project folder does). Without it, or when the folder cannot be made or written, the mirror falls
   back to `user://DIDSA-Cloud` and **Files > Server projects** and the Servers page say so, with the reason.
 * **The state is private** so deleting the mirror cannot delete the queue. A queued save whose mirror file is gone is shown as a warning ("a save is waiting to be
@@ -97,24 +97,22 @@ a copy of its folder. Another ID: another store. One of them silent: only the us
 | An address typed under **Store**, or a pairing code with another `p` | The same check. The same store keeps its folder; another gets a folder of its own. A **scanned** store that does not answer, or refuses its key, does not replace the one there is. |
 | **Remove store** | The server's own store takes its place in the same step, after the same check. |
 | A store the server offers, on a headset that knows another | Checked before it is used; when only the user can say, it is not used until they have. One that does not answer yet is not used, and is looked at again. |
-| Another store answers at the address in use (set up anew) | The page says so. **Check this storage** gives it a name and folder of its own. |
+| Another store answers at the address in use (set up anew) | Nothing is sent to it or fetched from it, and it says why. **Check this storage** gives it a name and folder of its own. |
 
 A change that would put a project's folder out of use while one of its files is open is refused: open something else first.
 
 **The order** is the name first (one atomic write), the address last. Stopped in between, the old address is still in use.
+
+**Stopping.** Versions are plain numbers, so "replace version 3" meant for one store can match another file's version 3 in another store, and replace it unseen. So the store's `/health` is
+asked at the start of a sync, right before the queue is sent, right before a commit (the uploads can take long) and before a download (`CloudProject._ask_which()`,
+`StoreSettings.which_store()`). Another ID than the one learnt for the name: nothing goes either way until the user has pressed **Check this storage**, or the right store answers again.
+No answer, or no ID: as before. A restored copy of the same store at the same address has the same ID and cannot be told from a restart.
 
 **Unsent changes kept for another storage** are listed on the Servers page and counted on the first screen, read from the disk each time, so nothing unsent is ever out of sight: every
 sync state on the headset, and every folder with no record.
 **Send them to the storage in use** copies them (never moves them) into its projects, where the ordinary sync sends them or
 asks about a clash. Unless the changes are proved to be made for this store (the ID learnt for them, and both addresses answering as one), the version a change was based on is dropped, so a file already there is asked about and never replaced. "Mine" copies kept after
 Take theirs are not unsent: they stay where they are. The order: the queue entry, the file, the old folder's record; stopped anywhere, the change is still listed or already queued.
-
-**The folder of local copies can change** (the setting, or a run without access to Documents), and files stay where they were. The private state keeps a record for each folder (`mirror`,
-`former` in `cloud_state.gd`): what each file there was at its last sync, and what is unsent. So an old copy in a folder gone back to is refreshed, never sent as a change of the newest
-version. What is unsent in another folder stays there: it is counted as waiting, the tablet names the folder to set, and it is sent when that folder is used again (a clash, if the store
-has a newer version by then). It is not copied between folders; files the user moves by hand keep what is known of them, as long as their bytes are the same (one moved and also changed
-before the project is opened is asked about). An old copy moved so is refreshed like any other. "Stop counting" on the
-tablet ends the count of a folder whose files are gone; the record keeps what it knows of them. The setting is not changed while a project is syncing.
 
 ## Differences from the scope, and why
 

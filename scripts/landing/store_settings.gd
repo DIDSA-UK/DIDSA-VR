@@ -18,6 +18,7 @@ const ServerAddress := preload("res://scripts/landing/server_address.gd")
 
 const KEEP_APART := "No, keep them apart"
 const SAME := "Yes, the same storage"
+const ANOTHER := "Another storage answers at %s than the one your projects on this headset were made for. Nothing is sent to it or fetched from it until you press Check this storage (Launcher > Servers). Your changes are kept."
 
 var main: Node
 var names := StoreNames.new()
@@ -85,6 +86,19 @@ func heard(address: String, health: Dictionary) -> void:
 		_another_at = StoreNames.clean(address)
 
 
+func which_store(name: String, address: String, health: Dictionary) -> String:
+	## Asked before a sync, right before anything is sent, and before a download (cloud_project.gd): why nothing may go to or come from the store that answered this /health at
+	## `address`, "" when it is the one the work filed under `name` is for, or cannot say which it is. Versions are plain numbers: "replace version 3" from one store can match
+	## another file's version 3 in another store, and replace it. Goes on when the right store answers again, or the user has pressed "Check this storage".
+	var id := str(health.get("store_id", ""))
+	if id == "" or str(health.get("instance", "")) == "":
+		return ""
+	if StoreNames.same(address, main.store_url):
+		heard(address, health)
+	var known := names.id_of(name)
+	return "" if known in ["", id] else ANOTHER % address
+
+
 func is_another_store() -> bool:
 	## The store in use is not the one its projects here were made for ("Check this storage" settles it).
 	return _another_at != "" and StoreNames.same(_another_at, main.store_url)
@@ -93,7 +107,7 @@ func is_another_store() -> bool:
 func to_check() -> String:
 	## What there is to say beside "Check this storage", "" when the store in use is the one its projects here were made for.
 	if is_another_store():
-		return "Another storage answers at %s than the one your projects on this headset were made for." % main.store_url
+		return ANOTHER % main.store_url
 	if main.store_url != "" and names.in_doubt(main.store_url):
 		return "This headset's list of which storage is which was damaged. Projects that seem to be gone are still here."
 	return ""

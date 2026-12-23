@@ -27,6 +27,7 @@ var store_key := ""
 var on_android := func() -> bool: return OS.has_feature("android")
 var all_files_granted := func() -> bool: return false
 var held_provider := Callable() ## () -> Array of ABSOLUTE paths the open session was composed from
+var which_store := Callable() ## store_settings.gd which_store(): (name, url, health) -> why nothing may go to the store that answers there, "" when it is the one called so
 var state_root := "" ## tests: another private folder ("" = CloudPaths.state_root())
 var remote_projects: Array = [] ## the store's last answer: [{name, file_count, total_size, last_change, last_device}]
 var remote_error := ""
@@ -113,16 +114,9 @@ func root_info() -> Dictionary:
 	return CloudPaths.resolve_root("" if settings == null else str(settings.cloud_folder), bool(on_android.call()), bool(all_files_granted.call()))
 
 
-func _wanted_root() -> String:
-	return CloudPaths.wanted_root("" if settings == null else str(settings.cloud_folder))
-
-
 func root_changed() -> void:
 	## The folder setting changed: the open projects are re-made over the new folder at their next use (their private sync states stay). Files already in the old folder
-	## are NOT moved (they stay there, and the next sync downloads what the new folder lacks). Not while a project is syncing: main.gd set_cloud_folder().
-	for p in _projects.values(): # a change made by hand in the old folder is only seen while the project is there: what is unsent is recorded now, and sent when that folder is used again
-		p.scan()
-		p.state.save()
+	## are NOT moved (they stay there, and the next sync downloads what the new folder lacks).
 	_projects.clear()
 	active = null
 	changed.emit()
@@ -205,8 +199,6 @@ func project(project_name: String) -> CloudProject:
 	state.store_url = _filed_name(state)
 	state.project = project_name
 	var folder := mirror_path(project_name)
-	state.file_old_record(folder, CloudPaths.mirror_dir(_wanted_root(), state.store_url, project_name))
-	state.filed_in(folder)
 	var p := CloudProject.new(client, project_name, folder, state)
 	p.held_provider = func() -> Array:
 		var out: Array = []
@@ -216,13 +208,10 @@ func project(project_name: String) -> CloudProject:
 				if rel != "":
 					out.append(rel)
 		return out
+	p.which_store = func(health: Dictionary) -> String: return str(which_store.call(state.store_url, client.base_url, health)) if which_store.is_valid() else ""
 	p.changed.connect(func() -> void: changed.emit())
 	_projects[project_name] = p
 	return p
-
-
-func is_syncing() -> bool:
-	return (_projects.values() + _left).any(func(p: CloudProject) -> bool: return p.syncing)
 
 
 func refresh_projects() -> Dictionary:
@@ -282,6 +271,12 @@ func create_project(project_name: String) -> Dictionary:
 	if not is_configured():
 		return {"ok": false, "error": "No project store is set up for this server (Servers page)."}
 	var client := CloudStoreClient.new(transport, store_url, store_key, device_name())
+	if which_store.is_valid():
+		var name := store_name
+		var health: Dictionary = await client.health()
+		var other := str(which_store.call(name, client.base_url, health["json"])) if health["ok"] else ""
+		if other != "":
+			return {"ok": false, "error": other}
 	var answer: Dictionary = await client.create_project(project_name)
 	if not answer["ok"]:
 		return {"ok": false, "error": "The project store: %s" % answer["message"]}
@@ -362,7 +357,13 @@ func project_for_path(full_path: String) -> CloudProject:
 
 func _on_timer() -> void:
 	if active != null and is_configured() and not active.syncing and not active.auth_failed: # a refused key is not asked about again by itself
-		var report: Dictionary = await active.sync()
+		var p := active
+		var said := p.other_store
+		var report: Dictionary = await p.sync()
+		if p.other_store != said and p.other_store != "":
+			message.emit(p.other_store)
+		if active == null: # (closed, or another server, meanwhile)
+			return
 		cleanup_cache() # (cheap when under the limit: it only sums file sizes)
 		var text := str(_with_text(report, active)["text"])
 		if report["sent"].size() > 0 or not report["conflicts"].is_empty() or not report["refreshed"].is_empty():
@@ -424,7 +425,7 @@ func _look_elsewhere_soon() -> void:
 func look_elsewhere() -> Array:
 	## Looks again on the disk for what is unsent and not filed for the store in use. No network.
 	var before := elsewhere
-	elsewhere = UnsentElsewhere.find(_state_base(), str(root_info()["path"]), store_name, _in_use_knows, _wanted_root())
+	elsewhere = UnsentElsewhere.find(_state_base(), str(root_info()["path"]), store_name, _in_use_knows)
 	if elsewhere != before:
 		changed.emit()
 	return elsewhere
@@ -457,8 +458,8 @@ func holds_unsent(name: String) -> bool:
 	if StoreNames.same(name, store_name):
 		return known_projects().any(func(known: String) -> bool:
 			project(known).scan()
-			return not project(known).state.queue.is_empty() or not project(known).state.waiting_in_other_folders().is_empty())
-	return UnsentElsewhere.find(_state_base(), str(root_info()["path"]), "", Callable(), _wanted_root()).any(func(entry: Dictionary) -> bool: return entry["recorded"] and StoreNames.same(entry["name"], name))
+			return not project(known).state.queue.is_empty())
+	return UnsentElsewhere.find(_state_base(), str(root_info()["path"]), "", Callable()).any(func(entry: Dictionary) -> bool: return entry["recorded"] and StoreNames.same(entry["name"], name))
 
 
 func hand_over(name: String, same_store: bool) -> Dictionary:
@@ -508,7 +509,7 @@ func _hand_over_project(entry: Dictionary, same_store: bool, for_store: String) 
 	await target.sync() # so what the store has is known: a file that is there already is asked about, never replaced
 	if _projects.get(out["project"]) != target: # the server or the folder of local copies was changed, and perhaps changed back: this one is no longer the project in use
 		return stay.call("the storage or the folder was changed meanwhile")
-	if store_name != for_store or target.online != true or target.state.cursor == "" or target.syncing:
+	if store_name != for_store or target.online != true or target.other_store != "" or target.state.cursor == "" or target.syncing:
 		return stay.call("the storage did not answer")
 	var result := UnsentElsewhere.hand_over(UnsentElsewhere.open_source(entry), target, same_store, -1, entry["files"] + entry["gone"]) # (what was listed, and nothing else)
 	out["handed"] = (result["handed"] as Array).size()

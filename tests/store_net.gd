@@ -9,6 +9,7 @@ var stores := {} ## address -> fake store
 var servers := {} ## address -> {key, services}
 var down := {} ## address -> true: does not answer
 var asked: Array = [] ## [{url, address, key, method}]
+var swap_after: Array = [] ## [part of a url, address, fake store]: from the first answer to such a request on, that store answers at that address
 var slow := 0 ## how many frames each answer takes
 
 
@@ -26,7 +27,11 @@ func request(method: String, url: String, headers: Dictionary, body: PackedByteA
 	asked.append({"url": url, "address": address, "key": str(headers.get("X-API-Key", "")), "method": method})
 	if address == "" or down.has(address):
 		return {"status": 0, "headers": {}, "body": PackedByteArray(), "unreachable": true, "error": "nothing there"}
-	return stores[address].request(method, "http://fake" + url.substr(address.length()), headers, body)
+	var answer: Dictionary = stores[address].request(method, "http://fake" + url.substr(address.length()), headers, body)
+	if not swap_after.is_empty() and swap_after[0] in url:
+		stores[swap_after[1]] = swap_after[2]
+		swap_after = []
+	return answer
 
 
 func health(url: String, key: String) -> Dictionary:

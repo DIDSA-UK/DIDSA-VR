@@ -14,9 +14,9 @@ const CloudProject := preload("res://scripts/cloud/cloud_project.gd")
 const FOLDER := CloudPaths.FOLDER_NAME ## the name of a store known only by a folder of its projects
 
 
-static func find(state_base: String, root: String, name_in_use: String, in_use_knows: Callable, wanted_root: String) -> Array:
+static func find(state_base: String, root: String, name_in_use: String, in_use_knows: Callable) -> Array:
 	## [{name, project, state_dir, mirror, recorded, files: [paths that can be sent], gone: [paths whose file is not in the folder any more],
-	## away: the project's folder is not there}], one for each folder the project was in, in a steady order.
+	## away: the project's folder is not there}], in a steady order.
 	## `in_use_knows` (project) -> bool: the store in use has a project of that name here or on the server, so a folder the two share is looked at by its own sync.
 	var out: Array = []
 	var seen := {} # mirror folder -> true
@@ -30,35 +30,21 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 	states.sort_custom(func(a, b) -> bool: # (a folder's own record last: a store's record of the same folder says more)
 		return [int(a.store_url.begins_with(FOLDER)), a.store_url, a.project] < [int(b.store_url.begins_with(FOLDER)), b.store_url, b.project])
 	for state in states:
-		var named := CloudPaths.mirror_dir(root, state.store_url, state.project)
-		state.file_old_record(named, CloudPaths.mirror_dir(wanted_root, state.store_url, state.project))
-		var first: String = state.mirror if state.mirror != "" else named
-		var folders: Array = [first] + state.former.keys() # each has a record of its own (cloud_state.gd)
-		if not folders.has(named) and not CloudFiles.list_files(named).is_empty():
-			folders.append(named)
+		var mirror := CloudPaths.mirror_dir(root, state.store_url, state.project)
 		var ours: bool = name_in_use != "" and state.dir.get_file() == CloudPaths.state_dir(name_in_use, state.project, state_base).get_file()
-		var cursor: String = state.cursor
-		var behind: Dictionary = state.behind
-		for folder: String in folders:
-			var shared: bool = name_in_use != "" and folder == CloudPaths.mirror_dir(root, name_in_use, state.project)
-			if ours or (shared and bool(in_use_knows.call(state.project))) or (state.store_url.begins_with(FOLDER) and seen.has(folder)):
-				seen[folder] = true
-				continue
-			seen[folder] = true
-			state.filed_in(folder)
-			CloudProject.new(null, state.project, folder, state).scan()
-			var files: Array = state.queue.keys().filter(func(path: String) -> bool: return FileAccess.file_exists(folder.path_join(path)))
-			var gone: Array = state.queue.keys().filter(func(path: String) -> bool: return not files.has(path))
-			if files.is_empty() and gone.is_empty():
-				continue
-			files.sort()
-			gone.sort()
-			out.append({"name": state.store_url, "project": state.project, "state_dir": state.dir, "mirror": folder, "recorded": not state.store_url.begins_with(FOLDER), "files": files, "gone": gone, "away": not DirAccess.dir_exists_absolute(folder)})
-		if state.mirror not in ["", first]: # as it was
-			state.filed_in(first)
-			state.cursor = cursor
-			state.behind = behind
-			state.save()
+		var shared: bool = name_in_use != "" and mirror == CloudPaths.mirror_dir(root, name_in_use, state.project)
+		if ours or (shared and bool(in_use_knows.call(state.project))) or (state.store_url.begins_with(FOLDER) and seen.has(mirror)):
+			seen[mirror] = true
+			continue
+		seen[mirror] = true
+		CloudProject.new(null, state.project, mirror, state).scan()
+		var files: Array = state.queue.keys().filter(func(path: String) -> bool: return FileAccess.file_exists(mirror.path_join(path)))
+		var gone: Array = state.queue.keys().filter(func(path: String) -> bool: return not files.has(path))
+		if files.is_empty() and gone.is_empty():
+			continue
+		files.sort()
+		gone.sort()
+		out.append({"name": state.store_url, "project": state.project, "state_dir": state.dir, "mirror": mirror, "recorded": not state.store_url.begins_with(FOLDER), "files": files, "gone": gone, "away": not DirAccess.dir_exists_absolute(mirror)})
 	# Folders with no record at all. Those of projects of the store in use are left out: they are looked at when the project is opened.
 	var hosts := DirAccess.open(root)
 	if hosts == null:
@@ -84,7 +70,6 @@ static func open_source(entry: Dictionary) -> RefCounted:
 	var state := CloudState.open(str(entry["state_dir"]))
 	state.store_url = str(entry["name"])
 	state.project = str(entry["project"])
-	state.filed_in(str(entry["mirror"]))
 	return CloudProject.new(null, state.project, str(entry["mirror"]), state)
 
 

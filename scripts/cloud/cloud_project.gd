@@ -49,6 +49,8 @@ var held_provider := Callable() ## () -> Array of mirror-relative paths the open
 var clock := Callable() ## () -> unix time in ms (tests set it)
 var online: Variant = null ## null: not tried yet, true, false
 var auth_failed := false
+var which_store := Callable() ## (health: Dictionary) -> String: why nothing may go to or come from the store that answers, "" when it is the project's own (store_settings.gd)
+var other_store := "" ## what it said last: not "", and the project is stopped
 var problems := {} ## path -> why the store would not take it (memory only; cleared by "Sync now")
 var unsent_missing: Array = [] ## queued saves whose mirror file is gone (the warning)
 var last_error := ""
@@ -173,9 +175,6 @@ func scan() -> Dictionary:
 				queued["sha"] = sha
 				dirty = true
 			continue
-		if synced == null and state.known_from_elsewhere(rel, sha):
-			dirty = true
-			continue
 		state.queue[rel] = {"base": null if synced == null else int(synced["version"]), "queued_at_ms": now_ms(), "sha": sha, "clash": null, "reconciled": null}
 		result["changed" if synced != null else "new"].append(rel)
 		dirty = true
@@ -190,6 +189,19 @@ func scan() -> Dictionary:
 	if dirty or hashed:
 		state.save()
 	return result
+
+
+# --- is it still the same store? --------------------------------------------------------------------------------------------------------------
+
+func _ask_which() -> Dictionary:
+	## The store's /health, asked now: another one may have been put at the address since the last request, also in the middle of a sync. `other_store` says what came of it.
+	## No answer, or one that does not say which store it is: as it was.
+	if not which_store.is_valid():
+		return {"ok": true}
+	var health: Dictionary = await client.health()
+	if health["ok"]:
+		other_store = str(which_store.call(health["json"]))
+	return health
 
 
 # --- reading the store: the feed first, the tree as the fallback -------------------------------------------------------------------------------
@@ -215,26 +227,18 @@ func _failure(answer: Dictionary, report: Dictionary) -> String:
 func _pull(report: Dictionary) -> String:
 	## Returns "", "unreachable" or "error". Updates the tree, the cursor, queued clashes and cached copies.
 	var held := _held()
-	state.adopted = false
 	if state.cursor == "":
 		var first: Dictionary = await client.tree(project)
 		var failed := _failure(first, report)
 		if failed != "":
 			return failed
 		_set_tree(first["json"].get("files", []))
-		var reached := str(first["json"].get("cursor", "0")) # (kept once the old copies are refreshed: the feed will not name them again)
+		state.cursor = str(first["json"].get("cursor", "0"))
 		for path in state.queue: # a save that creates a file the store already has (state lost, or a file dropped in): a clash, before anything is sent
 			var entry: Dictionary = state.queue[path]
 			var listed = state.tree.get(path)
 			if entry["base"] == null and listed != null and entry["clash"] == null:
 				entry["clash"] = {"reason": "exists", "current_version": listed["version"], "deleted": false, "moved_to": null, "modified_by": listed["modified_by"], "modified_at": listed["modified_at"]}
-		if not state.files.is_empty() or not state.queue.is_empty(): # not the first contact: the folder of local copies was changed, and what this one has may be old
-			await _apply_changes(_changes_from_tree(), held, report)
-			for path in _changes_from_tree():
-				if state.files.has(path) and not state.queue.has(path) and not held.has(path) and _mirror_clean(path): # could not be fetched just now: the feed will not name it again
-					reached = ""
-					break
-		state.cursor = "" if state.adopted else reached
 		state.save()
 		return ""
 	var since: String = state.cursor
@@ -268,7 +272,7 @@ func _pull(report: Dictionary) -> String:
 			return failed3
 		_set_tree(listing["json"].get("files", []))
 	await _apply_changes(latest, held, report)
-	state.cursor = "" if state.adopted else since
+	state.cursor = since
 	state.save()
 	return ""
 
@@ -401,6 +405,13 @@ func _sync_once(force: bool) -> Dictionary:
 		report["reachable"] = false
 		report["error"] = "No project store address or key is set (Servers page)."
 		return report
+	var health := await _ask_which()
+	if not health["ok"] and health["kind"] == "unreachable":
+		_failure(health, report)
+		return report
+	if other_store != "":
+		report["error"] = other_store
+		return report
 	var pulled: String = await _pull(report)
 	if pulled != "":
 		state.save()
@@ -418,9 +429,6 @@ func _sync_once(force: bool) -> Dictionary:
 	report["conflicts"] = conflicts()
 	if not unsent_missing.is_empty():
 		report["warnings"].append("%d unsent save%s %s no file in the local copy any more: %s" % [unsent_missing.size(), "" if unsent_missing.size() == 1 else "s", "has" if unsent_missing.size() == 1 else "have", ", ".join(PackedStringArray(unsent_missing))])
-	var elsewhere: Dictionary = state.waiting_in_other_folders(true)
-	for folder: String in elsewhere:
-		report["warnings"].append(other_folder_text(folder, elsewhere[folder]))
 	state.save()
 	return report
 
@@ -457,6 +465,13 @@ func _push(report: Dictionary) -> void:
 	var signature := _signature(entries)
 	if signature == _blocked:
 		report["error"] = last_error
+		return
+	await _ask_which()
+	if other_store != "":
+		report["error"] = other_store
+		return
+	entries = entries.filter(func(path: String) -> bool: return state.queue.has(path) and FileAccess.file_exists(abs_path(path))) # (it may have been settled meanwhile)
+	if entries.is_empty():
 		return
 	var outcome: Dictionary
 	if entries.size() == 1 and CloudFiles.file_size(abs_path(entries[0])) <= chunk_threshold:
@@ -512,6 +527,9 @@ func _send_commit(entries: Array) -> Dictionary:
 			var upload_id := str(up["upload_id"])
 			var base = state.queue[path]["base"]
 			changes.append({"op": "put", "path": path, "base_version": base, "upload_id": upload_id})
+		await _ask_which() # (the uploads may have taken long)
+		if other_store != "":
+			return {"error": other_store}
 		var answer: Dictionary = await client.commit(project, changes)
 		if answer["ok"]:
 			online = true
@@ -837,6 +855,9 @@ func _take_theirs(path: String, clash, result: Dictionary, as_copy: bool) -> Str
 	var theirs := PackedByteArray()
 	var theirs_info := {}
 	if not gone and not (clash != null and str(clash["reason"]) == "path_conflict"):
+		await _ask_which()
+		if other_store != "":
+			return other_store
 		var got: Dictionary = await client.get_file(project, path)
 		if not got["ok"]:
 			if got["kind"] == "unreachable":
@@ -934,6 +955,9 @@ func ensure_file(path: String) -> Dictionary:
 		return {"ok": true, "downloaded": false, "message": ""}
 	if online == false and state.tree.has(path) == false:
 		return {"ok": false, "downloaded": false, "message": "%s is not on this headset and the project store can't be reached." % path.get_file()}
+	await _ask_which()
+	if other_store != "":
+		return {"ok": false, "downloaded": false, "message": other_store}
 	var got: Dictionary = await _download(path)
 	if got["ok"]:
 		changed.emit()
@@ -1145,24 +1169,9 @@ func entries() -> Array:
 	return out
 
 
-func stop_counting(folder: String) -> void:
-	state.stop_counting(folder)
-	state.save()
-	changed.emit()
-
-
-static func other_folder_text(folder: String, paths: Array) -> String:
-	## `folder` is a project's, <the setting>/<server>/<project>; the setting is what the user can change.
-	var one := paths.size() == 1
-	return "%d unsent save%s in another folder of local copies: %s. To send %s, set Local copy folder (Launcher > Servers) to %s" % [paths.size(), " is" if one else "s are", ", ".join(PackedStringArray(paths)), "it" if one else "them", folder.get_base_dir().get_base_dir()]
-
-
 func summary() -> Dictionary:
-	## {symbol: "synced" | "to_send" | "clash" | "offline", online, to_send, clash, missing: [paths], other_folders: {folder: [paths with an unsent save there]} (counted in to_send), problems, kept, local_only, auth_failed, last_synced_ms}.
-	var elsewhere: Dictionary = state.waiting_in_other_folders(true)
+	## {symbol: "synced" | "to_send" | "clash" | "offline", online, to_send, clash, missing: [paths], problems, kept, local_only, auth_failed, other_store (why it is stopped, or ""), last_synced_ms}.
 	var to_send := 0
-	for folder in elsewhere:
-		to_send += (elsewhere[folder] as Array).size()
 	var clash := 0
 	for path in state.queue:
 		if state.queue[path]["clash"] != null:
@@ -1172,9 +1181,9 @@ func summary() -> Dictionary:
 	var symbol := "synced"
 	if clash > 0:
 		symbol = "clash"
-	elif online == false or auth_failed:
+	elif online == false or auth_failed or other_store != "":
 		symbol = "offline"
 	elif to_send > 0:
 		symbol = "to_send"
-	return {"symbol": symbol, "online": online, "to_send": to_send, "clash": clash, "missing": unsent_missing.duplicate(), "other_folders": elsewhere, "problems": problems.duplicate(),
-		"kept": state.mine.size(), "local_only": state.ignored.size(), "auth_failed": auth_failed, "last_synced_ms": state.last_synced_ms}
+	return {"symbol": symbol, "online": online, "to_send": to_send, "clash": clash, "missing": unsent_missing.duplicate(), "problems": problems.duplicate(),
+		"kept": state.mine.size(), "local_only": state.ignored.size(), "auth_failed": auth_failed, "other_store": other_store, "last_synced_ms": state.last_synced_ms}

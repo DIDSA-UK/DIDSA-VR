@@ -778,8 +778,7 @@ func _build_unsent_elsewhere() -> void:
 			var files: Array = project["files"]
 			var some := ", ".join(PackedStringArray(files.slice(0, 3))) + ("" if files.size() <= 3 else " and %d more" % (files.size() - 3))
 			var gone := "" if (project["gone"] as Array).is_empty() else "%s%d whose file is not in the folder any more" % ["" if files.is_empty() else "; ", project["gone"].size()]
-			var where := "" if str(project["mirror"]).begins_with(str(main.cloud.root_info()["path"]) + "/") else " (in %s)" % project["mirror"]
-			lines.append("  %s: %s%s%s" % [project["project"], some, gone, where])
+			lines.append("  %s: %s%s" % [project["project"], some, gone])
 		if item["server"] != "":
 			lines.append("Use the server %s to send them to that storage." % item["server"])
 		var text := _hint("\n".join(lines))
@@ -835,12 +834,11 @@ func _build_cloud_space(cloud: Node) -> void:
 	## S4: where the local copies are kept (the one folder setting) and how much room they may take.
 	var folder := _action("Local copy folder: %s" % (str(main._settings.cloud_folder) if str(main._settings.cloud_folder) != "" else "default (Documents/DIDSA-Cloud)"), func() -> void:
 		main.open_keyboard_for(str(main._settings.cloud_folder), func(text: String) -> void:
-			var changed: bool = main.set_cloud_folder(text)
-			_store_said = "" if changed else "A server project is syncing. Change the folder when it is done."
+			main.set_cloud_folder(text)
 			show_page("servers"), {"mode": "full", "title": "Folder for server projects (empty = the default)"}), 0)
 	folder.name = "CloudFolder"
 	_body.add_child(folder)
-	_body.add_child(_hint("Changing it does not move files already copied: the new folder starts empty and fills as you open projects. Changes not sent yet stay where they are, are counted, and are sent when their folder is used again. A folder outside the app needs All files access."))
+	_body.add_child(_hint("Changing it does not move files already copied: the new folder starts empty and fills as you open projects. A folder outside the app needs All files access."))
 	var used_mb: float = float(cloud.cache_used_bytes()) / 1048576.0
 	var limit_mb := int(main._settings.cloud_cache_mb)
 	var cache := _action("Room for local copies: %s (using %d MB)" % [cache_text(limit_mb), int(round(used_mb))], func() -> void:

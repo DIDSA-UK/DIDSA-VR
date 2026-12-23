@@ -163,7 +163,7 @@ func _initialize() -> void:
 	OS.set_environment("DIDSA_RECENT_PATH", "user://recent_move_test.cfg")
 	OS.set_environment("DIDSA_CLOUD_STATE", base + "/state")
 	OS.set_environment("DIDSA_SESSION_ALLOW_LOOPBACK", "")
-	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, found_silent, one_folder, damaged_table, meanwhile, never_out_of_sight, former_folders, never_moved]:
+	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, found_silent, one_folder, damaged_table, meanwhile, never_out_of_sight, another_answers, odd_names, never_moved]:
 		await part.call()
 	for path in [SERVERS, SETTINGS, StoreNames.path(), StoreNames.last_good_path()]:
 		DirAccess.remove_absolute(path)
@@ -797,15 +797,13 @@ func never_out_of_sight() -> void:
 	main.cloud.deactivate()
 	main.server_store.set_store(main.active_server_id, "", "")
 	main.forget_server(main.active_server_id)
+	await settle()
 	main.set_cloud_folder(base + "/Another")
 	await servers_page()
-	check("unsent work for another storage is still found when the folder of local copies is changed", main.cloud.elsewhere_count() == 1 and "in " + base + "/DIDSA-Cloud" in node("ElsewhereText").text)
-	DirAccess.rename_absolute(base + "/DIDSA-Cloud", base + "/taken away")
-	var state := Rig.CloudState.open(CloudPaths.state_dir(OLD, "Gearbox", base + "/state"))
-	state.queue["A.didsa"] = {"base": 1, "queued_at_ms": 1, "sha": "x", "clash": null, "reconciled": null}
-	state.save()
-	main.cloud.look_elsewhere()
-	check("...and still counted when that folder cannot be read", main.cloud.elsewhere_count() == 1)
+	check("unsent work for another storage is still counted when the folder of local copies is changed", main.cloud.elsewhere_count() == 1 and "not in the folder any more" in node("ElsewhereText").text and node("ElsewhereSend") == null)
+	main.set_cloud_folder(base + "/DIDSA-Cloud")
+	await servers_page()
+	check("...and there again with the folder", main.cloud.elsewhere_count() == 1 and main.cloud.elsewhere[0]["files"] == ["A.didsa"])
 	await stop()
 	# the app is installed again: folders, and no record of them
 	await fresh()
@@ -848,232 +846,77 @@ func never_out_of_sight() -> void:
 	await stop()
 
 
-func former_folders() -> void:
-	## The folder of local copies is changed while the store is in use, and the project opened over the new one; then another store is used.
-	var other_url := "http://192.168.1.9:8200"
+func another_answers() -> void:
+	## Another store answers at the address in use, with the same project, the same file name and the same version number: a save based on version 1 of the one would pass for
+	## version 1 of the other. Nothing is sent until the user says what it is.
+	var bytes := func(path: String) -> String: return on_store(path, net.stores[OLD])
+	for at in ["before the sync", "after the changes were asked for", "after the uploads"]:
+		await fresh()
+		var p := await with_project({"A.didsa": "a v1", "B.didsa": "b v1", "C.didsa": "c v1"})
+		main.cloud._timer.stop()
+		var two := store(TWO, "instance-2")
+		two.key = "CAD"
+		for path in ["A.didsa", "B.didsa", "C.didsa"]:
+			two.put_direct("Gearbox", path, "another file, also version 1")
+		two.put_direct("Gearbox", "D.didsa", "not ours")
+		write("A.didsa", "a unsent")
+		if at != "after the changes were asked for":
+			write("B.didsa", "b unsent")
+		match at:
+			"before the sync": net.stores[OLD] = two
+			"after the changes were asked for": net.swap_after = ["/changes", OLD, two]
+			"after the uploads": net.swap_after = ["/uploads", OLD, two]
+		net.asked.clear()
+		var report: Dictionary = await main.cloud.sync_active(true)
+		check("another store, %s: its file of the same name and version is untouched" % at, net.stores[OLD] == two and ["A.didsa", "B.didsa", "C.didsa"].all(func(path: String) -> bool: return two.version_of("Gearbox", path) == 1 and bytes.call(path) == "another file, also version 1"))
+		check("...it says why, and the changes still wait", "Another storage answers" in str(report["text"]) and (report["sent"] as Array).is_empty() and p.state.queue.has("A.didsa") and p.state.queue["A.didsa"]["clash"] == null and FileAccess.get_file_as_string(p.abs_path("A.didsa")) == "a unsent" and p.summary()["symbol"] == "offline" and p.summary()["other_store"] != "")
+		check("...the clean copies stay as they are", FileAccess.get_file_as_string(p.abs_path("C.didsa")) == "c v1" and int(p.state.files["C.didsa"]["version"]) == 1)
+		net.asked.clear()
+		for n in 2:
+			await main.cloud._on_timer()
+		check("...the timer sends nothing either", net.writes().is_empty() and not net.asked.any(func(q: Dictionary) -> bool: return "/files/" in q["url"]))
+		if at == "before the sync":
+			p.state.tree["D.didsa"] = {"path": "D.didsa", "version": 1, "sha256": "x", "size": 1, "modified_at": "", "modified_by": "", "part_id": null}
+			check("...nothing is fetched from it as if it were ours", not (await p.ensure_file("D.didsa"))["ok"] and not FileAccess.file_exists(p.abs_path("D.didsa")))
+			check("...no project is made on it", not (await main.cloud.create_project("New"))["ok"] and net.writes().is_empty())
+			await stop()
+			await start()
+			main.cloud.project("Gearbox")
+			await main.cloud.open_project("Gearbox")
+			check("...nor after a restart", two.version_of("Gearbox", "A.didsa") == 1 and main.cloud.project("Gearbox").state.queue.has("A.didsa"))
+			net.stores[OLD] = one
+			await main.cloud.sync_active(true)
+			check("the right one is back: it goes on by itself", on_store("A.didsa") == "a unsent" and on_store("B.didsa") == "b unsent" and one.version_of("Gearbox", "A.didsa") == 2 and main.store_settings.to_check() == "")
+		else:
+			await servers_page()
+			check("the page says so", node("StoreAnother") != null and "Nothing is sent" in node("StoreAnother").text)
+			main.cloud.deactivate()
+			await press("StoreCheck")
+			await main.cloud.open_project("Gearbox")
+			check("after Check this storage it goes on as another one, and what was unsent is listed, not sent", main.cloud.store_name == OLD + "#" + TWO and main.cloud.active.other_store == "" and main.cloud.elsewhere_count() == (2 if at == "after the uploads" else 1) and bytes.call("A.didsa") == "another file, also version 1" and two.version_of("Gearbox", "A.didsa") == 1)
+			write("C.didsa", "for the new one")
+			await main.cloud.sync_active(true)
+		await stop()
+	# no answer, or one that does not say which it is: as before
 	await fresh()
-	var p := await with_project({"A.didsa": "a v1", "B.didsa": "b v1", "C.didsa": "c v1"})
+	var q := await with_project()
 	write("A.didsa", "a unsent")
-	net.slow = 5
-	main.cloud.sync_active()
-	await frames(2)
-	check("the folder of local copies is not changed while a project is syncing", not main.set_cloud_folder(base + "/Another") and main.cloud.active == p and "syncing" in main.status_text)
-	net.slow = 0
-	await wait_until(func() -> bool: return not p.syncing)
-	write("A.didsa", "a unsent too")
-	check("...and is, after it", main.set_cloud_folder(base + "/Another"))
-	await main.cloud.open_project("Gearbox")
-	check("a change made by hand in the first folder is counted there, and named", main.cloud.waiting()["to_send"] == 1 and on_store("A.didsa") == "a unsent" and "A.didsa" in str(main.cloud.active.summary()["other_folders"]) and Project.other_folder_text(base + "/DIDSA-Cloud/h/p", ["A.didsa"]).ends_with(" to " + base + "/DIDSA-Cloud"))
-	check("...and unsent work is known to be there, when another address is asked about", main.cloud.holds_unsent(OLD))
-	main.set_cloud_folder(base + "/DIDSA-Cloud")
-	await main.cloud.open_project("Gearbox")
-	check("...and sent once, when the folder is used again", on_store("A.didsa") == "a unsent too" and one.version_of("Gearbox", "A.didsa") == 3 and main.cloud.waiting()["to_send"] == 0)
-	main.set_cloud_folder(base + "/Another")
-	await main.cloud.open_project("Gearbox")
-	await main.cloud.active.ensure_file("A.didsa")
-	check("one record, whatever the folder", p.state.dir == main.cloud.active.state.dir and FileAccess.file_exists(base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox/A.didsa"))
-	one.put_direct("Gearbox", "B.didsa", "b v2", "Phone")
-	await main.cloud.active.sync()
-	await main.cloud.active.ensure_file("B.didsa")
-	await main.cloud.active.sync() # the record says B is at version 2; the first folder still has version 1
-	write("A.didsa", "a third")
-	Rig.CloudFiles.write_bytes_atomic(base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox/Notes.txt", "dropped in".to_utf8_buffer())
-	var two := store(TWO, "instance-2")
-	two.key = "CAD"
-	net.stores[other_url] = two
-	main.cloud.deactivate()
-	main.set_server_store(main.active_server_id, other_url, "CAD")
-	await settle()
-	main.set_cloud_folder(base + "/DIDSA-Cloud") # back to the first folder
-	await servers_page()
-	var by_folder := {}
-	for e in main.cloud.elsewhere:
-		by_folder[e["mirror"]] = e["files"]
-	check("another store, and the folder changed back: what is unsent is listed for each folder it is in, and no older copy is taken for a change",
-		by_folder == {base + "/Another/192.168.1.5_8200/Gearbox": ["A.didsa"], base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox": ["Notes.txt"]} and main.cloud.elsewhere.all(func(e: Dictionary) -> bool: return e["recorded"]))
-	await main.cloud.hand_over(OLD, false)
-	check("sending them sends what was listed, and nothing else", on_store("A.didsa", two) == "a third" and on_store("Notes.txt", two) == "dropped in" and not two.has_file("Gearbox", "B.didsa") and not two.has_file("Gearbox", "C.didsa") and main.cloud.elsewhere.is_empty())
-	await stop()
-	# the first of the review's two: an old copy in the folder gone back to must not end the waiting save
-	await fresh()
-	await with_project({"F.didsa": "f v1"})
-	main.set_cloud_folder(base + "/Another")
-	await main.cloud.open_project("Gearbox")
-	await main.cloud.active.ensure_file("F.didsa")
-	await main.cloud.active.sync()
 	net.down[OLD] = true
-	write("F.didsa", "f saved offline")
-	await main.cloud.active.sync()
-	main.set_cloud_folder(base + "/DIDSA-Cloud")
-	net.down.erase(OLD)
-	await main.cloud.open_project("Gearbox")
-	check("a save made in another folder, and back in one with an older copy: it still waits, and the older copy stays as it is", main.cloud.waiting()["to_send"] == 1 and FileAccess.get_file_as_string(main.cloud.mirror_path("Gearbox") + "/F.didsa") == "f v1" and one.version_of("Gearbox", "F.didsa") == 1)
-	main.set_cloud_folder(base + "/Another")
-	await main.cloud.open_project("Gearbox")
-	check("...and is sent, once", on_store("F.didsa") == "f saved offline" and one.version_of("Gearbox", "F.didsa") == 2)
-	# ...the second: old files there must not replace the newest version
-	one.put_direct("Gearbox", "F.didsa", "f v3", "Phone")
-	await main.cloud.open_project("Gearbox")
-	await main.cloud.active.ensure_file("F.didsa")
-	await main.cloud.active.sync()
-	main.set_cloud_folder(base + "/DIDSA-Cloud")
-	await main.cloud.open_project("Gearbox")
 	await main.cloud.sync_active(true)
-	check("an old copy in a folder gone back to is not sent over the newest version, but refreshed", one.version_of("Gearbox", "F.didsa") == 3 and on_store("F.didsa") == "f v3" and FileAccess.get_file_as_string(main.cloud.mirror_path("Gearbox") + "/F.didsa") == "f v3" and main.cloud.waiting()["to_send"] == 0)
-	# one that was changed in it meanwhile is asked about
-	main.set_cloud_folder(base + "/Another")
-	await main.cloud.open_project("Gearbox")
-	one.put_direct("Gearbox", "F.didsa", "f v4", "Phone")
-	await main.cloud.active.sync()
-	Rig.CloudFiles.write_bytes_atomic(base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox/F.didsa", "f by hand on v3".to_utf8_buffer())
-	main.set_cloud_folder(base + "/DIDSA-Cloud")
-	await main.cloud.open_project("Gearbox")
-	check("...and a change made there on an older version is a clash", main.cloud.active.conflicts().size() == 1 and on_store("F.didsa") == "f v4")
-	await main.cloud.active.resolve({"F.didsa": Project.TAKE_THEIRS})
-	await main.cloud.active.sync()
-	# the store goes away while the old copies are being refreshed
-	main.set_cloud_folder(base + "/Another")
-	await main.cloud.open_project("Gearbox")
-	for path in ["H.didsa", "I.didsa"]:
-		one.put_direct("Gearbox", path, "v1", "Phone")
-	await main.cloud.active.sync()
-	for path in ["H.didsa", "I.didsa"]:
-		await main.cloud.active.ensure_file(path)
-	main.set_cloud_folder(base + "/DIDSA-Cloud")
-	await main.cloud.open_project("Gearbox")
-	for path in ["H.didsa", "I.didsa"]:
-		one.put_direct("Gearbox", path, "v2", "Phone")
-	await main.cloud.active.sync()
-	main.set_cloud_folder(base + "/Another")
-	one.fail_next("/files/", 503)
-	await main.cloud.open_project("Gearbox")
-	await main.cloud.active.sync()
-	await main.cloud.active.sync()
-	check("old copies that could not be refreshed at once are refreshed at the next sync", ["H.didsa", "I.didsa"].all(func(path: String) -> bool: return FileAccess.get_file_as_string(main.cloud.mirror_path("Gearbox") + "/" + path) == "v2") and main.cloud.active.state.cursor != "" and one.version_of("Gearbox", "H.didsa") == 2)
-	# changed in both
-	Rig.CloudFiles.write_bytes_atomic(base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox/Notes.txt", "in the first".to_utf8_buffer())
-	write("Notes.txt", "in the other")
-	await main.cloud.active.sync()
-	main.set_cloud_folder(base + "/DIDSA-Cloud")
-	await main.cloud.open_project("Gearbox")
-	check("changed in both folders: the second is asked about, and nothing is replaced", on_store("Notes.txt") == "in the other" and main.cloud.active.conflicts().size() == 1 and FileAccess.get_file_as_string(main.cloud.mirror_path("Gearbox") + "/Notes.txt") == "in the first" and FileAccess.get_file_as_string(base + "/Another/192.168.1.5_8200/Gearbox/Notes.txt") == "in the other")
-	await stop()
-	# the user moves the files to the new folder by hand
-	await fresh()
-	p = await with_project({"A.didsa": "a v1", "B.didsa": "b v1"})
-	net.down[OLD] = true
-	write("A.didsa", "a unsent")
-	p.scan()
-	main.set_cloud_folder(base + "/Another")
-	check("the store away and the folder changed: it is still known that a save waits", str(main.cloud.project("Gearbox").summary()["symbol"]) == "to_send" and main.cloud.project("Gearbox").state.cursor == "")
-	DirAccess.make_dir_recursive_absolute(base + "/Another")
-	DirAccess.rename_absolute(base + "/DIDSA-Cloud/192.168.1.5_8200", base + "/Another/192.168.1.5_8200")
-	one.put_direct("Gearbox", "B.didsa", "b v2", "Phone")
+	check("no answer: the change waits, as before", q.other_store == "" and q.online == false and q.state.queue.has("A.didsa"))
 	net.down.erase(OLD)
-	await main.cloud.open_project("Gearbox")
-	await main.cloud.active.sync()
-	check("files moved to the new folder by hand: the unsent one is sent as the change it is, and none is taken for new", on_store("A.didsa") == "a unsent" and one.version_of("Gearbox", "A.didsa") == 2 and main.cloud.active.conflicts().is_empty() and main.cloud.waiting()["to_send"] == 0)
-	check("...and an old copy is refreshed", on_store("B.didsa") == "b v2" and FileAccess.get_file_as_string(main.cloud.mirror_path("Gearbox") + "/B.didsa") == "b v2")
-	# ...an old copy put there later is refreshed too, though the feed is past its change; one kept local only stays so
-	one.put_direct("Gearbox", "B.didsa", "b v3", "Phone")
-	await main.cloud.active.sync()
-	write("Private.txt", "private")
-	main.cloud.active.scan()
-	main.cloud.active.keep_local_only("Private.txt")
-	main.set_cloud_folder(base + "/Third")
-	await main.cloud.open_project("Gearbox")
-	one.put_direct("Gearbox", "B.didsa", "b v4", "Phone")
-	await main.cloud.active.sync()
-	write("B.didsa", "b v3")
-	write("Private.txt", "private")
-	await main.cloud.active.sync()
-	await main.cloud.active.sync()
-	check("an old copy put in the new folder later is refreshed, and does not replace the newest", on_store("B.didsa") == "b v4" and FileAccess.get_file_as_string(main.cloud.mirror_path("Gearbox") + "/B.didsa") == "b v4" and main.cloud.active.conflicts().is_empty() and main.cloud.active.state.cursor != "")
-	# ...and one of a file that was deleted meanwhile does not bring it back
-	one.put_direct("Gearbox", "D.didsa", "d v1", "Phone")
-	await main.cloud.active.sync()
-	await main.cloud.active.ensure_file("D.didsa")
-	await main.cloud.active.sync()
-	main.set_cloud_folder(base + "/Fourth")
-	await main.cloud.open_project("Gearbox")
-	one.delete_direct("Gearbox", "D.didsa", "Phone")
-	await main.cloud.active.sync()
-	write("D.didsa", "d v1")
-	await main.cloud.active.sync()
-	await main.cloud.active.sync()
-	check("an old copy of a file deleted meanwhile does not bring it back", not one.has_file("Gearbox", "D.didsa"))
-	main.set_cloud_folder(base + "/Third")
-	await main.cloud.open_project("Gearbox")
-	check("a file kept local only and moved by hand is still not sent", not one.has_file("Gearbox", "Private.txt") and main.cloud.active.file_state("Private.txt") == "local_only")
-	# moved and changed before it is looked at: asked about; the count of the folder it left can be ended, and what is still there is found again
-	net.down[OLD] = true
-	write("A.didsa", "a in the third")
-	main.cloud.active.scan()
-	main.set_cloud_folder(base + "/Another")
-	p = main.cloud.project("Gearbox")
-	var third := base + "/Third/192.168.1.5_8200/Gearbox"
-	check("what waits in the folder that was left is counted", p.summary()["other_folders"].has(third))
-	p.stop_counting(third)
-	check("...until the user says it need not be", main.cloud.waiting()["to_send"] == 0 and main.cloud.holds_unsent(OLD))
-	p.state.save()
-	main.cloud._projects.clear()
-	check("...also at the next start", main.cloud.waiting()["to_send"] == 0)
-	one.put_direct("Gearbox", "A.didsa", "a newer", "Phone")
-	main.set_cloud_folder(base + "/Third")
-	main.cloud.project("Gearbox").scan()
-	check("...and is found again when the folder is used", main.cloud.waiting()["to_send"] >= 1 and main.cloud.project("Gearbox").state.queue.has("A.didsa"))
-	net.down.erase(OLD)
-	await main.cloud.open_project("Gearbox")
-	await main.cloud.active.sync()
-	check("...with the version it was based on: a newer one on the store is a clash, not replaced", on_store("A.didsa") == "a newer" and main.cloud.active.file_state("A.didsa") == "clash")
+	one.store_id = ""
+	await main.cloud.sync_active(true)
+	check("a store that does not say which it is: sent, as before", q.other_store == "" and on_store("A.didsa") == "a unsent")
+	one.store_id = ONE
+	one.restart_store()
+	write("A.didsa", "a again")
+	await main.cloud.sync_active(true)
+	check("the same store started again: sent, as before", on_store("A.didsa") == "a again" and one.version_of("Gearbox", "A.didsa") == 3)
 	await stop()
-	# a copy kept after Take theirs, with another clash not settled yet
-	await fresh()
-	p = await with_project({"A.didsa": "a v1", "B.didsa": "b v1"})
-	for path in ["A.didsa", "B.didsa"]:
-		write(path, "mine")
-		one.put_direct("Gearbox", path, "theirs", "Phone")
-	await p.sync()
-	await p.resolve({"A.didsa": Project.TAKE_THEIRS})
-	main.set_cloud_folder(base + "/Another")
-	await main.cloud.open_project("Gearbox")
-	for i in 3:
-		await main.cloud.active.sync()
-	check("a copy kept after Take theirs is kept while a clash waits in another folder", main.cloud.active.kept_copies() == ["A.didsa"] and main.cloud.active.state.get_mine("A.didsa").get_string_from_utf8() == "mine")
-	await stop()
-	# the first run after an update has no access to Documents
-	await fresh()
-	p = await with_project()
-	write("A.didsa", "a unsent")
-	p.scan()
-	p.state.mirror = "" # as main wrote it
-	p.state.save()
-	main.cloud._projects.clear()
-	main.cloud.active = null
-	main.cloud.on_android = func() -> bool: return true
-	main.cloud.all_files_granted = func() -> bool: return false
-	check("an old record, without access to its folder: it stays that folder's", main.cloud.waiting()["to_send"] == 1 and main.cloud.root_info()["fallback"] and (main.cloud.project("Gearbox").summary()["other_folders"] as Dictionary).keys() == [base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox"])
-	main.cloud._projects.clear()
-	main.cloud.all_files_granted = func() -> bool: return true
-	await main.cloud.open_project("Gearbox")
-	check("...and with access again its save is sent, with no clash", on_store("A.didsa") == "a unsent" and main.cloud.active.conflicts().is_empty() and main.cloud.waiting()["to_send"] == 0)
-	await stop()
-	# access to Documents is lost for one run, and another file is downloaded elsewhere meanwhile
-	await fresh()
-	p = await with_project()
-	write("A.didsa", "a unsent")
-	p.scan()
-	main.cloud._projects.clear()
-	var state_dir := CloudPaths.state_dir(OLD, "Gearbox", base + "/state")
-	var state := Rig.CloudState.open(state_dir)
-	state.filed_in(base + "/fallback/Gearbox")
-	state.save()
-	Rig.CloudFiles.write_bytes_atomic(base + "/fallback/Gearbox/B.didsa", "b v1".to_utf8_buffer())
-	main.forget_server(main.active_server_id)
-	await settle()
-	main.cloud.look_elsewhere()
-	check("opened once over another folder: the unsent change in Documents is still found", main.cloud.elsewhere_count() == 1 and main.cloud.elsewhere[0]["files"] == ["A.didsa"] and (main.cloud.elsewhere[0]["mirror"] as String).begins_with(base + "/DIDSA-Cloud/"))
-	await stop()
+
+
+func odd_names() -> void:
 	# two projects filed under two spellings of one address
 	await fresh("http://pi.local:8200")
 	net.stores = {"http://pi.local:8200": one, "http://Pi.local:8200": one}
