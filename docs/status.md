@@ -509,3 +509,12 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
   server's extras. How it works: `docs/servers.md`, "One address, one key". A saved store address is never changed by itself, so its folder and unsent changes stay.
 - **Verified:** `tests/ci.sh` (7481 SMOKE lines, no failures); `tests/ci_one_server.sh` against DIDSA-CAD's `docker compose` (main at `ea9a247`), with the store on the server's key and on its own.
 - **Not verified:** a headset, a tunnel, a Pi; the browser relay live (its image could not be built where this was done). Moving existing projects to the new address is H3.
+
+## 2026-12-23: Moving to one address (DIDSA-CAD `docs/slicer-worker-briefs.md` H4)
+
+- **Built:** a store's name apart from its address (`scripts/cloud/store_names.gd`), one check for every way the address can change (`store_mover.gd`, `landing/store_settings.gd`: the button **Use the
+  server's address for storage**, a typed address, a pairing code, Remove store, a store set up anew), and unsent changes kept for another storage listed and sent on (`unsent_elsewhere.gd`). Nothing is
+  moved or renamed. How it works: `docs/server-projects.md`, "Moving to one address".
+- **Verified:** the headless suite (7621 SMOKE lines, no unexpected `false`); `tests/ci_one_server.sh` against DIDSA-CAD's `docker compose`: a headset on port 8200 moves with unsent changes, they go once,
+  and a second client gets them.
+- **Not verified:** a headset, a tunnel, a Pi; a real kill of the app between two writes.

@@ -132,7 +132,7 @@ func _name_and_save(server_id: String, address: String, checked: Dictionary, yes
 		_another_at = ""
 	var result: Dictionary = save.call()
 	if result["ok"] and yes and str(checked.get("note", "")) != "":
-		result["message"] = "%s %s" % [result["message"], checked["note"]]
+		result["message"] = ("%s %s" % [result["message"], checked["note"]]).strip_edges()
 	main.cloud.look_elsewhere()
 	return result
 
