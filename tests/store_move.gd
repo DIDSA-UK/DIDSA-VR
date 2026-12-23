@@ -163,7 +163,7 @@ func _initialize() -> void:
 	OS.set_environment("DIDSA_RECENT_PATH", "user://recent_move_test.cfg")
 	OS.set_environment("DIDSA_CLOUD_STATE", base + "/state")
 	OS.set_environment("DIDSA_SESSION_ALLOW_LOOPBACK", "")
-	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, found_silent, one_folder, damaged_table, meanwhile, never_out_of_sight, another_answers, odd_names, never_moved]:
+	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, found_silent, one_folder, damaged_table, meanwhile, never_out_of_sight, another_answers, in_between, odd_names, never_moved]:
 		await part.call()
 	for path in [SERVERS, SETTINGS, StoreNames.path(), StoreNames.last_good_path()]:
 		DirAccess.remove_absolute(path)
@@ -913,6 +913,78 @@ func another_answers() -> void:
 	write("A.didsa", "a again")
 	await main.cloud.sync_active(true)
 	check("the same store started again: sent, as before", on_store("A.didsa") == "a again" and one.version_of("Gearbox", "A.didsa") == 3)
+	await stop()
+
+
+func in_between() -> void:
+	## Things that happen between two requests, or between two writes.
+	const Elsewhere := preload("res://scripts/cloud/unsent_elsewhere.gd")
+	# another store in the middle of refreshing files
+	await fresh()
+	var p := await with_project({"A.didsa": "a v1", "B.didsa": "b v1"})
+	main.cloud._timer.stop()
+	var two := store(TWO, "instance-2")
+	two.key = "CAD"
+	for path in ["A.didsa", "B.didsa"]:
+		one.put_direct("Gearbox", path, "newer, version 2", "Phone")
+		two.put_direct("Gearbox", path, "of another store")
+	net.swap_after = ["/files/", OLD, two]
+	await p.sync(true)
+	check("another store while files are refreshed: none of its files replaces a copy", ["A.didsa", "B.didsa"].all(func(path: String) -> bool: return FileAccess.get_file_as_string(p.abs_path(path)) == path[0].to_lower() + " v1" and int(p.state.files[path]["version"]) == 1) and p.other_store != "")
+	net.stores[OLD] = one
+	net.down[OLD] = true
+	await p.sync(true)
+	net.down.erase(OLD)
+	await p.sync(true)
+	check("...and with the right one back, after a time with none, all are refreshed", ["A.didsa", "B.didsa"].all(func(path: String) -> bool: return FileAccess.get_file_as_string(p.abs_path(path)) == "newer, version 2") and p.online == true and p.state.cursor != "")
+	# the check itself is not answered
+	write("A.didsa", "a unsent")
+	two.put_direct("Gearbox", "A.didsa", "of another store, version 2")
+	two.fail_next("/health", 502)
+	net.swap_after = ["/changes", OLD, two]
+	net.asked.clear()
+	await p.sync(true)
+	check("the check is not answered right before sending: nothing is sent", net.writes().is_empty() and two.version_of("Gearbox", "A.didsa") == 2 and on_store("A.didsa", two) == "of another store, version 2" and p.state.queue.has("A.didsa"))
+	net.stores[OLD] = one
+	await p.sync(true)
+	check("...and it goes at the next sync", on_store("A.didsa") == "a unsent" and one.version_of("Gearbox", "A.didsa") == 3)
+	# a change handed over while the same file is being downloaded
+	one.put_direct("Gearbox", "Big.didsa", "big, from the store")
+	await p.sync()
+	var kept := Rig.CloudState.open(base + "/state/kept")
+	kept.store_url = "http://192.168.1.77:8200"
+	kept.project = "Gearbox"
+	kept.save()
+	var source := Project.new(null, "Gearbox", base + "/kept", kept)
+	Rig.CloudFiles.write_bytes_atomic(base + "/kept/Big.didsa", "big, unsent".to_utf8_buffer())
+	net.slow = 5
+	var got := []
+	(func() -> void: got.append(await p.ensure_file("Big.didsa"))).call()
+	await frames(2)
+	var said: Dictionary = Elsewhere.hand_over(source, p, false)
+	await wait_until(func() -> bool: return not got.is_empty())
+	net.slow = 0
+	check("handed over while it was being downloaded: the change is not written over", said["handed"] == ["Big.didsa"] and FileAccess.get_file_as_string(p.abs_path("Big.didsa")) == "big, unsent" and p.state.queue["Big.didsa"]["clash"] != null and not got[0]["ok"])
+	# names that differ only in capital letters
+	Rig.CloudFiles.write_bytes_atomic(base + "/kept/a.DIDSA", "other letters".to_utf8_buffer())
+	said = Elsewhere.hand_over(source, p, false)
+	check("a name that differs only in capital letters is not handed over", "capital letters" in str(said["stayed"].get("a.DIDSA", "")) and not p.state.queue.has("a.DIDSA") and source.state.queue.has("a.DIDSA"))
+	# cut off after the queue entry, and changed again since
+	Rig.CloudFiles.write_bytes_atomic(base + "/kept/New.didsa", "new, first".to_utf8_buffer())
+	Elsewhere.hand_over(source, p, false, 1, ["New.didsa"])
+	check("cut off before the file: it is still unsent where it was", p.state.queue.has("New.didsa") and not FileAccess.file_exists(p.abs_path("New.didsa")) and source.state.queue.has("New.didsa"))
+	Rig.CloudFiles.write_bytes_atomic(base + "/kept/New.didsa", "new, second".to_utf8_buffer())
+	said = Elsewhere.hand_over(source, p, false, -1, ["New.didsa"])
+	check("...and changed again since, it can still be sent", said["handed"] == ["New.didsa"] and FileAccess.get_file_as_string(p.abs_path("New.didsa")) == "new, second")
+	# a project whose folder would be the same
+	var other := Rig.CloudState.open(CloudPaths.state_dir("http://192.168.1.77:8200", "gearBOX", base + "/state"))
+	other.store_url = "http://192.168.1.77:8200"
+	other.project = "gearBOX"
+	other.save()
+	Rig.CloudFiles.write_bytes_atomic(CloudPaths.mirror_dir(base + "/DIDSA-Cloud", other.store_url, "gearBOX") + "/X.didsa", "x".to_utf8_buffer())
+	DirAccess.remove_absolute(base + "/state/kept/state.json")
+	var result: Dictionary = await main.cloud.hand_over("http://192.168.1.77:8200", false)
+	check("a project that differs only in capital letters is not made beside the other", result["handed"] == 0 and "same folder" in str(result["stayed"]) and not one.projects.has("gearBOX") and main.cloud.elsewhere_count() == 1)
 	await stop()
 
 

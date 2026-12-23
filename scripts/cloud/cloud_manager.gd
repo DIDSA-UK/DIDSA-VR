@@ -497,6 +497,10 @@ func _hand_over_project(entry: Dictionary, same_store: bool, for_store: String) 
 		for project_name in there:
 			if CloudPaths.safe_segment(project_name) == entry["project"]:
 				out["project"] = project_name
+	var folder := CloudPaths.safe_segment(out["project"]).to_lower()
+	for project_name: String in there + known_projects():
+		if project_name != out["project"] and CloudPaths.safe_segment(project_name).to_lower() == folder: # one folder on a headset, so one would be filled with the other's files
+			return stay.call("the storage has a project called %s, which would have the same folder on this headset. Rename one of them" % project_name)
 	if not there.has(out["project"]):
 		var made: Dictionary = await CloudStoreClient.new(transport, store_url, store_key, device_name()).create_project(out["project"])
 		if not made["ok"]:

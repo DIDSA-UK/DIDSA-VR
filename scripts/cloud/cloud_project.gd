@@ -194,14 +194,23 @@ func scan() -> Dictionary:
 # --- is it still the same store? --------------------------------------------------------------------------------------------------------------
 
 func _ask_which() -> Dictionary:
-	## The store's /health, asked now: another one may have been put at the address since the last request, also in the middle of a sync. `other_store` says what came of it.
-	## No answer, or one that does not say which store it is: as it was.
+	## The store's /health, asked now: another one may have been put at the address since the last request, also in the middle of a sync. `other_store` says what came of it
+	## ("" too for a store that does not say which it is). No answer: it is not known, so the callers wait, as for a store that can't be reached.
 	if not which_store.is_valid():
 		return {"ok": true}
 	var health: Dictionary = await client.health()
 	if health["ok"]:
 		other_store = str(which_store.call(health["json"]))
 	return health
+
+
+func _stopped(report: Dictionary) -> bool:
+	## Whether to stop here, with the reason in the report.
+	if _failure(await _ask_which(), report) != "":
+		return true
+	if other_store != "":
+		report["error"] = other_store
+	return other_store != ""
 
 
 # --- reading the store: the feed first, the tree as the fallback -------------------------------------------------------------------------------
@@ -232,6 +241,8 @@ func _pull(report: Dictionary) -> String:
 		var failed := _failure(first, report)
 		if failed != "":
 			return failed
+		if await _stopped(report):
+			return "error"
 		_set_tree(first["json"].get("files", []))
 		state.cursor = str(first["json"].get("cursor", "0"))
 		for path in state.queue: # a save that creates a file the store already has (state lost, or a file dropped in): a clash, before anything is sent
@@ -262,6 +273,8 @@ func _pull(report: Dictionary) -> String:
 		var failed2 := _failure(whole, report)
 		if failed2 != "":
 			return failed2
+		if await _stopped(report):
+			return "error"
 		_set_tree(whole["json"].get("files", []))
 		latest = _changes_from_tree()
 		since = str(whole["json"].get("cursor", "0"))
@@ -270,8 +283,17 @@ func _pull(report: Dictionary) -> String:
 		var failed3 := _failure(listing, report)
 		if failed3 != "":
 			return failed3
+		if await _stopped(report):
+			return "error"
 		_set_tree(listing["json"].get("files", []))
+	elif (since != state.cursor or not latest.is_empty()) and await _stopped(report):
+		return "error"
+	online = true # (it was false until now after a time without the store)
 	await _apply_changes(latest, held, report)
+	if other_store != "" or online == false: # cut off in the middle: the cursor stays, so what was not refreshed is named again
+		report["error"] = other_store
+		report["reachable"] = online != false
+		return "error"
 	state.cursor = since
 	state.save()
 	return ""
@@ -360,6 +382,15 @@ func _download(path: String) -> Dictionary:
 			online = false
 		return got
 	online = true
+	var health := await _ask_which() # (after it: what came is thrown away unless it is this store that answers)
+	if not health["ok"]:
+		if health["kind"] == "unreachable":
+			online = false
+		return health
+	if other_store != "":
+		return {"ok": false, "kind": "error", "message": other_store}
+	if state.queue.has(path) or not _mirror_clean(path): # written or handed over here while it was on its way
+		return {"ok": false, "kind": "error", "message": "%s was changed on this headset meanwhile." % path.get_file()}
 	var bytes: PackedByteArray = got["body"]
 	var sha := CloudFiles.hash_bytes(bytes)
 	if str(got.get("sha256", "")) != "" and str(got["sha256"]) != sha:
@@ -405,12 +436,7 @@ func _sync_once(force: bool) -> Dictionary:
 		report["reachable"] = false
 		report["error"] = "No project store address or key is set (Servers page)."
 		return report
-	var health := await _ask_which()
-	if not health["ok"] and health["kind"] == "unreachable":
-		_failure(health, report)
-		return report
-	if other_store != "":
-		report["error"] = other_store
+	if await _stopped(report):
 		return report
 	var pulled: String = await _pull(report)
 	if pulled != "":
@@ -466,9 +492,7 @@ func _push(report: Dictionary) -> void:
 	if signature == _blocked:
 		report["error"] = last_error
 		return
-	await _ask_which()
-	if other_store != "":
-		report["error"] = other_store
+	if await _stopped(report):
 		return
 	entries = entries.filter(func(path: String) -> bool: return state.queue.has(path) and FileAccess.file_exists(abs_path(path))) # (it may have been settled meanwhile)
 	if entries.is_empty():
@@ -527,9 +551,9 @@ func _send_commit(entries: Array) -> Dictionary:
 			var upload_id := str(up["upload_id"])
 			var base = state.queue[path]["base"]
 			changes.append({"op": "put", "path": path, "base_version": base, "upload_id": upload_id})
-		await _ask_which() # (the uploads may have taken long)
-		if other_store != "":
-			return {"error": other_store}
+		var now := {"reachable": true, "error": ""}
+		if await _stopped(now): # (the uploads may have taken long)
+			return {"error": now["error"], "unreachable": not now["reachable"]}
 		var answer: Dictionary = await client.commit(project, changes)
 		if answer["ok"]:
 			online = true
@@ -855,10 +879,12 @@ func _take_theirs(path: String, clash, result: Dictionary, as_copy: bool) -> Str
 	var theirs := PackedByteArray()
 	var theirs_info := {}
 	if not gone and not (clash != null and str(clash["reason"]) == "path_conflict"):
-		await _ask_which()
+		var got: Dictionary = await client.get_file(project, path)
+		var health := await _ask_which() # (after it: what came is thrown away unless it is this store that answers)
 		if other_store != "":
 			return other_store
-		var got: Dictionary = await client.get_file(project, path)
+		if not health["ok"]:
+			got = health
 		if not got["ok"]:
 			if got["kind"] == "unreachable":
 				online = false
@@ -955,9 +981,6 @@ func ensure_file(path: String) -> Dictionary:
 		return {"ok": true, "downloaded": false, "message": ""}
 	if online == false and state.tree.has(path) == false:
 		return {"ok": false, "downloaded": false, "message": "%s is not on this headset and the project store can't be reached." % path.get_file()}
-	await _ask_which()
-	if other_store != "":
-		return {"ok": false, "downloaded": false, "message": other_store}
 	var got: Dictionary = await _download(path)
 	if got["ok"]:
 		changed.emit()

@@ -88,6 +88,9 @@ static func hand_over(source: CloudProject, target: CloudProject, same_store: bo
 	source.scan()
 	target.scan()
 	var held := target._held()
+	var letters := {} # a name in small letters -> the names there: Documents on a headset takes them for one file
+	for name: String in target.state.tree.keys() + target.state.queue.keys() + target.state.files.keys() + CloudFiles.list_files(target.mirror_dir).keys():
+		letters.get_or_add(name.to_lower(), {})[name] = true
 	var copies: Array = []
 	var paths: Array = source.state.queue.keys().filter(func(path: String) -> bool: return only.is_empty() or only.has(path))
 	paths.sort()
@@ -105,7 +108,9 @@ static func hand_over(source: CloudProject, target: CloudProject, same_store: bo
 			out["stayed"][path] = "a version of it is kept on this headset only"
 		elif there_already == sha or here == source.abs_path(path):
 			out["handed"].append(path) # the scan above has queued it
-		elif waiting != null and str(waiting["sha"]) != sha:
+		elif letters.get(path.to_lower(), {}).keys().any(func(name: String) -> bool: return name != path) or copies.any(func(other: String) -> bool: return other.to_lower() == path.to_lower()):
+			out["stayed"][path] = "a file whose name differs only in capital letters is there: rename one of them"
+		elif waiting != null and str(waiting["sha"]) != sha and there_already != "": # (with no file it is one that was cut off here, or lost: this one takes its place)
 			out["stayed"][path] = "another change of it is waiting already: send that one first"
 		elif held.has(path):
 			out["stayed"][path] = "it is open"
