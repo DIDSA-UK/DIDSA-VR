@@ -113,6 +113,10 @@ func root_info() -> Dictionary:
 	return CloudPaths.resolve_root("" if settings == null else str(settings.cloud_folder), bool(on_android.call()), bool(all_files_granted.call()))
 
 
+func _wanted_root() -> String:
+	return CloudPaths.wanted_root("" if settings == null else str(settings.cloud_folder))
+
+
 func root_changed() -> void:
 	## The folder setting changed: the open projects are re-made over the new folder at their next use (their private sync states stay). Files already in the old folder
 	## are NOT moved (they stay there, and the next sync downloads what the new folder lacks). Not while a project is syncing: main.gd set_cloud_folder().
@@ -201,10 +205,8 @@ func project(project_name: String) -> CloudProject:
 	state.store_url = _filed_name(state)
 	state.project = project_name
 	var folder := mirror_path(project_name)
-	var unfiled: bool = state.mirror == "" and not (state.files.is_empty() and state.queue.is_empty())
+	state.file_old_record(folder, CloudPaths.mirror_dir(_wanted_root(), state.store_url, project_name))
 	state.filed_in(folder)
-	if unfiled: # a record from before folders were kept: it is about this one, also if the folder is changed before anything else is written
-		state.save()
 	var p := CloudProject.new(client, project_name, folder, state)
 	p.held_provider = func() -> Array:
 		var out: Array = []
@@ -422,7 +424,7 @@ func _look_elsewhere_soon() -> void:
 func look_elsewhere() -> Array:
 	## Looks again on the disk for what is unsent and not filed for the store in use. No network.
 	var before := elsewhere
-	elsewhere = UnsentElsewhere.find(_state_base(), str(root_info()["path"]), store_name, _in_use_knows)
+	elsewhere = UnsentElsewhere.find(_state_base(), str(root_info()["path"]), store_name, _in_use_knows, _wanted_root())
 	if elsewhere != before:
 		changed.emit()
 	return elsewhere
@@ -456,7 +458,7 @@ func holds_unsent(name: String) -> bool:
 		return known_projects().any(func(known: String) -> bool:
 			project(known).scan()
 			return not project(known).state.queue.is_empty() or not project(known).state.waiting_in_other_folders().is_empty())
-	return UnsentElsewhere.find(_state_base(), str(root_info()["path"]), "", Callable()).any(func(entry: Dictionary) -> bool: return entry["recorded"] and StoreNames.same(entry["name"], name))
+	return UnsentElsewhere.find(_state_base(), str(root_info()["path"]), "", Callable(), _wanted_root()).any(func(entry: Dictionary) -> bool: return entry["recorded"] and StoreNames.same(entry["name"], name))
 
 
 func hand_over(name: String, same_store: bool) -> Dictionary:

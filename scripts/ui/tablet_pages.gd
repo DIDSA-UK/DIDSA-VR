@@ -1865,7 +1865,7 @@ func _cloud_build_rows(c: Node) -> Array:
 		var summary2: Dictionary = {}
 		var icon := "cloud"
 		var proj = c.project(str(name))
-		if proj.state.cursor != "" or not proj.state.queue.is_empty():
+		if proj.state.cursor != "" or not proj.state.queue.is_empty() or not proj.state.waiting_in_other_folders().is_empty():
 			known = true
 			summary2 = proj.summary()
 			icon = cloud_icon(str(summary2["symbol"]))

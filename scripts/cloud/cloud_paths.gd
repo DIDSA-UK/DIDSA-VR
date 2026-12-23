@@ -27,10 +27,15 @@ static func default_root(documents: String = "<system>") -> String:
 	return FALLBACK_ROOT if docs.is_empty() else docs.path_join(DIR_NAME)
 
 
+static func wanted_root(setting: String, documents: String = "<system>") -> String:
+	## The folder that is set, whether or not it can be used just now.
+	return setting.strip_edges() if setting.strip_edges() != "" else default_root(documents)
+
+
 static func resolve_root(setting: String, on_android: bool, all_files: bool, documents: String = "<system>") -> Dictionary:
 	## {path, fallback: bool, note: String}. The configured folder (or the default), unless it can't be used: on Android without All files access a
 	## folder outside the app's own storage can't be relied on, and any folder that can't be made and written falls back to user://DIDSA-Cloud.
-	var wanted := setting.strip_edges() if setting.strip_edges() != "" else default_root(documents)
+	var wanted := wanted_root(setting, documents)
 	var outside_app := not (wanted.begins_with("user://") or wanted.begins_with("res://"))
 	if wanted == FALLBACK_ROOT:
 		return {"path": wanted, "fallback": false, "note": ""}

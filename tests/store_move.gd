@@ -958,6 +958,54 @@ func former_folders() -> void:
 	await main.cloud.open_project("Gearbox")
 	check("changed in both folders: the second is asked about, and nothing is replaced", on_store("Notes.txt") == "in the other" and main.cloud.active.conflicts().size() == 1 and FileAccess.get_file_as_string(main.cloud.mirror_path("Gearbox") + "/Notes.txt") == "in the first" and FileAccess.get_file_as_string(base + "/Another/192.168.1.5_8200/Gearbox/Notes.txt") == "in the other")
 	await stop()
+	# the user moves the files to the new folder by hand
+	await fresh()
+	p = await with_project({"A.didsa": "a v1", "B.didsa": "b v1"})
+	net.down[OLD] = true
+	write("A.didsa", "a unsent")
+	p.scan()
+	main.set_cloud_folder(base + "/Another")
+	check("the store away and the folder changed: it is still known that a save waits", str(main.cloud.project("Gearbox").summary()["symbol"]) == "to_send" and main.cloud.project("Gearbox").state.cursor == "")
+	DirAccess.make_dir_recursive_absolute(base + "/Another")
+	DirAccess.rename_absolute(base + "/DIDSA-Cloud/192.168.1.5_8200", base + "/Another/192.168.1.5_8200")
+	one.put_direct("Gearbox", "B.didsa", "b v2", "Phone")
+	net.down.erase(OLD)
+	await main.cloud.open_project("Gearbox")
+	await main.cloud.active.sync()
+	check("files moved to the new folder by hand: the unsent one is sent as the change it is, and none is taken for new", on_store("A.didsa") == "a unsent" and one.version_of("Gearbox", "A.didsa") == 2 and main.cloud.active.conflicts().is_empty() and main.cloud.waiting()["to_send"] == 0)
+	check("...and an old copy is refreshed", on_store("B.didsa") == "b v2" and FileAccess.get_file_as_string(main.cloud.mirror_path("Gearbox") + "/B.didsa") == "b v2")
+	await stop()
+	# a copy kept after Take theirs, with another clash not settled yet
+	await fresh()
+	p = await with_project({"A.didsa": "a v1", "B.didsa": "b v1"})
+	for path in ["A.didsa", "B.didsa"]:
+		write(path, "mine")
+		one.put_direct("Gearbox", path, "theirs", "Phone")
+	await p.sync()
+	await p.resolve({"A.didsa": Project.TAKE_THEIRS})
+	main.set_cloud_folder(base + "/Another")
+	await main.cloud.open_project("Gearbox")
+	for i in 3:
+		await main.cloud.active.sync()
+	check("a copy kept after Take theirs is kept while a clash waits in another folder", main.cloud.active.kept_copies() == ["A.didsa"] and main.cloud.active.state.get_mine("A.didsa").get_string_from_utf8() == "mine")
+	await stop()
+	# the first run after an update has no access to Documents
+	await fresh()
+	p = await with_project()
+	write("A.didsa", "a unsent")
+	p.scan()
+	p.state.mirror = "" # as main wrote it
+	p.state.save()
+	main.cloud._projects.clear()
+	main.cloud.active = null
+	main.cloud.on_android = func() -> bool: return true
+	main.cloud.all_files_granted = func() -> bool: return false
+	check("an old record, without access to its folder: it stays that folder's", main.cloud.waiting()["to_send"] == 1 and main.cloud.root_info()["fallback"] and (main.cloud.project("Gearbox").summary()["other_folders"] as Dictionary).keys() == [base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox"])
+	main.cloud._projects.clear()
+	main.cloud.all_files_granted = func() -> bool: return true
+	await main.cloud.open_project("Gearbox")
+	check("...and with access again its save is sent, with no clash", on_store("A.didsa") == "a unsent" and main.cloud.active.conflicts().is_empty() and main.cloud.waiting()["to_send"] == 0)
+	await stop()
 	# access to Documents is lost for one run, and another file is downloaded elsewhere meanwhile
 	await fresh()
 	p = await with_project()

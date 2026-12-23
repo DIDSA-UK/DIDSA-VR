@@ -14,7 +14,7 @@ const CloudProject := preload("res://scripts/cloud/cloud_project.gd")
 const FOLDER := CloudPaths.FOLDER_NAME ## the name of a store known only by a folder of its projects
 
 
-static func find(state_base: String, root: String, name_in_use: String, in_use_knows: Callable) -> Array:
+static func find(state_base: String, root: String, name_in_use: String, in_use_knows: Callable, wanted_root: String) -> Array:
 	## [{name, project, state_dir, mirror, recorded, files: [paths that can be sent], gone: [paths whose file is not in the folder any more],
 	## away: the project's folder is not there}], one for each folder the project was in, in a steady order.
 	## `in_use_knows` (project) -> bool: the store in use has a project of that name here or on the server, so a folder the two share is looked at by its own sync.
@@ -31,6 +31,7 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 		return [int(a.store_url.begins_with(FOLDER)), a.store_url, a.project] < [int(b.store_url.begins_with(FOLDER)), b.store_url, b.project])
 	for state in states:
 		var named := CloudPaths.mirror_dir(root, state.store_url, state.project)
+		state.file_old_record(named, CloudPaths.mirror_dir(wanted_root, state.store_url, state.project))
 		var first: String = state.mirror if state.mirror != "" else named
 		var folders: Array = [first] + state.former.keys() # each has a record of its own (cloud_state.gd)
 		if not folders.has(named) and not CloudFiles.list_files(named).is_empty():
@@ -44,10 +45,7 @@ static func find(state_base: String, root: String, name_in_use: String, in_use_k
 				seen[folder] = true
 				continue
 			seen[folder] = true
-			var unfiled: bool = state.mirror == ""
 			state.filed_in(folder)
-			if unfiled:
-				state.save()
 			CloudProject.new(null, state.project, folder, state).scan()
 			var files: Array = state.queue.keys().filter(func(path: String) -> bool: return FileAccess.file_exists(folder.path_join(path)))
 			var gone: Array = state.queue.keys().filter(func(path: String) -> bool: return not files.has(path))

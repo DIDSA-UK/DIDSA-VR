@@ -198,7 +198,7 @@ func write(p: Project, path: String, text: String) -> void:
 
 
 func find(in_use: String, knows: bool = true) -> Array:
-	return Elsewhere.find(base + "/state", base + "/mirror", in_use, func(_p: String) -> bool: return knows)
+	return Elsewhere.find(base + "/state", base + "/mirror", in_use, func(_p: String) -> bool: return knows, base + "/mirror")
 
 
 func handing_over_rules() -> void:

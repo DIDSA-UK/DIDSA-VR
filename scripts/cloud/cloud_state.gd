@@ -172,12 +172,41 @@ func filed_in(folder: String) -> void:
 	mirror = folder
 
 
+func file_old_record(folder: String, wanted: String) -> void:
+	## A record from before folders were kept is about one folder, and does not say which: `folder`, the one in use, unless none of its files are there and it only stands in
+	## for `wanted` (Documents, without access to it just now). Written at once, for the folder may change before anything else is.
+	if mirror != "" or (files.is_empty() and queue.is_empty()):
+		return
+	mirror = folder if folder == wanted or (files.keys() + queue.keys()).any(func(path: String) -> bool: return FileAccess.file_exists(folder.path_join(path))) else wanted
+	save()
+
+
+func known_from_elsewhere(path: String, sha: String) -> bool:
+	## A file this folder has no record of, with the very bytes of one in a folder before it (the user moved the files by hand): what is known of it goes with it. An unsent
+	## save keeps the version it was based on, and is no longer waiting there; a copy of a version of the store is that version here too.
+	for folder in former:
+		var there = former[folder]["queue"].get(path)
+		if there != null and str(there["sha"]) == sha:
+			queue[path] = there
+			former[folder]["queue"].erase(path)
+			return true
+	for folder in former:
+		var synced = former[folder]["files"].get(path)
+		if synced != null and str(synced["sha256"]) == sha:
+			files[path] = (synced as Dictionary).duplicate()
+			return true
+	return false
+
+
 func waiting_in_other_folders() -> Dictionary:
-	## {folder: [paths]} with an unsent save, of the folders this project was in before. They wait there, and are sent when the folder is used again.
+	## {folder: [paths]} with an unsent save, of the folders this project was in before. They wait there, and are sent when the folder is used again. One whose bytes the store
+	## has by now is not waiting.
 	var out := {}
 	for folder in former:
-		if not (former[folder]["queue"] as Dictionary).is_empty():
-			out[folder] = (former[folder]["queue"] as Dictionary).keys()
+		var waiting: Array = former[folder]["queue"].keys().filter(func(path: String) -> bool:
+			return not tree.has(path) or str(tree[path]["sha256"]) != str(former[folder]["queue"][path]["sha"]))
+		if not waiting.is_empty():
+			out[folder] = waiting
 	return out
 
 
@@ -237,6 +266,9 @@ func put_mine(path: String, bytes: PackedByteArray, now_ms: int) -> String:
 
 func age_mine() -> void:
 	## Called after a successful sync with nothing left to send: a kept copy that has already been through one such sync is dropped; a fresh one is kept for the next.
+	## The copies are of all the folders, so nothing may be left to send or settle in another one either.
+	if not waiting_in_other_folders().is_empty():
+		return
 	for path in mine.keys():
 		if bool(mine[path].get("fresh", false)):
 			mine[path]["fresh"] = false

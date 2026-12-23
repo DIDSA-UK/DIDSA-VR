@@ -173,6 +173,9 @@ func scan() -> Dictionary:
 				queued["sha"] = sha
 				dirty = true
 			continue
+		if synced == null and state.known_from_elsewhere(rel, sha):
+			dirty = true
+			continue
 		state.queue[rel] = {"base": null if synced == null else int(synced["version"]), "queued_at_ms": now_ms(), "sha": sha, "clash": null, "reconciled": null}
 		result["changed" if synced != null else "new"].append(rel)
 		dirty = true
