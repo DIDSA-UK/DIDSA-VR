@@ -56,6 +56,7 @@ var _native_extras: Dictionary = {} ## top-level keys of the loaded native file 
 var command_stack := preload("res://scripts/command_stack.gd").new() ## shared undo/redo history — see command_stack.gd
 signal dirty_changed(dirty: bool)
 signal server_changed ## the backend this app talks to was switched (or went offline): see switch_server()
+signal extras_changed ## what the server in use offers (storage, live sessions, the VR browser) was asked and answered: see find_extras()
 signal status_changed(text: String) ## every _set_status(): the landing's launcher shows it in the headset
 signal discard_prompt_changed() ## a replace is waiting on "discard your unsaved changes?" (the Files page shows the choice), or no longer is
 signal references_changed() ## the opened file's moved / missing references (reference_review()) changed: the Files > References page redraws
@@ -105,6 +106,7 @@ const RecentFile := preload("res://scripts/landing/recent_file.gd") ## the last 
 const ServerStore := preload("res://scripts/landing/server_store.gd") ## the servers this headset knows (user://servers.cfg)
 const ServerProbe := preload("res://scripts/landing/server_probe.gd") ## the Servers page's Test button
 const ServerAddress := preload("res://scripts/landing/server_address.gd") ## the Servers page's address rules (a Browser relay's too)
+const ServerExtras := preload("res://scripts/landing/server_extras.gd") ## one address, one key: where the store, hub and relay are
 const GraphicsOverrides := preload("res://scripts/graphics_overrides.gd") ## user://graphics.cfg: switches for finding a headset rendering fault without a rebuild
 const SessionManager := preload("res://scripts/session/session_manager.gd") ## P2: live sessions (host, join, the presenter's publisher, the observer's applier)
 const SessionProtocol := preload("res://scripts/session/session_protocol.gd")
@@ -574,6 +576,8 @@ var _extra_windows: Array = []
 
 func open_window(kind: String) -> Node:
 	var primary: Node = _browser_window if kind == "browser" else _image_viewer_window
+	if kind == "browser" and relay_url == "":
+		ensure_extras() # not waited for: the window connects when the relay is found (browser_window.gd configure_relay)
 	if not primary.is_open():
 		primary.open()
 		return primary
@@ -594,7 +598,7 @@ func spawn_window(kind: String) -> Node:
 		window.name = "BrowserWindowExtra%d" % siblings
 		add_child(window)
 		window.setup_browser(left, right, camera)
-		window.configure_relay(relay_url, relay_api_key)
+		_configure_browser(window)
 		window.set_keyboard(_keyboard)
 	else:
 		window = preload("res://scripts/image_viewer_window.gd").new()
@@ -1386,6 +1390,7 @@ func _load_servers() -> void:
 		_secrets_server = {"id": "secrets", "name": "From secrets.cfg", "url": backend_url, "api_key": api_key, "document_session": "",
 			"relay_url": relay_url, "relay_api_key": relay_api_key, "store_url": store_url, "store_key": store_key, "hub_url": hub_url, "hub_key": hub_key, "readonly": true}
 		active_server_id = "secrets"
+		_borrow_server_key()
 	server_store.load_from_disk()
 	if active_server_id == "":
 		var saved := server_store.current()
@@ -1404,6 +1409,14 @@ func _set_backend_from(entry: Dictionary) -> void:
 	hub_url = str(entry.get("hub_url", ""))
 	hub_key = str(entry.get("hub_key", ""))
 	BackendSession.set_session_id(str(entry.get("document_session", "")))
+	_borrow_server_key()
+
+
+func _borrow_server_key() -> void:
+	## An extra with no key of its own takes the server's, only when it is on the server's own scheme, host and port (server_extras.gd key_for).
+	for kind in ServerExtras.KINDS:
+		var key_field: String = ServerExtras.KEY_FIELDS[kind]
+		set(key_field, ServerExtras.key_for(backend_url, api_key, str(get(ServerExtras.URL_FIELDS[kind])), str(get(key_field))))
 
 
 func _apply_backend() -> void:
@@ -1416,8 +1429,177 @@ func _apply_backend() -> void:
 	_assembly_tree_window.configure_backend(url, key)
 	room_manager.configure_backend(url, key)
 	design_table.configure_backend(url, key)
-	_browser_window.configure_relay("" if watching else relay_url, "" if watching else relay_api_key)
-	cloud.configure("" if watching else store_url, "" if watching else store_key)
+	_apply_extras()
+	find_extras()
+
+
+func _apply_extras() -> void:
+	var watching := is_observer()
+	_configure_browser(_browser_window)
+	for window in _extra_windows: # a second Browser window follows too
+		if is_instance_valid(window) and window.get_meta("window_kind", "") == "browser":
+			_configure_browser(window)
+	# The address is kept either way: the headset's folder of local copies is named after it.
+	cloud.configure("" if watching else store_url, "" if watching else _key_for_use("store"))
+
+
+func _configure_browser(window: Node) -> void:
+	var watching := is_observer()
+	window.configure_relay("" if watching else relay_url, "" if watching else _key_for_use("relay"))
+
+
+func _key_for_use(kind: String) -> String:
+	## The extra's key, or "" when its address is one the rules refuse: nothing that sends a key is ever given both.
+	return "" if address_not_allowed(kind) else str(get(ServerExtras.KEY_FIELDS[kind]))
+
+
+func address_not_allowed(kind: String) -> bool:
+	## An extra with an address and a key whose address the rules refuse (only a hand-written servers.cfg or secrets.cfg can hold one).
+	var url := str(get(ServerExtras.URL_FIELDS[kind]))
+	return url != "" and str(get(ServerExtras.KEY_FIELDS[kind])) != "" and not _may_send_key(kind, url)
+
+
+var server_health: Dictionary = {} ## what the server in use said at /health (server_extras.gd health_of); {} = not asked, or no answer yet
+var extras_refused: Dictionary = {} ## kind -> true: that extra answered 401, so it has a key of its own
+var health_override: Callable = Callable() ## tests only: (url, key) -> {ok, code, health} in place of the real request
+var extras_retry_seconds: Array = [5.0, 15.0, 30.0, 60.0, 120.0] ## how long after each unanswered look to look again (a headset often starts before its Wi-Fi is up)
+var _health_for := "" ## the server (address and key) `server_health` belongs to
+var _extras_generation := 0
+var _extras_unanswered := 0
+var _retry_for := "" ## the server a retry is waiting for ("" = none)
+var _looks_under_way := 0 ## /health asks of the server not yet answered
+
+
+func find_extras() -> void:
+	## Asks the server in use where its extras are and takes up the ones with nothing saved (what is saved always wins; an extra switched off or a
+	## server that does not answer deletes nothing). A server that does not answer at all is asked again a few times (extras_retry_seconds); an answer,
+	## a refused key included, ends that: a refused key is remembered and reported, never retried by itself.
+	_extras_generation += 1
+	var generation := _extras_generation
+	var wanted := "%s\n%s" % [backend_url, api_key]
+	if wanted != _health_for:
+		_health_for = wanted
+		_extras_unanswered = 0
+		server_health = {}
+	extras_refused = {}
+	if not has_backend() or is_observer() or not is_inside_tree():
+		return
+	_looks_under_way += 1
+	var answer: Dictionary = await _ask_health(backend_url, api_key)
+	_looks_under_way -= 1
+	if generation != _extras_generation:
+		return
+	if not answer.get("ok", false):
+		if int(answer.get("code", 0)) in [0, 502, 503, 504]: # nothing there yet, or a proxy in front of a server still starting
+			_retry_later()
+		return
+	_extras_unanswered = 0
+	server_health = answer.get("health", {})
+	_take_up_extras()
+	var refused := {}
+	for kind in ["store", "hub"]: # their /health needs the key; the relay's does not, so a wrong relay key only shows when the Browser connects
+		var url := str(get(ServerExtras.URL_FIELDS[kind]))
+		var key := _key_for_use(kind)
+		if url == "" or key == "":
+			continue
+		var said: Dictionary = await _ask_health(ServerExtras.as_http(ServerAddress.normalise(url).trim_suffix("/ws")) if kind == "hub" else url, key)
+		if generation != _extras_generation:
+			return
+		if int(said.get("code", 0)) == 401:
+			refused[kind] = true
+	extras_refused = refused
+	extras_changed.emit()
+
+
+func _retry_later() -> void:
+	## One retry waits at a time, and only these count towards the limit: what the user presses meanwhile does not use them up.
+	if not server_health.is_empty() or _retry_for == _health_for or _extras_unanswered >= extras_retry_seconds.size():
+		return
+	var server := _health_for
+	var delay: float = extras_retry_seconds[_extras_unanswered]
+	_extras_unanswered += 1
+	_retry_for = server
+	get_tree().create_timer(delay).timeout.connect(func() -> void:
+		if _retry_for == server:
+			_retry_for = ""
+		if server == _health_for and server_health.is_empty():
+			find_extras())
+
+
+func _may_send_key(kind: String, url: String) -> bool:
+	## The address rules a typed address passes, applied before an extra's key goes anywhere (a hand-written servers.cfg or secrets.cfg skips them).
+	## Allowed besides: the server's own address; and this machine itself (loopback) where that is no headset's mistake: where hosting already
+	## allows it, or a store or relay beside a server that is on this machine too (a desktop preview; hosting has its own rule for the hub).
+	if ServerExtras.same_origin(backend_url, url):
+		return true
+	var checked := ServerAddress.check(ServerExtras.as_http(url))
+	if checked["level"] != ServerAddress.Level.REFUSED:
+		return true
+	if not _is_this_machine(str(checked["host"])):
+		return false
+	if session.allow_loopback if session != null else OS.get_environment("DIDSA_SESSION_ALLOW_LOOPBACK") != "": # no session node yet at start
+		return true
+	var server := ServerAddress.split(ServerAddress.normalise(backend_url))
+	return kind != "hub" and not server.is_empty() and _is_this_machine(str(server["host"]))
+
+
+static func _is_this_machine(host: String) -> bool:
+	## Stricter than ServerAddress.is_loopback, which refuses any name starting "127.": a key is let through only to a real loopback address.
+	var ip := ServerAddress.ipv4(host)
+	return ServerAddress.is_loopback(host) and (not host.begins_with("127.") or not ip.is_empty())
+
+
+func ensure_extras() -> void:
+	## Looks again when the server has not answered yet: called where someone is about to use an extra. Returns when no look is still under way,
+	## so a newer look (a retry, another window) that overtook this one is waited for too.
+	if server_health.is_empty():
+		await find_extras()
+	while _looks_under_way > 0 and server_health.is_empty() and is_inside_tree():
+		await get_tree().process_frame
+
+
+func _take_up_extras() -> void:
+	## Fills each empty extra the server offers and there is a key for, and keeps its address with the saved server.
+	var taken := false
+	for kind in ServerExtras.KINDS:
+		var url_field: String = ServerExtras.URL_FIELDS[kind]
+		var key_field: String = ServerExtras.KEY_FIELDS[kind]
+		if str(get(url_field)) != "":
+			continue
+		var url := ServerExtras.offered(kind, backend_url, server_health, session != null and session.allow_loopback)
+		var key := ServerExtras.key_for(backend_url, api_key, url, str(get(key_field)))
+		if url == "" or key == "":
+			continue
+		set(url_field, url)
+		set(key_field, key)
+		if active_server_id != "secrets":
+			server_store.set_found(active_server_id, kind, url)
+		taken = true
+	if taken:
+		_apply_extras()
+
+
+func _ask_health(url: String, key: String) -> Dictionary:
+	if health_override.is_valid():
+		return await health_override.call(url, key)
+	if test_server_override.is_valid():
+		return {"ok": false, "code": 0} # a test stands in for the server: nothing goes out
+	return await test_server(url, key)
+
+
+func extras_line(entry: Dictionary) -> String:
+	## "Storage on, Live sessions on" for one listed server: what is in use for the current one, what is saved for the others.
+	var current: bool = bool(entry.get("current", false))
+	var addresses := {}
+	var keys := {}
+	for kind in ServerExtras.KINDS:
+		addresses[kind] = str(get(ServerExtras.URL_FIELDS[kind])) if current else str(entry.get(ServerExtras.URL_FIELDS[kind], ""))
+		keys[kind] = str(get(ServerExtras.KEY_FIELDS[kind])) if current else str(entry.get(ServerExtras.KEY_FIELDS[kind], ""))
+	var not_allowed := {}
+	for kind in ServerExtras.KINDS:
+		if current and address_not_allowed(kind):
+			not_allowed[kind] = true
+	return ServerExtras.status_words(str(entry.get("url", "")), server_health if current else {}, addresses, keys, extras_refused if current else {}, not_allowed)
 
 
 func server_entries() -> Array[Dictionary]:
@@ -1510,7 +1692,7 @@ func set_server_relay(id: String, url: String, key: String) -> Dictionary:
 		if check["level"] == ServerAddress.Level.REFUSED:
 			return {"ok": false, "message": str(check["message"])}
 		clean = str(check["url"])
-		if key.strip_edges() == "":
+		if key.strip_edges() == "" and not ServerExtras.same_origin(str(server_store.find(id).get("url", "")), clean):
 			return {"ok": false, "message": "The relay needs its key (BROWSER_RELAY_API_KEY on the relay's machine)."}
 	var entry := server_store.set_relay(id, clean, key if clean != "" else "")
 	if entry.is_empty():
@@ -1555,7 +1737,7 @@ func set_server_store(id: String, url: String, key: String) -> Dictionary:
 		if check["level"] == ServerAddress.Level.REFUSED:
 			return {"ok": false, "message": str(check["message"])}
 		clean = str(check["url"])
-		if key.strip_edges() == "":
+		if key.strip_edges() == "" and not ServerExtras.same_origin(str(server_store.find(id).get("url", "")), clean):
 			return {"ok": false, "message": "The project store needs its key (PROJECT_STORE_API_KEY on the store's machine)."}
 	var entry := server_store.set_store(id, clean, key if clean != "" else "")
 	if entry.is_empty():
@@ -1575,7 +1757,7 @@ func set_server_hub(id: String, url: String, key: String) -> Dictionary:
 		if check["level"] == ServerAddress.Level.REFUSED:
 			return {"ok": false, "message": str(check["message"])}
 		clean = str(check["url"])
-		if key.strip_edges() == "":
+		if key.strip_edges() == "" and not ServerExtras.same_origin(str(server_store.find(id).get("url", "")), clean):
 			return {"ok": false, "message": "The hub needs its key (SESSION_HUB_API_KEY on the hub's machine)."}
 	var entry := server_store.set_hub(id, clean, key if clean != "" else "")
 	if entry.is_empty():

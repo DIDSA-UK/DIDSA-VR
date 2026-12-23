@@ -24,7 +24,7 @@ const BACKOFF: Array[float] = [1.0, 2.0, 4.0, 8.0, 10.0]
 const SEND_RATE := 55.0 ## messages a second this client sends at most (the hub's limit is 60 averaged over 5 s); presence and poses are the ones dropped
 const DROPPABLE: Array[String] = ["presence", "poses"]
 const REFUSED_JOIN := "The hub would not let you in: no session has that code, the presenter has locked it, or it is full. Check the code and try again."
-const REFUSED_HOST := "The hub would not host this session: its key may be wrong, or it may be full."
+const REFUSED_HOST := "The hub would not host this session: its key may be wrong, or it may be full. A hub with its own key (SESSION_HUB_API_KEY) takes it under Servers > Advanced > Hub."
 const REFUSED_LIVE := "The hub closed the connection: it refused something this device sent (too many messages, or one that was too big)."
 
 signal state_changed(state: int)
@@ -415,7 +415,7 @@ func _transport_lost(why: String) -> void:
 		return
 	if resume_token == "" or _first_connect and state != State.RECONNECTING:
 		var hint: String = ServerProbe.NO_INTERNET_HINT if OS.get_name() == "Android" and _first_connect else ""
-		var refused := "" if was_open else (" A hub refuses a host whose key is wrong before it answers: check the hub key (Servers), and the address." if str(_first.get("t", "")) == "host" else "")
+		var refused := "" if was_open else (" A hub refuses a host whose key is wrong before it answers: if it has its own key (SESSION_HUB_API_KEY), type it under Servers > Advanced > Hub, and check the address." if str(_first.get("t", "")) == "host" else "")
 		_fail("connect_failed", "Could not reach the session hub. %s%s%s" % [why, refused, hint])
 		return
 	if state != State.RECONNECTING:

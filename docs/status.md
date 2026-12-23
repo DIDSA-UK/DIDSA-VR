@@ -502,3 +502,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Verified:** `tests/ci.sh` (7337 SMOKE lines, no failures). **Not verified:** nothing run on a headset or against a shared backend document that gained Parts from another client.
 - **Changed 19 Dec 2026 (owner's decision):** a save that leaves Parts outside the assembly marks the document clean (it used to stay dirty). Deleting a component
   leaves its Part in the backend session, so every later save reported unsaved changes. Matches DIDSA-CAD. Not run: no Godot in that session (a one-line condition in `main.gd`).
+
+## 2026-12-23: One server: one address, one key (DIDSA-CAD `docs/slicer-worker-briefs.md` H2)
+
+- **Built:** `scripts/landing/server_extras.gd` (the rules), `main.find_extras()`, the Servers page (one address and key, a line per server, Relay / Hub / Store behind **Advanced**), pairing again keeps a known
+  server's extras. How it works: `docs/servers.md`, "One address, one key". A saved store address is never changed by itself, so its folder and unsent changes stay.
+- **Verified:** `tests/ci.sh` (7481 SMOKE lines, no failures); `tests/ci_one_server.sh` against DIDSA-CAD's `docker compose` (main at `ea9a247`), with the store on the server's key and on its own.
+- **Not verified:** a headset, a tunnel, a Pi; the browser relay live (its image could not be built where this was done). Moving existing projects to the new address is H3.

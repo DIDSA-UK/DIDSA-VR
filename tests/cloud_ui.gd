@@ -185,6 +185,8 @@ func _initialize() -> void:
 	var launcher = main.landing.launcher
 	launcher.show_page("servers")
 	await _frames(3)
+	launcher._body.find_child("FormAdvanced", true, false).pressed.emit() # the store's address and key are behind Advanced
+	await _frames(3)
 	var servers_text := "\n".join(_texts(launcher._body))
 	_check("Server projects are copied to" in servers_text and "This device is called: Quest 3" in servers_text and "Project store address (optional)" in servers_text and "Project store key" in servers_text, "the Servers page shows where server projects are copied, this device's name, and the store's address and key fields")
 	# --- S4: the Servers page's space controls, and the Continue tile's picture

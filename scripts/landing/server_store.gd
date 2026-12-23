@@ -6,6 +6,7 @@ extends RefCounted
 ## The file is plain text with the API key in it, in the app's private storage. To pre-load a headset without typing, write this file (see
 ## docs/servers.md, "Pre-loading a headset").
 
+const ServerExtras := preload("res://scripts/landing/server_extras.gd")
 const PATH := "user://servers.cfg"
 const PATH_ENV := "DIDSA_SERVERS_PATH" ## set to read and write a different file (tests/run_all.sh does, so a test run never touches the real one)
 const MAX_SERVERS := 12
@@ -86,9 +87,15 @@ func add(fields: Dictionary, make_current: bool = false) -> Dictionary:
 			return {}
 		entry = {"id": _new_id()}
 		servers.append(entry)
+	var extra_fields: Array = ServerExtras.URL_FIELDS.values() + ServerExtras.KEY_FIELDS.values()
 	for field in FIELDS:
-		if fields.has(field) or not entry.has(field):
+		if field in extra_fields:
+			if not entry.has(field):
+				entry[field] = ""
+		elif fields.has(field) or not entry.has(field):
 			entry[field] = str(fields.get(field, "")).strip_edges()
+	for kind in ServerExtras.KINDS:
+		_merge_extra(entry, fields, ServerExtras.URL_FIELDS[kind], ServerExtras.KEY_FIELDS[kind])
 	entry["url"] = url
 	entry["store_url"] = normalise_url(str(entry.get("store_url", "")))
 	if str(entry["name"]) == "":
@@ -97,6 +104,31 @@ func add(fields: Dictionary, make_current: bool = false) -> Dictionary:
 		current_id = str(entry["id"])
 	save_to_disk()
 	return entry
+
+
+func _merge_extra(entry: Dictionary, fields: Dictionary, url_field: String, key_field: String) -> void:
+	## A server that is already known keeps the extras it has when what is added does not mention them (a pairing code with only an address and a key).
+	## A new address takes the key that came with it, never the old address's one.
+	var url := normalise_url(str(fields.get(url_field, "")))
+	var key := str(fields.get(key_field, "")).strip_edges()
+	if url == "":
+		if key != "":
+			entry[key_field] = key
+	elif url != str(entry[url_field]):
+		entry[url_field] = url
+		entry[key_field] = key
+	elif key != "":
+		entry[key_field] = key
+
+
+func set_found(id: String, kind: String, url: String) -> void:
+	## Keeps where the server said an extra is (the address only: the server's key is never saved as an extra's). Never replaces a saved one. Saves.
+	var entry := find(id)
+	var field: String = ServerExtras.URL_FIELDS[kind]
+	if entry.is_empty() or str(entry.get(field, "")) != "":
+		return
+	entry[field] = normalise_url(url)
+	save_to_disk()
 
 
 func set_relay(id: String, relay_url: String, relay_api_key: String) -> Dictionary:

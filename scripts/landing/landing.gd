@@ -89,6 +89,7 @@ func setup(p_main: Node, left: XRController3D, right: XRController3D, camera: XR
 	camera.get_parent().add_child.call_deferred(reticle) # marker poses are in the origin's space; deferred: the origin may still be setting up its children
 	main.status_changed.connect(launcher.set_status)
 	main.server_changed.connect(_on_server_changed)
+	main.extras_changed.connect(func() -> void: launcher.on_extras_changed())
 
 
 func _on_server_changed() -> void:

@@ -1,6 +1,7 @@
 # Servers
 
-Which DIDSA-CAD server the headset talks to, how to add one, and how to load one without typing. Scope: [`landing-scope.md`](landing-scope.md)
+Which DIDSA-CAD server the headset talks to, how to add one, and how to load one without typing. A server needs **one address and one key**; storage, live
+sessions and the VR browser are found from it ([below](#one-address-one-key)). Scope: [`landing-scope.md`](landing-scope.md)
 ("Adding a server", steps L4 to L6). Code: `scripts/landing/server_store.gd`, `server_address.gd`, `server_probe.gd`, and the Servers page of
 `launcher_window.gd`; switching is `main.gd` (`switch_server`, `add_server`, `forget_server`).
 
@@ -30,13 +31,40 @@ api_key="..."
 ```
 
 `name`, `url` and `api_key` are what matter (`url` and `api_key` are required; an entry without both is ignored). `current` is the id of the
-server used at start. `store_url` and `store_key` are the **project store** (below). `document_session`, `relay_url` and `relay_api_key` are optional (a fixed document session id; the Browser window's relay, a
-`ws://` or `wss://` address: see [Setting up the Browser](#setting-up-the-browser-the-browser-relay)).
-At most 12 servers.
+server used at start. The rest is optional: `store_url` / `store_key` (the **project store**), `hub_url` / `hub_key` (the **session hub**), `relay_url` / `relay_api_key`
+(the Browser window's **relay**, a `ws://` or `wss://` address) and `document_session` (a fixed document session id). An address the headset found for itself is written
+here with an empty key, which means "the server's". At most 12 servers.
 
 `res://secrets.cfg` (developer machines; never in an APK) is read first and wins at start: it is listed as **From secrets.cfg**, read-only, and is
 never written into `servers.cfg`. Another server can be used meanwhile (and secrets.cfg switched back to) without a restart, but the next start is on
 secrets.cfg again.
+
+## One address, one key
+
+`scripts/landing/server_extras.gd`. The rules are shared with DIDSA CAD (DIDSA-CAD `docs/slicer-worker-briefs.md`, "How an app finds the extras"; the server side
+is its `docs/one-server-scope.md`). When a server is used, the headset asks its `/health` what it offers: `services` (paths on the server's own address, such as
+`/store`) and the older `project_store` / `session_hub` fields (complete addresses, which come first).
+
+1. **What is saved wins.** An address already saved for an extra, typed or found earlier, is never changed or replaced by itself. So a headset set up with the store at
+   `http://pi:8200` keeps that address, and with it the folder of local copies and anything not yet sent, although the server now also offers `http://pi:8000/store`.
+2. **Nothing saved, and the server offers it:** the address is the server's address plus the path (`ws://` or `wss://` for the hub and the relay). It is saved once
+   there is a key for it.
+3. **The key** is the extra's own if one is saved, else the server's, **only when the extra is at the server's own scheme, host and port**. The server's key is never
+   sent anywhere else. No extra's key is sent to an address the headset [would not accept](#which-addresses-are-accepted) (only a hand-written `servers.cfg`
+   or `secrets.cfg` can hold one; the server's line then says "address not allowed"). Loopback is let through beside a server on the same machine (a desktop
+   preview). The server's own address is used as written.
+4. A path that is not `/` plus letters, digits, dashes or underscores is ignored.
+5. **Refused (401):** the Servers page says the extra needs its own key; it is typed under **Advanced**. It is not asked again until something changes (the store's
+   sync timer also stops asking).
+6. An **older server** (no `services`) behaves as before. An extra switched off later, or a server that does not answer, deletes nothing.
+7. **Pairing again** with a saved server keeps the extras it has when the code does not mention them. A code that names a different address for one takes that
+   address and the code's key, never the old address's key.
+
+Under each server the page says what there is: "Storage on, Live sessions on, VR browser off on this server" ("needs its own key"; nothing for an older server).
+
+**Forgetting a found address:** **Remove store** (hub, relay) clears what is saved; if the server offers its own, that is taken up again at once. **A server that
+moves its hub** (a new `SESSION_HUB_URL`) needs **Remove hub** once, because a found address is kept like a typed one. Changing a saved store's address to the new
+one for the same store is not offered yet (moving existing projects is later work): the headset would treat it as another store, with another folder.
 
 ## Using the Servers page
 
@@ -47,10 +75,11 @@ Landing > **Servers** (or tap the connection pill at the top of the launcher):
   glb stays. **Use no server** goes offline (the demo models still work).
 - **Test** asks `GET <address>/health` with the key and says what the answer means (works, key refused, no answer, certificate, error number).
 - **Forget** removes it from the list and the file. The one in use goes offline first.
-- **Relay** opens that server's **Browser relay** form under its row: the relay's address (`ws://` or `wss://`) and its own key, then **Save relay**
-  (the row then reads **Relay on**; **Remove relay** clears it). See [Setting up the Browser](#setting-up-the-browser-the-browser-relay).
+- **Advanced** shows **Relay**, **Hub** and **Store** for that server: separate addresses and keys, each in its own form (**Save** / **Remove**; the button then reads
+  **Relay on** and so on). It is closed for a server that needs nothing but its address and key, and open by itself where something typed is in use or a key is
+  missing. A form for the server in use starts with the address the server offers, so only a key need be typed.
 - **Add a server by typing:** Name, Address, Key on the full keyboard, then **Test these** and **Save and use**. The address is checked first (below).
-  The key is shown as dots.
+  The key is shown as dots. **Advanced** there has the store's separate address and key.
 - **Scan a QR code:** see [Scanning](#scanning-a-qr-code).
 
 ### Which addresses are accepted
@@ -69,14 +98,15 @@ The same rules as DIDSA-CAD's pairing checks (`client/lib/vr_pairing/headset_pai
 
 ## The project store (server projects)
 
-Server projects (`docs/server-projects.md`) live on DIDSA-CAD's **project store** (`project-store/` there), a service with its own address (port 8200 by default)
-and its own key (`PROJECT_STORE_API_KEY`), not the CAD key. Give the headset both in any of these ways:
+Server projects (`docs/server-projects.md`) live on DIDSA-CAD's **project store** (`project-store/` there). With storage on at the server (`DIDSA_STORAGE=on` in its
+`.env`) there is nothing to give the headset. A store somewhere else (or at its old port 8200, which still works), or one with its own key (`PROJECT_STORE_API_KEY`),
+is given in any of these ways:
 
 - **Scan the QR code** DIDSA-CAD shows (Connect a VR headset) once it writes `p=<store address>` and `pk=<store key>`; the card then lists "Project store: ...". (`s` is
   the document session; the store does not use it.) A code without them still pairs. The flat app's screen does not write them yet (`docs/server-projects.md`, "What
   DIDSA-CAD needs").
-- **Type them** under Servers: the two optional fields in the add form, or **Store** on a saved server (like **Relay**): the address goes through the same rules as a
-  server's (plain `http://` only on a local network) and the store needs its key.
+- **Type them** under Servers, **Advanced**: in the add form, or **Store** on a saved server: the address goes through the same rules as a server's (plain `http://`
+  only on a local network); a store away from the server's address needs its key.
 - **`secrets.cfg`** `[project_store] url= api_key=` (developer override).
 - **Pre-load** `store_url` and `store_key` in `servers.cfg`.
 
@@ -85,17 +115,18 @@ called** to the store (a name you can change; default from the platform, e.g. th
 
 ## The session hub (live sessions)
 
-Only **hosting** a live session needs it (`docs/live-sessions.md`); joining needs nothing, the join code carries the hub. **Hub** on a saved server's row opens a form: the hub's address
-(`wss://` anywhere, plain `ws://` only to a local-network address; `/ws` is added for you and a trailing one dropped) and its own key (`SESSION_HUB_API_KEY`, not the CAD key); **Save hub** (the
-row then reads **Hub on**; **Remove hub** clears it). It is kept with the server in `servers.cfg` (`hub_url`, `hub_key`). The same two values come from a pairing code (`h`, `hk`, written by
-DIDSA-CAD's Connect a VR headset when the flat app has the hub set) and from `secrets.cfg`'s `[session_hub]` (`url`, `api_key`). If none is saved the backend's `/health` may advertise an address
-(`session_hub`); the key still has to be set. `DIDSA_SESSION_ALLOW_LOOPBACK=1` lets a desktop preview use a hub on the same PC.
+Only **hosting** a live session needs it (`docs/live-sessions.md`); joining needs nothing, the join code carries the hub. With live sessions on at the server
+(`DIDSA_SESSIONS=on`) there is nothing to type. For a hub somewhere else, or with its own key (`SESSION_HUB_API_KEY`), **Advanced > Hub** on a saved server's row takes
+its address (`wss://` anywhere, plain `ws://` only to a local-network address; `/ws` is added for you and a trailing one dropped) and key, kept with the server in
+`servers.cfg` (`hub_url`, `hub_key`). The same two values come from a pairing code (`h`, `hk`) and from `secrets.cfg`'s `[session_hub]` (`url`, `api_key`).
+`DIDSA_SESSION_ALLOW_LOOPBACK=1` lets a desktop preview use a hub on the same PC.
 
 ## Setting up the Browser (the browser relay)
 
 The Browser window (wrist tablet > Windows > Browser) does not talk to the CAD backend. It shows a real Chromium tab running in a second service,
 **browser-relay** (DIDSA-CAD `browser-relay/`, its README has the design), which streams the page to the headset over a WebSocket. Without a relay the
-window says *No browser relay set for this server*.
+window says *No browser relay set for this server*. With the VR browser on at the server (`DIDSA_BROWSER=on`) the headset finds it and nothing below is needed:
+the steps are for a relay run on its own, at its own address or with its own key.
 
 **1. Run the relay** on the same computer or Pi as the backend (Docker; from the DIDSA-CAD repo root):
 
@@ -115,7 +146,7 @@ Ubuntu's `chromium-browser` is a snap wrapper that does not run in a container.
 
 - **Pairing code:** in the flat app, File > **Connect a VR headset...** > **Browser relay (optional)**: the address (`ws://<server-ip>:8100`, or
   `wss://` behind an https tunnel) and the relay key, **Save relay and check again**, then scan the code. The headset's card lists *Browser relay*.
-- **On the headset:** Landing > **Servers** > **Relay** on the server's row, type both, **Save relay**.
+- **On the headset:** Landing > **Servers** > **Advanced** > **Relay** on the server's row, type both, **Save relay**.
 
 The address is the base only: the app adds `/ws`. An `http(s)://` address is taken as `ws(s)://`. The same rules as a server's address apply:
 plain `ws://` only on your own network.
@@ -144,7 +175,7 @@ on the headset and correct this paragraph. The app reads the file at start, so r
 ## Scanning a QR code
 
 DIDSA-CAD shows the code (File > **Connect a VR headset...**, or the connection screen's **Connect a VR headset**): `didsa-vr:1?n=<name>&u=<url>&k=<key>`
-(plus `&r=<relay>&rk=<relay key>` when a Browser relay is set there),
+(plus `&r=<relay>&rk=<relay key>`, `p` / `pk` and `h` / `hk` for extras typed there by hand; a code with only the address and key is complete),
 format and checks in DIDSA-CAD's `docs/vr-headset-pairing.md`. The headset reads it with **OpenXR marker tracking, which is in Godot's core**: the
 runtime finds and decodes the code and Godot hands over an `OpenXRMarkerTracker` whose marker data is the text. No camera access, no decoder, no addon.
 
@@ -190,6 +221,8 @@ does not work, route B (the Passthrough Camera API with a QR decoder in a small 
 
 ## Tests
 
+`tests/server_extras.gd` (one address and one key: the key rule, finding, what is saved wins, an old store on port 8200, a refused key, pairing again),
+`tests/e2e_one_server.gd` through `tests/ci_one_server.sh` (the same on DIDSA-CAD's real `docker compose`),
 `tests/servers.gd` (the store, the address rules, switching and forgetting, the unload, secrets.cfg, a hand-written file, the Servers page) and
 `tests/qr_scanner.gd`, `tests/scan_page.gd` (the scanner and the Scan page, with codes fed in by hand), `tests/pairing_payload.gd` (the code's format) and `tests/pairing_flow.gd` (Connect, Save anyway, Cancel), and
 `tests/server_probe.gd` (the Test button against a stub `/health` server, `tests/helpers/stub_health_server.py`, needs `python3`) and, against a **real DIDSA-CAD

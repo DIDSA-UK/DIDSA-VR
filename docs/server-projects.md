@@ -68,8 +68,9 @@ and the file it names is fetched. `native_compose.gd` then runs on the mirror un
 | Wrist tablet > Files > **Server projects** | The store's projects with a state symbol each (tick = synced, up arrow = to send, plain cloud = on the server only, slash = not connected, mark = clash) and the count in words; a project's files, its clashes (Keep mine / Take theirs / Save mine as a copy), refused saves (Keep local only), unsent saves with no file, kept copies (Put back as a file); Sync now, Refresh, New project. |
 | Files > Models | One line pointing there, with what is waiting. |
 | Landing | A row "Waiting to sync" / "Clash to settle" with the words, which opens Files > Server projects. Built from the saved state, no network. |
-| Launcher > Servers | Project store address and key (in the add form and per saved server, **Store**); where server projects are copied (and why not Documents); this device's name. |
-| Pairing | The QR code's `p=<store address>` and `pk=<store key>` (not `s` / `sk`: `s` is the document session). The card says "Project store: ...". An older headset ignores both; `pairing_payload.gd` ignored unknown keys already. |
+| Launcher > Servers | The store is found from the server's one address and key when storage is on there (`docs/servers.md`, "One address, one key"). A separate address and key are under **Advanced** (in the add form, and **Store** on a saved server); where server projects are copied (and why not Documents); this device's name. |
+| Pairing | The QR code's `p=<store address>` and `pk=<store key>` (not `s` / `sk`: `s` is the document session), only for a store typed by hand or away from the server's address. The card says "Project store: ...". A known server paired again without them keeps the store it has. |
+| Which address names the project | The local copy's folder is `<store host>_<port>` and its sync state is kept under the store's whole address, so **a saved store address is never changed by itself**: a headset set up with `http://pi:8200` keeps it, with its folder and unsent changes, when the server also offers `http://pi:8000/store`. |
 | `secrets.cfg` | Optional `[project_store] url= api_key=` (developer override, like `[browser_relay]`). |
 
 `scripts/cloud/`: `cloud_paths.gd` (where), `cloud_files.gd`, `cloud_state.gd` (private state), `cloud_store_client.gd` (the API, every status as a `kind`),

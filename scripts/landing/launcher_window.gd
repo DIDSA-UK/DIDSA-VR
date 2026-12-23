@@ -11,6 +11,7 @@ const FolderChooser := preload("res://scripts/ui/folder_chooser.gd")
 const ProjectFolder := preload("res://scripts/project_folder.gd")
 const PairingPayload := preload("res://scripts/landing/pairing_payload.gd")
 const ServerAddress := preload("res://scripts/landing/server_address.gd")
+const ServerExtras := preload("res://scripts/landing/server_extras.gd")
 const StorageProbe := preload("res://scripts/storage_probe.gd")
 const SessionProtocol := preload("res://scripts/session/session_protocol.gd")
 const QrEncoder := preload("res://scripts/session/qr_encoder.gd")
@@ -42,6 +43,9 @@ var _scan_restore_scene := ""
 var launcher_panel_size := Vector2(0.88, 0.66) ## metres (the landing deck sets its own in _init)
 var launcher_viewport_size := Vector2i(880, 660)
 var _form := {"name": "", "url": "https://", "api_key": "", "store_url": "", "store_key": ""} ## the typed-server form: kept while the page redraws
+var _form_advanced := false ## the add form's separate store address and key are shown
+var _advanced := {} ## server id -> whether its Advanced row (Relay, Hub, Store) is shown, once the user has said
+var _test_text := "" ## what the last Test or Connect said, kept while the Servers page redraws
 var _store_for := "" ## the saved server whose project store is being typed ("" = none): its form shows under the list
 var _store_form := {"store_url": "", "store_key": ""}
 var _store_note := "" ## what the last project store Save said
@@ -138,6 +142,10 @@ func show_page(name: String) -> void:
 		name = "session" # an observer has no files, servers or models of its own (scope section 3): the pill and every such page lead to the session
 	if page == "scan" and name != "scan":
 		_leave_scan()
+	if page != name:
+		_test_text = ""
+		if name in ["servers", "host"] and main.server_health.is_empty():
+			main.find_extras.call_deferred() # the server may not have answered when the app started
 	page = name
 	if _body == null:
 		return
@@ -329,9 +337,17 @@ func _build_servers() -> void:
 	_server_result.name = "TestResult"
 	_server_result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_server_result.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_server_result.text = _test_text
 	_body.add_child(_server_result)
 	for entry in main.server_entries():
 		_body.add_child(_server_row(entry))
+		var extras: String = main.extras_line(entry)
+		if extras != "":
+			var found := _hint(extras)
+			found.name = "Extras_" + str(entry["id"])
+			_body.add_child(found)
+		if not entry.get("readonly", false) and _advanced_shown(entry):
+			_body.add_child(_advanced_row(entry))
 		if str(entry["id"]) == _relay_for and not entry.get("readonly", false):
 			_build_relay_form(entry)
 		if str(entry["id"]) == _store_for and not entry.get("readonly", false):
@@ -342,10 +358,20 @@ func _build_servers() -> void:
 		_body.add_child(_action("Use no server (offline, demo models only)", func() -> void:
 			main.switch_server("")
 			show_page("servers"), 0))
-	_body.add_child(_hint("Add a server. Point the headset at the QR code DIDSA-CAD shows (Connect a VR headset), or type it."))
+	_body.add_child(_hint("Add a server: one address and one key. Point the headset at the QR code DIDSA-CAD shows (Connect a VR headset), or type them. Storage, live sessions and the VR browser are found from the server."))
 	_body.add_child(_scan_button())
-	for field in [["name", "Name"], ["url", "Address"], ["api_key", "Key"], ["store_url", "Project store address (optional)"], ["store_key", "Project store key"]]:
+	for field in [["name", "Name"], ["url", "Address"], ["api_key", "Key"]]:
 		_body.add_child(_form_button(field[0], field[1]))
+	var typed_store := str(_form.get("store_url", "")) not in ["", "https://"]
+	var advanced := _action("Advanced: separate store address and key" if not (_form_advanced or typed_store) else "Hide advanced", func() -> void:
+		_form_advanced = not _form_advanced
+		show_page("servers"), 0)
+	advanced.name = "FormAdvanced"
+	advanced.disabled = typed_store # what is typed is in use, so it stays in sight
+	_body.add_child(advanced)
+	if _form_advanced or typed_store:
+		for field in [["store_url", "Project store address (optional)"], ["store_key", "Project store key"]]:
+			_body.add_child(_form_button(field[0], field[1]))
 	var check := ServerAddress.check(str(_form["url"])) if str(_form["url"]) not in ["", "https://"] else {}
 	if not check.is_empty():
 		var note := _hint(check["message"])
@@ -397,39 +423,81 @@ func _server_row(entry: Dictionary) -> Control:
 			show_page("servers"), 120)
 	use.disabled = entry["current"]
 	box.add_child(use)
-	box.add_child(_action("Test", func() -> void: _run_test(str(entry["url"]), str(entry["api_key"])), 100))
+	box.add_child(_action("Test", func() -> void:
+		_run_test(str(entry["url"]), str(entry["api_key"]))
+		if entry["current"]:
+			main.find_extras(), 100))
 	if not entry.get("readonly", false):
-		var relay := _action("Relay on" if str(entry.get("relay_url", "")) != "" else "Relay", func() -> void:
-			_relay_for = "" if _relay_for == str(entry["id"]) else str(entry["id"])
-			_relay_form = {"relay_url": str(entry.get("relay_url", "")), "relay_api_key": str(entry.get("relay_api_key", ""))}
-			if _relay_form["relay_url"] == "":
-				_relay_form["relay_url"] = "ws://"
-			_relay_note = ""
-			show_page("servers"), 110)
-		relay.name = "Relay_" + str(entry["id"])
-		box.add_child(relay)
-		var hub := _action("Hub on" if str(entry.get("hub_url", "")) != "" else "Hub", func() -> void:
-			_hub_for = "" if _hub_for == str(entry["id"]) else str(entry["id"])
-			_hub_form = {"hub_url": str(entry.get("hub_url", "")), "hub_key": str(entry.get("hub_key", ""))}
-			if _hub_form["hub_url"] == "":
-				_hub_form["hub_url"] = "wss://"
-			_hub_note = ""
-			show_page("servers"), 90)
-		hub.name = "Hub_" + str(entry["id"])
-		box.add_child(hub)
-		var store := _action("Store on" if str(entry.get("store_url", "")) != "" else "Store", func() -> void:
-			_store_for = "" if _store_for == str(entry["id"]) else str(entry["id"])
-			_store_form = {"store_url": str(entry.get("store_url", "")), "store_key": str(entry.get("store_key", ""))}
-			if _store_form["store_url"] == "":
-				_store_form["store_url"] = "https://"
-			_store_note = ""
-			show_page("servers"), 110)
-		store.name = "Store_" + str(entry["id"])
-		box.add_child(store)
+		var advanced := _action("Advanced", func() -> void:
+			_advanced[str(entry["id"])] = not _advanced_shown(entry)
+			if not _advanced[str(entry["id"])]:
+				_relay_for = "" if _relay_for == str(entry["id"]) else _relay_for
+				_hub_for = "" if _hub_for == str(entry["id"]) else _hub_for
+				_store_for = "" if _store_for == str(entry["id"]) else _store_for
+			show_page("servers"), 130)
+		advanced.name = "Advanced_" + str(entry["id"])
+		box.add_child(advanced)
 		box.add_child(_action("Forget", func() -> void:
 			if main.forget_server(str(entry["id"])):
 				show_page("servers"), 110))
 	return box
+
+
+func _advanced_shown(entry: Dictionary) -> bool:
+	## The Advanced row is closed for a server that needs nothing but its address and key; it opens by itself when an extra typed by hand is in use
+	## or one needs its own key.
+	var id := str(entry["id"])
+	if _advanced.has(id):
+		return _advanced[id]
+	for kind in ServerExtras.KINDS:
+		var url := str(entry.get(ServerExtras.URL_FIELDS[kind], ""))
+		if url != "" and (not ServerExtras.same_origin(str(entry["url"]), url) or str(entry.get(ServerExtras.KEY_FIELDS[kind], "")) != ""):
+			return true
+	return "needs its own key" in main.extras_line(entry)
+
+
+func _advanced_row(entry: Dictionary) -> Control:
+	var box := HBoxContainer.new()
+	box.name = "AdvancedRow_" + str(entry["id"])
+	box.add_theme_constant_override("separation", 8)
+	var note := _hint("Separate addresses and keys:")
+	box.add_child(note)
+	var relay := _action("Relay on" if str(entry.get("relay_url", "")) != "" else "Relay", func() -> void:
+		_relay_for = "" if _relay_for == str(entry["id"]) else str(entry["id"])
+		_relay_form = {"relay_url": _form_address(entry, "relay"), "relay_api_key": str(entry.get("relay_api_key", ""))}
+		if _relay_form["relay_url"] == "":
+			_relay_form["relay_url"] = "ws://"
+		_relay_note = ""
+		show_page("servers"), 110)
+	relay.name = "Relay_" + str(entry["id"])
+	box.add_child(relay)
+	var hub := _action("Hub on" if str(entry.get("hub_url", "")) != "" else "Hub", func() -> void:
+		_hub_for = "" if _hub_for == str(entry["id"]) else str(entry["id"])
+		_hub_form = {"hub_url": _form_address(entry, "hub"), "hub_key": str(entry.get("hub_key", ""))}
+		if _hub_form["hub_url"] == "":
+			_hub_form["hub_url"] = "wss://"
+		_hub_note = ""
+		show_page("servers"), 90)
+	hub.name = "Hub_" + str(entry["id"])
+	box.add_child(hub)
+	var store := _action("Store on" if str(entry.get("store_url", "")) != "" else "Store", func() -> void:
+		_store_for = "" if _store_for == str(entry["id"]) else str(entry["id"])
+		_store_form = {"store_url": _form_address(entry, "store"), "store_key": str(entry.get("store_key", ""))}
+		if _store_form["store_url"] == "":
+			_store_form["store_url"] = "https://"
+		_store_note = ""
+		show_page("servers"), 110)
+	store.name = "Store_" + str(entry["id"])
+	box.add_child(store)
+	return box
+
+
+func _form_address(entry: Dictionary, kind: String) -> String:
+	## What an extra's form starts with: the saved address, else (for the server in use) where the server says it is.
+	var saved := str(entry.get(ServerExtras.URL_FIELDS[kind], ""))
+	if saved == "" and entry["current"]:
+		return ServerExtras.offered(kind, str(entry["url"]), main.server_health, main.session.allow_loopback)
+	return saved
 
 
 func _build_relay_form(entry: Dictionary) -> void:
@@ -437,7 +505,7 @@ func _build_relay_form(entry: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	box.name = "RelayForm"
 	_body.add_child(box)
-	box.add_child(_hint("Browser relay for %s: the Browser window's own service (port 8100 by default), with its own key, not the CAD key." % entry["name"]))
+	box.add_child(_hint("Browser relay for %s: the Browser window's own service (port 8100 by default). The server's own address and key are used when it offers one; fill this in for a relay somewhere else, or with its own key." % entry["name"]))
 	for field in [["relay_url", "Relay address"], ["relay_api_key", "Relay key"]]:
 		var value := str(_relay_form[field[0]])
 		var shown := ("set, %d characters (hidden)" % value.length() if value != "" else "") if field[0] == "relay_api_key" else value
@@ -483,7 +551,7 @@ func _build_hub_form(entry: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	box.name = "HubForm"
 	_body.add_child(box)
-	box.add_child(_hint("Session hub for %s: the service that runs live sessions (port 8300 by default), with its own key (SESSION_HUB_API_KEY), not the CAD key. Only needed to HOST a session." % entry["name"]))
+	box.add_child(_hint("Session hub for %s: the service that runs live sessions (port 8300 by default). The server's own address and key are used when it offers one; fill this in for a hub somewhere else, or with its own key (SESSION_HUB_API_KEY). Only needed to HOST a session." % entry["name"]))
 	for field in [["hub_url", "Hub address"], ["hub_key", "Hub key"]]:
 		var value := str(_hub_form[field[0]])
 		var shown := ("set, %d characters (hidden)" % value.length() if value != "" else "") if field[0] == "hub_key" else value
@@ -529,7 +597,7 @@ func _build_store_form(entry: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	box.name = "StoreForm"
 	_body.add_child(box)
-	box.add_child(_hint("Project store for %s: the service that keeps your server projects (port 8200 by default), with its own key (PROJECT_STORE_API_KEY), not the CAD key." % entry["name"]))
+	box.add_child(_hint("Project store for %s: the service that keeps your server projects (port 8200 by default). The server's own address and key are used when it offers one; fill this in for a store somewhere else, or with its own key (PROJECT_STORE_API_KEY)." % entry["name"]))
 	for field in [["store_url", "Store address"], ["store_key", "Store key"]]:
 		var value := str(_store_form[field[0]])
 		var shown := ("set, %d characters (hidden)" % value.length() if value != "" else "") if field[0] == "store_key" else value
@@ -577,7 +645,7 @@ func _build_store_info() -> void:
 	if cloud.is_configured():
 		lines.append("Project store: %s" % cloud.store_url)
 	else:
-		lines.append("No project store for the server in use: add one with Store (saved servers) or in the form above, or scan DIDSA-CAD's code.")
+		lines.append("No project store for the server in use: turn storage on at the server, or add one with Advanced > Store (saved servers) or in the form above.")
 	var root: Dictionary = cloud.root_info()
 	lines.append("Server projects are copied to %s" % (ProjectSettings.globalize_path(str(root["path"])) if str(root["path"]).begins_with("user://") else str(root["path"])))
 	if bool(root["fallback"]):
@@ -655,11 +723,24 @@ func _form_button(field: String, title: String) -> Button:
 
 
 func _run_test(url: String, key: String) -> void:
-	if _server_result != null:
-		_server_result.text = "Testing %s ..." % url
+	_say_test("Testing %s ..." % url)
 	var result: Dictionary = await main.test_server(url, key)
+	_say_test(("OK: " if result["ok"] else "Not working: ") + str(result["message"]))
+
+
+func _say_test(text: String) -> void:
+	_test_text = text
 	if _server_result != null and is_instance_valid(_server_result):
-		_server_result.text = ("OK: " if result["ok"] else "Not working: ") + str(result["message"])
+		_server_result.text = text
+
+
+func on_extras_changed() -> void:
+	## The server answered: the pages that say what it offers redraw, keeping their place.
+	if page not in ["servers", "host"]:
+		return
+	var at := _scroll.scroll_vertical
+	show_page(page)
+	_scroll.set_deferred("scroll_vertical", at)
 
 
 func _test_form() -> void:
@@ -674,7 +755,7 @@ func _save_form() -> void:
 	if not store_check.is_empty() and store_check["level"] == ServerAddress.Level.REFUSED:
 		main.say("The project store address is not allowed: %s" % store_check["message"])
 		return
-	if not store_check.is_empty() and str(_form.get("store_key", "")) == "":
+	if not store_check.is_empty() and str(_form.get("store_key", "")) == "" and not ServerExtras.same_origin(str(check["url"]), str(store_check["url"])):
 		main.say("The project store needs its key too (PROJECT_STORE_API_KEY).")
 		return
 	var entry: Dictionary = main.add_server({"name": _form["name"], "url": check["url"], "api_key": _form["api_key"],
@@ -683,6 +764,7 @@ func _save_form() -> void:
 		main.say("Couldn't save that server (is the list full?).")
 		return
 	_form = {"name": "", "url": "https://", "api_key": "", "store_url": "", "store_key": ""}
+	_form_advanced = false
 	show_page("servers")
 
 
@@ -828,18 +910,24 @@ func _refresh_card() -> void:
 	checks.add_child(_check_row(true, "API key received (%d characters, kept hidden)" % str(_pending["api_key"]).length()))
 	if str(_pending.get("document_session", "")) != "":
 		checks.add_child(_check_row(true, "Document session included"))
-	if str(_pending.get("store_url", "")) != "":
-		checks.add_child(_check_row(str(_pending.get("store_api_key", "")) != "", "Project store: %s" % _pending["store_url"] + ("" if str(_pending.get("store_api_key", "")) != "" else " (no key: server projects will not connect)")))
-	if str(_pending.get("hub_url", "")) != "":
-		checks.add_child(_check_row(str(_pending.get("hub_api_key", "")) != "", "Session hub: %s" % _pending["hub_url"] + ("" if str(_pending.get("hub_api_key", "")) != "" else " (no key: Host Session will not connect)")))
-	if str(_pending.get("relay_url", "")) != "":
-		checks.add_child(_check_row(str(_pending.get("relay_api_key", "")) != "", "Browser relay: %s" % _pending["relay_url"] + ("" if str(_pending.get("relay_api_key", "")) != "" else " (no key: the Browser will not connect)")))
+	for extra in [["store", "store_url", "store_api_key", "Project store", "server projects"], ["hub", "hub_url", "hub_api_key", "Session hub", "Host Session"], ["relay", "relay_url", "relay_api_key", "Browser relay", "the Browser"]]:
+		var url := str(_pending.get(extra[1], ""))
+		if url == "":
+			continue
+		var has_key := str(_pending.get(extra[2], "")) != ""
+		var borrowed := not has_key and ServerExtras.same_origin(str(_pending["url"]), url)
+		var note := "" if has_key else (" (uses the server's key)" if borrowed else " (no key: %s will not connect)" % extra[4])
+		checks.add_child(_check_row(has_key or borrowed, "%s: %s%s" % [extra[3], url, note]))
 	_scan_card.add_child(checks)
 	var detail := _hint(str(_pending["url"]) + ("\n" + str(_pending["warning"]) if _pending["warning"] != "" else ""))
 	detail.name = "CardDetail"
 	_scan_card.add_child(detail)
 	if not main.server_store.find_by_url(str(_pending["url"])).is_empty():
-		_scan_card.add_child(_hint("This server is already saved: connecting updates its key."))
+		_scan_card.add_child(_hint("This server is already saved: connecting updates its key and keeps what else is set for it."))
+	elif str(_pending.get("store_url", "")) == "" and str(_pending.get("hub_url", "")) == "" and str(_pending.get("relay_url", "")) == "":
+		var found := _hint("Storage, live sessions and the VR browser are found from the server.")
+		found.name = "CardFound"
+		_scan_card.add_child(found)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	_scan_card.add_child(row)
@@ -898,8 +986,7 @@ func _connect_pending() -> void:
 	_pending = {}
 	_card_test_failed = false
 	show_page("servers")
-	if _server_result != null and is_instance_valid(_server_result):
-		_server_result.text = ("Connected to %s: the server answered and accepted the API key." if tested else "Saved %s without a working test: it may not connect.") % entry["name"]
+	_say_test(("Connected to %s: the server answered and accepted the API key." if tested else "Saved %s without a working test: it may not connect.") % entry["name"])
 	UiFeedback.haptic(_right, "confirm")
 	UiFeedback.play("confirm", self)
 	main.say("Connected to %s." % entry["name"])
@@ -939,7 +1026,7 @@ func _build_host() -> void:
 	if str(main.hub_url) != "":
 		hub_text = "Hub: %s" % main.hub_url
 	elif main.has_backend():
-		hub_text = "Hub: the one your server advertises, if it has one (its key is needed, under Servers > Hub)."
+		hub_text = "Hub: the one your server offers, if it has one (a hub with its own key takes it under Servers > Advanced > Hub)."
 	var hub := _hint(hub_text)
 	hub.name = "HostHub"
 	_body.add_child(hub)

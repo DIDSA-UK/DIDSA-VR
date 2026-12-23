@@ -1627,8 +1627,8 @@ func _cloud_on_select() -> void:
 		_cloud_view = "project"
 		_cloud_name = c.active.project
 	_cloud_dirty = true
-	if c != null and c.is_configured() and not c.remote_listed:
-		_cloud_refresh_list()
+	if c != null and (not c.is_configured() or not c.remote_listed):
+		_cloud_refresh_list() # with no store yet, this looks at the server again first
 
 
 func _build_cloud_page() -> Control:
@@ -1657,8 +1657,10 @@ func _refresh_cloud_info() -> void:
 		return
 	var c := _cloud()
 	var lines: PackedStringArray = []
-	if not c.is_configured():
-		lines.append("No project store is set up for this server. Add its address and key on the launcher's Servers page, or pair with DIDSA-CAD's Connect a VR headset.")
+	if _main != null and _main.has_method("address_not_allowed") and _main.address_not_allowed("store"):
+		lines.append("The store's address %s is not allowed (docs/servers.md, \"Which addresses are accepted\"), so its key is not sent. Change it under Servers > Advanced > Store." % _main.store_url)
+	elif not c.is_configured():
+		lines.append("No project store is set up for this server. Turn storage on at the server, add its address and key under Servers > Advanced > Store, or pair with DIDSA-CAD's Connect a VR headset.")
 	else:
 		lines.append("Store: %s" % c.store_url)
 		var root: Dictionary = c.root_info()
@@ -1715,6 +1717,8 @@ func _cloud_refresh_list() -> void:
 	if c == null:
 		return
 	_cloud_busy = true
+	if not c.is_configured() and _main != null and _main.has_method("ensure_extras"):
+		await _main.ensure_extras() # the server may not have answered when the app started
 	await c.refresh_projects()
 	_cloud_busy = false
 	_cloud_note = ""

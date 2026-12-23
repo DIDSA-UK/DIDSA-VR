@@ -219,6 +219,9 @@ func _initialize() -> void:
 	check("the landing follows: the connection pill and the tiles that need a server", "192.168.1.5:8000" in launcher._pill.text)
 	# The Relay button on the row opens the relay form under it; the key is never shown; Save stores it on that server.
 	var row_id: String = main.active_server_id
+	check("a server that needs only its address and key shows no separate forms until Advanced is pressed", launcher._body.find_child("Relay_" + row_id, true, false) == null and launcher._body.find_child("Form_store_url", true, false) == null)
+	launcher._body.find_child("Advanced_" + row_id, true, false).pressed.emit()
+	await frames(2)
 	launcher._body.find_child("Relay_" + row_id, true, false).pressed.emit()
 	await frames(2)
 	check("Relay on a server's row shows its relay form", launcher._body.find_child("RelayForm", true, false) != null and launcher._body.find_child("RelayForm_relay_url", true, false) != null)

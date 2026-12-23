@@ -69,6 +69,8 @@ func configure_relay(relay_url: String, relay_api_key: String, start_url: String
 	_relay_url = relay_ws_url(relay_url)
 	_relay_api_key = relay_api_key
 	_start_url = start_url
+	if _ws == null and is_open() and _relay_url != "" and _relay_api_key != "":
+		_connect_to_relay() # opened before the server said where its relay is
 
 
 static func relay_ws_url(raw: String) -> String:
@@ -92,7 +94,7 @@ static func relay_failure_text(relay_url: String, was_connected: bool, close_cod
 	## What the status line says when the relay connection ends. A connection that never opened is the common case when setting up: say what to check.
 	if was_connected:
 		return "Disconnected from the relay (code %d). Close and reopen the window to reconnect." % close_code
-	return "Could not connect to the browser relay at %s. Check: the relay is running (its /health answers), the address and port (8100 by default), the relay key (BROWSER_RELAY_API_KEY, not the CAD key), and that this headset is on the same network." % relay_url
+	return "Could not connect to the browser relay at %s. Check: the relay is running (its /health answers), the address and port (8100 by default), the relay key (the server's key, unless the relay was given its own BROWSER_RELAY_API_KEY: Servers > Advanced > Relay), and that this headset is on the same network." % relay_url
 
 
 func _build_content() -> Control:
@@ -163,8 +165,11 @@ func _build_content() -> Control:
 
 
 func _on_opened() -> void:
-	if _relay_url.is_empty() or _relay_api_key.is_empty():
-		_status_label.text = "No browser relay set for this server. Landing > Servers > Relay on the server's row (docs/servers.md)."
+	if _relay_url.is_empty():
+		_status_label.text = "No browser relay set for this server. Turn the VR browser on at your server, or add it under Servers > Advanced > Relay (docs/servers.md)."
+		return
+	if _relay_api_key.is_empty():
+		_status_label.text = "No key is sent to the browser relay at %s: it has none saved, or its address is not allowed (docs/servers.md). Servers > Advanced > Relay." % _relay_url
 		return
 	_connect_to_relay()
 
