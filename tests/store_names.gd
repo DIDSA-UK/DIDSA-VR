@@ -36,7 +36,8 @@ func store(id: String, instance: String) -> FakeStore:
 
 
 func fresh_names() -> StoreNames:
-	DirAccess.remove_absolute(StoreNames.path())
+	for path in [StoreNames.path(), StoreNames.last_good_path()]:
+		DirAccess.remove_absolute(path)
 	var names := StoreNames.new()
 	names.load_from_disk()
 	return names
@@ -80,7 +81,15 @@ func tables() -> void:
 	file.store_string("{\"at\": {\"x\"")
 	file.close()
 	again.load_from_disk()
-	check("a damaged file: every store goes by its address", again.at.is_empty() and again.ids.is_empty() and again.name_of(NEW) == NEW)
+	check("a damaged file: the last good one is used, and nothing is learnt until it is settled", again.damaged and again.name_of(NEW) == names.name_of(NEW) and again.remember("http://pi:7", TWO) and not again.knows_address("http://pi:7") and FileAccess.get_file_as_string(StoreNames.path()) == "{\"at\": {\"x\"")
+	DirAccess.remove_absolute(StoreNames.last_good_path())
+	again.load_from_disk()
+	check("...with none: every store goes by its address", again.damaged and again.at.is_empty() and again.ids.is_empty() and again.name_of(NEW) == NEW)
+	check("...the next change replaces it", again.name_store(OLD, OLD, ONE) == "" and not again.damaged)
+	again.filed = func() -> Array: return ["http://nas.local", OLD]
+	check("addresses that give one folder: taken by another store, or by one that is not known to be the same", again.folder_taken("https://nas.local", ONE) and again.folder_taken("https://nas.local/store", "") and again.folder_taken("http://192.168.1.5:8200/x", TWO))
+	check("...not by the same store, nor for a name already in use", not again.folder_taken("http://192.168.1.5:8200/x", ONE) and not again.folder_taken("http://nas.local", TWO) and not again.folder_taken(NEW, TWO))
+	check("...and then a name with a folder of its own is given", again.new_name("https://nas.local", ONE) == "https://nas.local#" + ONE)
 
 
 func folders() -> void:

@@ -225,6 +225,7 @@ func _ready() -> void:
 	store_settings = StoreSettings.new(self)
 	store_settings.names.load_from_disk()
 	cloud.names = store_settings.names
+	store_settings.names.filed = cloud.filed_names
 	_load_servers()
 	_apply_backend()
 	_start_xr()
@@ -1489,6 +1490,8 @@ var _extras_unanswered := 0
 var _retry_for := "" ## the server a retry is waiting for ("" = none)
 var store_settings: StoreSettings ## H4: every change of the project store's address (made before the servers are read)
 var _store_looks := 0 ## checks of a found store not yet answered
+var _store_unanswered := 0 ## looks at a found store that did not answer, one after the other
+var _store_retry_waiting := false
 var _looks_under_way := 0 ## /health asks of the server not yet answered
 
 
@@ -1502,9 +1505,11 @@ func find_extras() -> void:
 	if wanted != _health_for:
 		_health_for = wanted
 		_extras_unanswered = 0
+		_store_unanswered = 0
 		server_health = {}
 	extras_refused = {}
 	store_settings.found_question = {}
+	store_settings.found_silent = false
 	if not has_backend() or is_observer() or not is_inside_tree():
 		return
 	_looks_under_way += 1
@@ -1583,7 +1588,7 @@ static func _is_this_machine(host: String) -> bool:
 func ensure_extras() -> void:
 	## Looks again when the server has not answered yet: called where someone is about to use an extra. Returns when no look is still under way,
 	## so a newer look (a retry, another window) that overtook this one is waited for too.
-	if server_health.is_empty():
+	if server_health.is_empty() or store_settings.found_silent:
 		await find_extras()
 	while ((_looks_under_way > 0 and server_health.is_empty()) or _store_looks > 0) and is_inside_tree():
 		await get_tree().process_frame
@@ -1617,10 +1622,26 @@ func _take_up_extras(generation: int) -> void:
 	_store_looks -= 1
 	if generation != _extras_generation:
 		return
-	if plan["question"] != "":
+	if not plan["ok"]:
+		if store_settings.found_silent:
+			_look_for_store_later()
+	elif plan["question"] != "":
 		store_settings.found_question = plan # not used until the user has answered, on the Servers page
 	else:
 		plan["apply"].call(true)
+
+
+func _look_for_store_later() -> void:
+	## The server offers a store that does not answer (it may still be starting), and whether this headset knows it cannot be told: it is not used, and looked at again.
+	if _store_retry_waiting or _store_unanswered >= extras_retry_seconds.size():
+		return
+	var delay: float = extras_retry_seconds[_store_unanswered]
+	_store_unanswered += 1
+	_store_retry_waiting = true
+	get_tree().create_timer(delay).timeout.connect(func() -> void:
+		_store_retry_waiting = false
+		if store_settings.found_silent and store_url == "":
+			find_extras())
 
 
 func _take_up(kind: String, url: String, key: String) -> void:
@@ -1628,6 +1649,12 @@ func _take_up(kind: String, url: String, key: String) -> void:
 	set(ServerExtras.KEY_FIELDS[kind], key)
 	if active_server_id != "secrets":
 		server_store.set_found(active_server_id, kind, url)
+
+
+func store_renamed() -> void:
+	## The store in use has another name now (its address is as it was): what is open and filed follows.
+	if cloud.store_url != "" and cloud.store_name != store_settings.names.name_of(cloud.store_url):
+		_apply_extras()
 
 
 func take_up_store(url: String, key: String) -> void:
@@ -1655,7 +1682,11 @@ func extras_line(entry: Dictionary) -> String:
 	for kind in ServerExtras.KINDS:
 		if current and address_not_allowed(kind):
 			not_allowed[kind] = true
-	var asked := {"store": true} if current and not store_settings.found_question.is_empty() else {}
+	var asked := {}
+	if current and not store_settings.found_question.is_empty():
+		asked["store"] = "found: answer the question below"
+	elif current and store_settings.found_silent:
+		asked["store"] = "found, but it does not answer yet"
 	return ServerExtras.status_words(str(entry.get("url", "")), server_health if current else {}, addresses, keys, extras_refused if current else {}, not_allowed, asked)
 
 

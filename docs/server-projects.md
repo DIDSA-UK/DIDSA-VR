@@ -85,6 +85,8 @@ DIDSA-CAD's (`docs/one-server-scope.md` section 5 there); the code is `scripts/c
 **A store has a name and an address.** The name is the address it was first known by; the folder, the sync state and the queue are filed under it. Only `CloudStoreClient` gets the
 address. `servers_stores.json`, beside `servers.cfg`, has two tables: address -> name, and name -> the store's permanent ID (`store_id` of its `/health`), which never changes once
 learnt. An address that is not in the table is its own name, so a headset that never moves works as before.
+A last good copy of it (`servers_stores_last.json`) is used when it is damaged, and the page then asks for **Check this storage** if the store in use is not in that copy.
+Two addresses that would give one folder (only `http` / `https` or the path differs) but are not one store get a folder each.
 
 **Is it the same store?** Both addresses are asked. The same `store_id` **and** the same `instance` (random at each start of a store): proved. The same ID and another `instance`, twice:
 a copy of its folder. Another ID: another store. One of them silent: only the user can say, so it asks. A store too old to say is never moved.
@@ -94,7 +96,7 @@ a copy of its folder. Another ID: another store. One of them silent: only the us
 | **Use the server's address for storage** (Servers, under Advanced) | Shown when the store in use is not at the server's own address. The same store moves; a silent old address asks; anything else changes nothing and says why. An open project stays open. |
 | An address typed under **Store**, or a pairing code with another `p` | The same check. The same store keeps its folder; another gets a folder of its own. A **scanned** store that does not answer, or refuses its key, does not replace the one there is. |
 | **Remove store** | The server's own store takes its place in the same step, after the same check. |
-| A store the server offers, on a headset that knows another | Checked before it is used; when only the user can say, it is not used until they have. |
+| A store the server offers, on a headset that knows another | Checked before it is used; when only the user can say, it is not used until they have. One that does not answer yet is not used, and is looked at again. |
 | Another store answers at the address in use (set up anew) | The page says so. **Check this storage** gives it a name and folder of its own. |
 
 A change that would put a project's folder out of use while one of its files is open is refused: open something else first.

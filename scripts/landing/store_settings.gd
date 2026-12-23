@@ -23,6 +23,7 @@ var main: Node
 var names := StoreNames.new()
 var mover: StoreMover
 var found_question: Dictionary = {} ## a plan: the server offers a store, and whether it is one this headset knows only the user can say. It is not used until then
+var found_silent := false ## the server offers a store that does not answer, and this headset knows others: it is not used until it has answered
 var _another_at := "" ## the address at which another store answered than the one its name belongs to
 
 
@@ -35,7 +36,10 @@ func _init(p_main: Node) -> void:
 
 
 func _ask(url: String, key: String) -> Dictionary:
-	return await main._ask_health(url, key)
+	var said: Dictionary = await main._ask_health(url, key)
+	if said.get("ok", false) and StoreNames.same(url, main.store_url): # (another store may answer there since the last look)
+		heard(url, said.get("health", {}))
+	return said
 
 
 func _holds_unsent(name: String) -> bool:
@@ -71,6 +75,9 @@ func heard(address: String, health: Dictionary) -> void:
 	## The store at `address` answered its /health.
 	if str(health.get("store_id", "")) == "" or str(health.get("instance", "")) == "":
 		return
+	var name := names.name_of(address)
+	if names.damaged and names.knows_address(address) and names.id_of(name) == str(health["store_id"]):
+		names.name_store(address, name, str(health["store_id"])) # the last good tables have it right: written again
 	if names.remember(address, str(health["store_id"])):
 		if StoreNames.same(_another_at, address):
 			_another_at = ""
@@ -83,11 +90,20 @@ func is_another_store() -> bool:
 	return _another_at != "" and StoreNames.same(_another_at, main.store_url)
 
 
+func to_check() -> String:
+	## What there is to say beside "Check this storage", "" when the store in use is the one its projects here were made for.
+	if is_another_store():
+		return "Another storage answers at %s than the one your projects on this headset were made for." % main.store_url
+	if names.damaged and main.store_url != "" and not names.knows_address(main.store_url):
+		return "This headset's list of which storage is which was damaged. Projects that seem to be gone are still here."
+	return ""
+
+
 func offer() -> String:
 	## The address "Use the server's address" would move to, "" when there is nothing to offer: the store in use is at the server's own address already or was never able to say
 	## which one it is, or the server lists none.
 	var server: Dictionary = main.server_store.find(main.active_server_id)
-	if server.is_empty() or main.store_url == "" or is_another_store() or names.id_of(names.name_of(main.store_url)) == "":
+	if server.is_empty() or main.store_url == "" or to_check() != "" or names.id_of(names.name_of(main.store_url)) == "":
 		return ""
 	var own := ServerExtras.own_address("store", main.backend_url, main.server_health)
 	return "" if own == "" or StoreNames.same(own, main.store_url) or _key(server, own, str(server["store_key"])) == "" else own
@@ -131,6 +147,7 @@ func _name_and_save(server_id: String, address: String, checked: Dictionary, yes
 	if StoreNames.same(_another_at, address):
 		_another_at = ""
 	var result: Dictionary = save.call()
+	main.store_renamed() # (also when that could not be saved: the name is written, and must not wait for a restart)
 	if result["ok"] and yes and str(checked.get("note", "")) != "":
 		result["message"] = ("%s %s" % [result["message"], checked["note"]]).strip_edges()
 	main.cloud.look_elsewhere()
@@ -179,6 +196,10 @@ func plan_store(id: String, url: String, key: String) -> Dictionary:
 	if not checked_url["ok"]:
 		return _refused(str(checked_url["message"]))
 	var clean := str(checked_url["url"])
+	if _used_by_another(id, clean):
+		return _plan(func(_yes: bool) -> Dictionary:
+			var kept: Dictionary = main.set_server_store(id, clean, key)
+			return _done(kept["ok"], str(kept["message"])))
 	var replaced := str(server["store_url"])
 	var replaced_key := _key(server, replaced, str(server["store_key"]))
 	var save := func() -> Dictionary:
@@ -198,10 +219,19 @@ func plan_store(id: String, url: String, key: String) -> Dictionary:
 		if StoreNames.same(address, replaced):
 			return _plan(func(_yes: bool) -> Dictionary: return instead.call())
 		save = instead
-	elif replaced == "" and not names.knows_any():
+	elif replaced == "" and _nothing_to_compare(clean):
 		return _plan(func(_yes: bool) -> Dictionary: return save.call()) # no store before this one: nothing to compare
 	var checked: Dictionary = await mover.check_address(address, new_key, replaced, replaced_key)
 	return _checked_plan(id, address, replaced, checked, save)
+
+
+func _used_by_another(server_id: String, address: String) -> bool:
+	## The store in use, now also given to a saved server that is not in use: its name (and what is open in it) stays as it is.
+	return address != "" and server_id != main.active_server_id and StoreNames.same(address, main.store_url)
+
+
+func _nothing_to_compare(address: String) -> bool:
+	return not names.knows_any() and not names.damaged and not names.folder_taken(address, "")
 
 
 func _checked_plan(id: String, address: String, replaced: String, checked: Dictionary, save: Callable) -> Dictionary:
@@ -221,9 +251,7 @@ func plan_check() -> Dictionary:
 	var checked: Dictionary = await mover.check_address(url, _key(server, url, str(server["store_key"])))
 	if checked["id"] == "":
 		return _refused("Storage at %s gave no answer that tells, so nothing was changed. Try again." % url)
-	return _checked_plan(id, url, url, checked, func() -> Dictionary:
-		var saved: Dictionary = main.set_server_store(id, url, str(server["store_key"]))
-		return _done(saved["ok"], "Checked." if saved["ok"] else str(saved["message"])))
+	return _checked_plan(id, url, url, checked, func() -> Dictionary: return _done(true, "Checked.")) # (the address stays: there is nothing to save but the name)
 
 
 func plan_add_server(fields: Dictionary, scanned: bool) -> Dictionary:
@@ -237,7 +265,7 @@ func plan_add_server(fields: Dictionary, scanned: bool) -> Dictionary:
 	var save := func() -> Dictionary:
 		var entry: Dictionary = main.add_server(wanted, true)
 		return _done(not entry.is_empty(), "" if not entry.is_empty() else "Couldn't save that server (is the list full?).", entry)
-	if address == "" or StoreNames.same(address, replaced) or (replaced == "" and not names.knows_any()):
+	if address == "" or StoreNames.same(address, replaced) or _used_by_another(id, address) or (replaced == "" and _nothing_to_compare(address)):
 		return _plan(func(_yes: bool) -> Dictionary: return save.call())
 	var replaced_key := "" if known.is_empty() else _key(known, replaced, str(known["store_key"]))
 	var checked: Dictionary = await mover.check_address(address, _key(fields, address, str(fields.get("store_key", ""))), replaced, replaced_key)
@@ -259,7 +287,7 @@ func plan_add_server(fields: Dictionary, scanned: bool) -> Dictionary:
 
 func needs_check(address: String) -> bool:
 	## Whether a store the server offers must be looked at before it is used: this headset knows a store, and not this address.
-	return names.knows_any() and not names.knows_address(address)
+	return not names.knows_address(address) and not _nothing_to_compare(address)
 
 
 func check_found(address: String, key: String) -> Dictionary:
@@ -267,6 +295,10 @@ func check_found(address: String, key: String) -> Dictionary:
 	## the user has answered.
 	var id: String = main.active_server_id
 	var checked: Dictionary = await mover.check_address(address, key)
+	if not checked["there"]["answered"]: # which one it is cannot be told, and used now it would get a name, and a folder, that may not be its own
+		if main.active_server_id == id:
+			found_silent = not checked["there"]["refused"]
+		return _refused("Storage at %s did not answer." % address)
 	var take := func() -> Dictionary:
 		found_question = {}
 		main.take_up_store(address, key)

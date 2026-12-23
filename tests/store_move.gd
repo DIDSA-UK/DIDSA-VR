@@ -27,6 +27,7 @@ var base := ProjectSettings.globalize_path("user://cloud_test/move")
 var main
 var net: StoreNet
 var one: FakeStore
+var retry: Array = [] ## the app's extras_retry_seconds at the next start
 
 
 func check(what: String, ok: bool) -> void:
@@ -54,6 +55,8 @@ func start() -> void:
 	main.health_override = net.health
 	main.test_server_override = func(url: String, key: String) -> Dictionary:
 		return ({"message": ""} as Dictionary).merged(await net.health(url, key), true)
+	if not retry.is_empty():
+		main.extras_retry_seconds = retry
 	root.add_child(main)
 	while main.cloud == null:
 		await process_frame
@@ -97,7 +100,7 @@ func servers_page() -> void:
 
 func fresh(with_store: String = OLD) -> void:
 	## A headset set up with the server and, typed, the store at its old port; storage is also on at the server's one address.
-	for path in [SERVERS, SETTINGS, StoreNames.path()]:
+	for path in [SERVERS, SETTINGS, StoreNames.path(), StoreNames.last_good_path()]:
 		DirAccess.remove_absolute(path)
 	Rig.wipe(base)
 	var settings := ConfigFile.new()
@@ -152,9 +155,9 @@ func _initialize() -> void:
 	OS.set_environment("DIDSA_RECENT_PATH", "user://recent_move_test.cfg")
 	OS.set_environment("DIDSA_CLOUD_STATE", base + "/state")
 	OS.set_environment("DIDSA_SESSION_ALLOW_LOOPBACK", "")
-	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, never_moved]:
+	for part in [everything_held, stopped_between, not_the_same, old_address_silent, used_before, by_code, typed_and_back, removed, set_up_anew, another_server, open_file, found_silent, one_folder, damaged_table, never_moved]:
 		await part.call()
-	for path in [SERVERS, SETTINGS, StoreNames.path()]:
+	for path in [SERVERS, SETTINGS, StoreNames.path(), StoreNames.last_good_path()]:
 		DirAccess.remove_absolute(path)
 	Rig.wipe(base)
 	quit()
@@ -271,7 +274,8 @@ func not_the_same() -> void:
 	await fresh()
 	await stop()
 	one.store_id = ""
-	DirAccess.remove_absolute(StoreNames.path())
+	for path in [StoreNames.path(), StoreNames.last_good_path()]:
+		DirAccess.remove_absolute(path)
 	await start()
 	await servers_page()
 	check("a store that cannot say which one it is: the button is not offered", node("StoreMove") == null)
@@ -525,4 +529,126 @@ func never_moved() -> void:
 	await main.cloud.sync_active()
 	check("a headset that never moves: address, folder and sync as before", main.store_url == OLD and entry()["store_url"] == OLD and main.cloud.mirror_path("Gearbox") == base + "/DIDSA-Cloud/192.168.1.5_8200/Gearbox" and on_store("A.didsa") == "a unsent")
 	check("...the server's address was not asked for storage, and no key went there", net.asked_at(NEW).is_empty())
+	await stop()
+
+
+func found_silent() -> void:
+	## The server is up before its store: whether it is one this headset knows cannot be told yet.
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.server_store.set_store(main.active_server_id, "", "")
+	await stop()
+	net.down[NEW] = true
+	net.down[OLD] = true
+	await start()
+	await servers_page()
+	check("a storage the server offers that does not answer is not used by a headset that knows another", main.store_url == "" and entry()["store_url"] == "" and "does not answer yet" in main.extras_line(main.server_entries()[0]))
+	check("...and what is unsent is counted on the first screen, with no storage in use", main.cloud.elsewhere_text().begins_with("1 unsent change"))
+	net.down.erase(NEW)
+	page().show_page("home")
+	await servers_page()
+	check("...looked at again when the page is opened: now it asks", main.store_url == "" and node("StoreQuestion") != null)
+	await press("StoreYes")
+	check("...Yes: the same folder and unsent change", main.store_url == NEW and main.cloud.store_name == OLD and main.cloud.holds_unsent(OLD))
+	await stop()
+	# by itself, after a while
+	await fresh()
+	await with_project()
+	main.server_store.set_store(main.active_server_id, "", "")
+	await stop()
+	net.down[NEW] = true
+	retry = [0.5, 0.05]
+	await start()
+	retry = []
+	check("(silent at the start)", main.store_settings.found_silent and main.store_url == "")
+	net.down.erase(NEW)
+	for i in 200:
+		if not (main.store_settings.found_question as Dictionary).is_empty() or main.store_url != "":
+			break
+		await create_timer(0.01).timeout
+	check("...and looked at again by itself", main.store_url != "" or not (main.store_settings.found_question as Dictionary).is_empty())
+	await stop()
+	# the app is started with no server at all
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	main.forget_server(main.active_server_id)
+	await stop()
+	await start()
+	check("a start with no server: what is unsent is counted", main.cloud.elsewhere_text().begins_with("1 unsent change"))
+	await stop()
+
+
+func one_folder() -> void:
+	## Addresses that differ only in what a folder's name leaves out.
+	const PLAIN := "http://192.168.1.5:8200"
+	const OTHER := "http://192.168.1.5:8200/other"
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	var two := store(TWO, "instance-2")
+	two.key = "CAD"
+	two.put_direct("Gearbox", "Z.didsa", "theirs")
+	net.stores[OTHER] = two
+	await type_store(OTHER, "CAD")
+	check("another store whose address would give the same folder gets one of its own", main.store_url == OTHER and main.cloud.mirror_path("Gearbox").get_base_dir() != base + "/DIDSA-Cloud/192.168.1.5_8200")
+	await main.cloud.open_project("Gearbox")
+	check("...so nothing of the first store goes to it", not two.has_file("Gearbox", "A.didsa") and not two.has_file("Gearbox", "B.didsa"))
+	check("...and the first one's unsent change is listed", main.cloud.look_elsewhere().size() == 1 and main.cloud.elsewhere_count() == 1)
+	net.down[PLAIN + "/third"] = true
+	await type_store(PLAIN + "/third", "CAD")
+	check("one that does not answer, too", main.store_url == PLAIN + "/third" and not main.cloud.mirror_path("Gearbox").begins_with(base + "/DIDSA-Cloud/192.168.1.5_8200/"))
+	await stop()
+	# the other saved server is given the store in use
+	await fresh("")
+	var p := await with_project()
+	main._opened_native_path = p.abs_path("A.didsa")
+	write("A.didsa", "a unsent")
+	var other: Dictionary = main.server_store.add({"name": "Second", "url": "http://192.168.1.5:8001", "api_key": "x", "store_url": OLD, "store_key": "CAD"}, false)
+	var plan: Dictionary = await main.store_settings.plan_store(str(other["id"]), NEW, "CAD")
+	await plan["apply"].call(true)
+	check("the store in use, typed for another saved server: what is open here stays as it is", main.server_store.find(str(other["id"]))["store_url"] == NEW and main.store_settings.names.name_of(NEW) == NEW and main.cloud.store_name == NEW and main.cloud.active == p)
+	main._opened_native_path = ""
+	await stop()
+	# a store set up anew while the app runs, and the list of servers cannot be written
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	net.stores = {OLD: two, NEW: two}
+	await servers_page()
+	await press("StoreMove")
+	check("another store found by the button itself: Check this storage is there to press", main.store_url == OLD and node("StoreCheck") != null)
+	DirAccess.remove_absolute(SERVERS)
+	DirAccess.make_dir_recursive_absolute(SERVERS)
+	await press("StoreCheck")
+	check("...and works when the list of servers cannot be saved", main.cloud.store_name == OLD + "#" + TWO and node("StoreAnother") == null and main.cloud.elsewhere_count() == 1)
+	DirAccess.remove_absolute(SERVERS)
+	await stop()
+
+
+func damaged_table() -> void:
+	await fresh()
+	await with_project()
+	write("A.didsa", "a unsent")
+	await servers_page()
+	await press("StoreMove")
+	await stop()
+	FileAccess.open(StoreNames.path(), FileAccess.WRITE).close() # the battery died just after it was written: nothing is in it
+	await start()
+	await servers_page()
+	check("a damaged table: it is said, and what is unsent is listed", main.store_url == NEW and node("StoreAnother") != null and "damaged" in node("StoreAnother").text and main.cloud.elsewhere_count() == 1 and node("StoreMove") == null)
+	check("...nothing is written over it until it is settled", FileAccess.get_file_as_string(StoreNames.path()) == "")
+	await press("StoreCheck")
+	check("...Check this storage asks, since the old address has no key here any more", node("StoreQuestion") != null and OLD in node("StoreQuestionText").text)
+	await press("StoreYes")
+	check("...Yes: the same folder and unsent change again", main.cloud.store_name == OLD and main.cloud.holds_unsent(OLD) and node("StoreAnother") == null and main.cloud.elsewhere_count() == 0)
+	await stop()
+	await start()
+	check("...after a restart too", main.cloud.store_name == OLD and not main.store_settings.names.damaged)
+	await stop()
+	FileAccess.open(StoreNames.path(), FileAccess.WRITE).close()
+	await start()
+	await servers_page()
+	check("one the last good copy knows all of is put right by itself", main.cloud.store_name == OLD and node("StoreAnother") == null and not main.store_settings.names.damaged and FileAccess.get_file_as_string(StoreNames.path()) != "")
 	await stop()

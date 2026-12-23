@@ -33,6 +33,7 @@ var remote_error := ""
 var remote_listed := false
 var active: CloudProject
 var elsewhere: Array = [] ## unsent work that is not filed for the store in use (unsent_elsewhere.gd find()), as of the last look_elsewhere()
+var _looked := false
 var _projects := {}
 var _left: Array = [] ## CloudProjects of a store that was left while they were syncing
 var _timer: Timer
@@ -59,6 +60,8 @@ func configure(url: String, key: String) -> void:
 	key = key.strip_edges()
 	var name := url if names == null else names.name_of(url)
 	if url == store_url and key == store_key and name == store_name:
+		if not _looked: # a start with no store in use: what is unsent is still counted
+			_look_elsewhere_soon()
 		return
 	var other_store := name != store_name
 	store_url = url
@@ -368,8 +371,19 @@ func _state_base() -> String:
 	return state_root if state_root != "" else CloudPaths.state_root()
 
 
+func filed_names() -> Array:
+	## Every store name this headset has a sync state for.
+	var out := {}
+	for sub in DirAccess.get_directories_at(_state_base()):
+		var name: String = CloudState.open(_state_base().path_join(sub)).store_url
+		if name != "":
+			out[name] = true
+	return out.keys()
+
+
 func _look_elsewhere_soon() -> void:
 	## At start and when the store changes: only where there is any record of a server project, since looking makes the folder of local copies.
+	_looked = true
 	(func() -> void:
 		if not DirAccess.get_directories_at(_state_base()).is_empty():
 			look_elsewhere()).call_deferred()

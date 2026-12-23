@@ -8,6 +8,9 @@ extends RefCounted
 ## The local copies (Documents/DIDSA-Cloud), the sync state and the queue are all filed under the NAME (cloud_paths.gd). Only the store client gets the address. So using
 ## another address for the same store moves, copies and renames nothing: DIDSA-CAD docs/one-server-scope.md, section 5.
 ##
+## `servers_stores_last.json` is the file as it was at the last start that could read it (or before its second change ever): when the file itself is damaged (a battery that dies in the middle of a write), it is used
+## instead, and what it does not know is asked about (`damaged`, store_settings.gd) before anything is written over it.
+##
 ## Every change is one atomic write, done before anything uses it: names that are only in memory would be gone after a restart, with the new address saved and the
 ## work under the old name hidden. A change that cannot be written is not made.
 
@@ -17,6 +20,8 @@ const ServerStore := preload("res://scripts/landing/server_store.gd")
 
 var at := {}
 var ids := {}
+var damaged := false ## the file was there and is no use: the tables are those of the last good start (or empty), and the next change replaces it
+var filed := Callable() ## () -> the names this headset has any sync state for (cloud_manager.gd), a store that never said its ID included
 var _unreadable := false ## the file is there but could not be read: it is not written over
 
 
@@ -24,22 +29,42 @@ static func path() -> String:
 	return ServerStore.path().get_basename() + "_stores.json"
 
 
+static func last_good_path() -> String:
+	return ServerStore.path().get_basename() + "_stores_last.json"
+
+
 func load_from_disk() -> void:
 	at = {}
 	ids = {}
 	_unreadable = false
-	if not FileAccess.file_exists(path()):
-		return
-	var file := FileAccess.open(path(), FileAccess.READ)
-	if file == null:
-		_unreadable = true
-		return
+	damaged = false
+	var there := FileAccess.file_exists(path())
+	if there:
+		var file := FileAccess.open(path(), FileAccess.READ)
+		if file == null:
+			_unreadable = true
+		else:
+			file.close()
+			if _read(path()):
+				var text := FileAccess.get_file_as_string(path())
+				if not FileAccess.file_exists(last_good_path()) or FileAccess.get_file_as_string(last_good_path()) != text:
+					CloudFiles.write_bytes_atomic(last_good_path(), text.to_utf8_buffer())
+				return
+	var had := _read(last_good_path())
+	if (there or had) and not _unreadable:
+		damaged = true
+		push_warning("DIDSA VR: %s is damaged or gone" % path())
+
+
+func _read(from: String) -> bool:
+	if not FileAccess.file_exists(from):
+		return false
 	var json := JSON.new()
-	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
-		push_warning("DIDSA VR: %s is damaged; every project store goes by its address again" % path())
-		return
+	if json.parse(FileAccess.get_file_as_string(from)) != OK or not json.data is Dictionary:
+		return false
 	at = _texts((json.data as Dictionary).get("at"))
 	ids = _texts((json.data as Dictionary).get("ids"))
+	return true
 
 
 static func _texts(value: Variant) -> Dictionary:
@@ -101,15 +126,29 @@ func addresses_of(name: String) -> Array:
 	return out
 
 
+func folder_taken(name: String, id: String, apart: Array = []) -> bool:
+	## Whether the folder this name would get is that of another store. CloudPaths.host_folder leaves out http or https, what comes after the host, and ports 80 and 443, so two
+	## addresses can come out the same. `id` is the store the name is for ("" = not known); `apart` are names that are known not to be it. A name already in use keeps its folder.
+	var folder := CloudPaths.host_folder(name).to_lower()
+	var shares := func(other: String) -> bool: return not same(other, name) and CloudPaths.host_folder(other).to_lower() == folder
+	if apart.any(shares):
+		return true
+	var others: Array = ids.keys() + at.values() + (filed.call() if filed.is_valid() else [])
+	if others.any(func(other: String) -> bool: return same(other, name)):
+		return false
+	return others.any(func(other: String) -> bool: return shares.call(other) and (id == "" or id_of(other) != id))
+
+
 func new_name(address: String, id: String, not_these: Array = []) -> String:
 	## A name for the store with this ID at `address` when it is none of those there is work for: the address itself while no other store has it, else the address with
 	## the ID after a # (which CloudPaths.host_folder gives a folder of its own).
 	var url := clean(address)
+	var tail := id if id != "" else "new"
 	var n := 0
 	while true:
-		var candidate := url if n == 0 else ("%s#%s" % [url, id] if n == 1 else "%s#%s#%d" % [url, id, n])
+		var candidate := url if n == 0 else ("%s#%s" % [url, tail] if n == 1 else "%s#%s#%d" % [url, tail, n])
 		var owner := id_of(candidate)
-		var taken := not_these.any(func(other: String) -> bool: return same(other, candidate)) or (owner != "" and owner != id)
+		var taken := not_these.any(func(other: String) -> bool: return same(other, candidate)) or (owner != "" and owner != id) or folder_taken(candidate, id, not_these)
 		for other in at:
 			if not same(other, url) and same(at[other], candidate):
 				taken = true
@@ -128,6 +167,8 @@ func remember(address: String, id: String) -> bool:
 	var known := id_of(name)
 	if known != "":
 		return known == id
+	if damaged: # it may have had another name: store_settings.gd asks before one is written
+		return true
 	name_store(url, name, id)
 	return true
 
@@ -142,14 +183,17 @@ func name_store(address: String, name: String, id: String) -> String:
 	var next_ids := ids.duplicate()
 	next_at.erase(_key_in(at, url))
 	next_at[url] = name
-	if owner == "":
+	if owner == "" and id != "":
 		next_ids[name] = id
-	if next_at == at and next_ids == ids:
+	if next_at == at and next_ids == ids and not damaged:
 		return ""
 	if _unreadable:
 		return "%s can't be read, so it is not written over" % path()
+	if not damaged and FileAccess.file_exists(path()) and not FileAccess.file_exists(last_good_path()): # (the first change since the table was made)
+		CloudFiles.write_bytes_atomic(last_good_path(), FileAccess.get_file_as_bytes(path()))
 	var error := CloudFiles.write_bytes_atomic(path(), JSON.stringify({"at": next_at, "ids": next_ids}, "\t").to_utf8_buffer())
 	if error == "":
 		at = next_at
 		ids = next_ids
+		damaged = false
 	return error

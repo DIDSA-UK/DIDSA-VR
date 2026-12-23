@@ -148,7 +148,7 @@ static func as_http(url: String) -> String:
 
 static func status_words(server_url: String, health: Dictionary, addresses: Dictionary, keys: Dictionary, refused: Dictionary = {}, not_allowed: Dictionary = {}, asked: Dictionary = {}) -> String:
 	## The line beside a server: "Storage on, Live sessions on, VR browser off on this server". `addresses` and `keys` are by kind (saved, or found and
-	## usable); `refused` marks an extra that answered 401, `not_allowed` one whose address the rules refuse, `asked` one that is found but waits for the user's answer to a question. An older server (no `services`) says
+	## usable); `refused` marks an extra that answered 401, `not_allowed` one whose address the rules refuse, `asked` one that is found but not used yet, with the words for why. An older server (no `services`) says
 	## nothing about what it does not have.
 	var services = health.get("services")
 	var bits: PackedStringArray = []
@@ -166,7 +166,7 @@ static func status_words(server_url: String, health: Dictionary, addresses: Dict
 			else:
 				bits.append("%s on" % label)
 		elif asked.has(kind):
-			bits.append("%s found: answer the question below" % label)
+			bits.append("%s %s" % [label, asked[kind]])
 		elif offered(kind, server_url, health) != "":
 			bits.append("%s needs its own key" % label)
 		elif services is Dictionary:

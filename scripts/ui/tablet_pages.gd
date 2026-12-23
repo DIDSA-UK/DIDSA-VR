@@ -1670,8 +1670,8 @@ func _refresh_cloud_info() -> void:
 		lines.append("This device is called \"%s\"." % c.device_name())
 		if str(c.remote_error) != "":
 			lines.append(str(c.remote_error))
-		if _main.store_settings.is_another_store():
-			lines.append("Another storage answers here than the one your projects on this headset were made for. Launcher > Servers > Check this storage settles it.")
+		if _main.store_settings.to_check() != "":
+			lines.append("%s Launcher > Servers > Check this storage settles it." % _main.store_settings.to_check())
 	if c.elsewhere_text() != "":
 		lines.append("%s." % c.elsewhere_text())
 	_cloud_info_label.text = "\n".join(lines)

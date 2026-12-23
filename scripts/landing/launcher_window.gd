@@ -148,7 +148,7 @@ func show_page(name: String) -> void:
 		_leave_scan()
 	if page != name:
 		_test_text = ""
-		if name in ["servers", "host"] and main.server_health.is_empty():
+		if name in ["servers", "host"] and (main.server_health.is_empty() or main.store_settings.found_silent):
 			main.find_extras.call_deferred() # the server may not have answered when the app started
 		if name == "servers":
 			main.cloud.look_elsewhere() # files may have been changed by hand since
@@ -731,8 +731,8 @@ func _build_store_question() -> void:
 				_store_done({"ok": false, "message": "Nothing was changed.", "entry": {}}), 0)
 			cancel.name = "StoreCancel"
 			row.add_child(cancel)
-	if main.store_settings.is_another_store():
-		var other := _hint("Another storage answers at %s than the one your projects on this headset were made for." % main.store_url)
+	if main.store_settings.to_check() != "":
+		var other := _hint(main.store_settings.to_check())
 		other.name = "StoreAnother"
 		_body.add_child(other)
 		var check := _action("Check this storage", func() -> void: _change_store(main.store_settings.plan_check), 0)

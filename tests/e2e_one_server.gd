@@ -90,7 +90,7 @@ func _initialize() -> void:
 	OS.set_environment("DIDSA_CLOUD_STATE", BASE + "/state")
 	OS.set_environment("DIDSA_RECENT_PATH", "user://recent_e2e_one.cfg")
 	OS.set_environment("DIDSA_SETTINGS_PATH", "user://settings_e2e_one.cfg")
-	for path in [SERVERS, StoreNames.path(), "user://recent_e2e_one.cfg", "user://settings_e2e_one.cfg"]:
+	for path in [SERVERS, StoreNames.path(), StoreNames.last_good_path(), "user://recent_e2e_one.cfg", "user://settings_e2e_one.cfg"]:
 		DirAccess.remove_absolute(path)
 	wipe(ProjectSettings.globalize_path(BASE))
 	run = "%d-%d" % [int(Time.get_unix_time_from_system()), OS.get_process_id()]
@@ -99,7 +99,7 @@ func _initialize() -> void:
 	await old_port()
 	await moving()
 
-	for path in [SERVERS, StoreNames.path(), "user://recent_e2e_one.cfg", "user://settings_e2e_one.cfg"]:
+	for path in [SERVERS, StoreNames.path(), StoreNames.last_good_path(), "user://recent_e2e_one.cfg", "user://settings_e2e_one.cfg"]:
 		DirAccess.remove_absolute(path)
 	wipe(ProjectSettings.globalize_path(BASE))
 	print("SMOKE PASSED")
@@ -236,7 +236,7 @@ func moving() -> void:
 	var port := OS.get_environment("DIDSA_ONE_SERVER_STORE_PORT")
 	var old_url := "%s://%s:%s" % [parts["scheme"], parts["host"], port if port != "" else "8200"]
 	var old_key := store_own_key if store_own_key != "" else key
-	for path in [SERVERS, StoreNames.path()]:
+	for path in [SERVERS, StoreNames.path(), StoreNames.last_good_path()]:
 		DirAccess.remove_absolute(path)
 	await make_main()
 	main.add_server({"name": "Old set-up", "url": url, "api_key": key, "store_url": old_url, "store_key": old_key})

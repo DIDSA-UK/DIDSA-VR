@@ -116,6 +116,8 @@ func check_address(address: String, key: String, replaced: String = "", replaced
 	if id == "":
 		if current != "" and not StoreNames.same(current_name, own):
 			out["note"] = "It is not known whether it is the same storage as %s: %s. What was not sent from there is kept, and listed on the Servers page." % [current, "it is too old to say" if there["answered"] else ("it refused the key" if there["refused"] else "it did not answer")]
+		if names.folder_taken(own, "", [current_name] if current != "" and not StoreNames.same(current_name, own) else []):
+			out["name"] = names.new_name(url, "", [current_name] if current != "" else [])
 		return out
 	if here["id"] != "":
 		names.remember(current, here["id"])
@@ -167,11 +169,12 @@ func check_address(address: String, key: String, replaced: String = "", replaced
 		return _link(out, url, maybe, seen_at, not_these, _back_again(url) if holds_unsent.is_valid() and holds_unsent.call(maybe) else "")
 
 	# None this headset knows. The address's own name is not for it when that belongs to another store: the versions and copies filed there would be taken for this one's.
-	if names.id_of(own) == "" and not _has(not_these, own):
+	var other_there: bool = names.id_of(own) != "" or _has(not_these, own)
+	if not other_there and not names.folder_taken(own, id, not_these):
 		out["name"] = own
 		return out
 	out["name"] = names.new_name(url, id, not_these + [own])
-	out["note"] = "Another storage answers at this address than the one this headset knew there. What belongs to the other one is kept in its own folder, and is not sent here."
+	out["note"] = "It gets a folder of its own on this headset: the one its address would have belongs to another storage." if not other_there else "Another storage answers at this address than the one this headset knew there. What belongs to the other one is kept in its own folder, and is not sent here."
 	return out
 
 
@@ -182,7 +185,7 @@ func _link(out: Dictionary, url: String, name: String, seen_at: String, not_thes
 	out["note"] = "It is the same storage as %s: your projects, their folders and your unsent changes are as they were." % seen_at if not StoreNames.same(seen_at, url) else ""
 	if question != "":
 		var own := names.name_of(url)
-		var own_is_free: bool = not StoreNames.same(own, name) and not _has(not_these, own) and names.id_of(own) in ["", out["id"]]
+		var own_is_free: bool = not StoreNames.same(own, name) and not _has(not_these, own) and names.id_of(own) in ["", out["id"]] and not names.folder_taken(own, out["id"], not_these + [name])
 		out["name_if_no"] = own if own_is_free else names.new_name(url, out["id"], not_these + [own, name])
 	return out
 
