@@ -1657,7 +1657,9 @@ func _refresh_cloud_info() -> void:
 		return
 	var c := _cloud()
 	var lines: PackedStringArray = []
-	if not c.is_configured():
+	if _main != null and _main.has_method("address_not_allowed") and _main.address_not_allowed("store"):
+		lines.append("The store's address %s is not allowed (plain http:// is for your own network only), so its key is not sent. Change it under Servers > Advanced > Store." % _main.store_url)
+	elif not c.is_configured():
 		lines.append("No project store is set up for this server. Turn storage on at the server, add its address and key under Servers > Advanced > Store, or pair with DIDSA-CAD's Connect a VR headset.")
 	else:
 		lines.append("Store: %s" % c.store_url)

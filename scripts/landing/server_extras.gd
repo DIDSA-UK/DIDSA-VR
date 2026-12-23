@@ -135,9 +135,10 @@ static func as_http(url: String) -> String:
 	return url
 
 
-static func status_words(server_url: String, health: Dictionary, addresses: Dictionary, keys: Dictionary, refused: Dictionary = {}) -> String:
+static func status_words(server_url: String, health: Dictionary, addresses: Dictionary, keys: Dictionary, refused: Dictionary = {}, not_allowed: Dictionary = {}) -> String:
 	## The line beside a server: "Storage on, Live sessions on, VR browser off on this server". `addresses` and `keys` are by kind (saved, or found and
-	## usable); `refused` marks an extra that answered 401. An older server (no `services`) says nothing about what it does not have.
+	## usable); `refused` marks an extra that answered 401, `not_allowed` one whose address the rules refuse. An older server (no `services`) says
+	## nothing about what it does not have.
 	var services = health.get("services")
 	var bits: PackedStringArray = []
 	for kind in KINDS:
@@ -145,7 +146,9 @@ static func status_words(server_url: String, health: Dictionary, addresses: Dict
 		var label: String = LABELS[kind]
 		var listed: bool = services is Dictionary and (services as Dictionary).has(SERVICE_NAMES[kind])
 		if url != "":
-			if services is Dictionary and not listed and same_origin(server_url, url) and url.ends_with("/" + str(SERVICE_NAMES[kind])):
+			if not_allowed.has(kind):
+				bits.append("%s address not allowed" % label)
+			elif services is Dictionary and not listed and same_origin(server_url, url) and url.ends_with("/" + str(SERVICE_NAMES[kind])):
 				bits.append("%s off on this server" % label)
 			elif refused.has(kind) or key_for(server_url, "server", url, str(keys.get(kind, ""))) == "":
 				bits.append("%s needs its own key" % label)

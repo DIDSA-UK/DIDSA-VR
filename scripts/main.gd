@@ -598,7 +598,7 @@ func spawn_window(kind: String) -> Node:
 		window.name = "BrowserWindowExtra%d" % siblings
 		add_child(window)
 		window.setup_browser(left, right, camera)
-		window.configure_relay("" if is_observer() else relay_url, "" if is_observer() else relay_api_key)
+		_configure_browser(window)
 		window.set_keyboard(_keyboard)
 	else:
 		window = preload("res://scripts/image_viewer_window.gd").new()
@@ -1435,11 +1435,28 @@ func _apply_backend() -> void:
 
 func _apply_extras() -> void:
 	var watching := is_observer()
-	_browser_window.configure_relay("" if watching else relay_url, "" if watching else relay_api_key)
+	_configure_browser(_browser_window)
 	for window in _extra_windows: # a second Browser window follows too
 		if is_instance_valid(window) and window.get_meta("window_kind", "") == "browser":
-			window.configure_relay("" if watching else relay_url, "" if watching else relay_api_key)
-	cloud.configure("" if watching else store_url, "" if watching else store_key)
+			_configure_browser(window)
+	# The address is kept either way: the headset's folder of local copies is named after it.
+	cloud.configure("" if watching else store_url, "" if watching else _key_for_use("store"))
+
+
+func _configure_browser(window: Node) -> void:
+	var watching := is_observer()
+	window.configure_relay("" if watching else relay_url, "" if watching else _key_for_use("relay"))
+
+
+func _key_for_use(kind: String) -> String:
+	## The extra's key, or "" when its address is one the rules refuse: nothing that sends a key is ever given both.
+	return "" if address_not_allowed(kind) else str(get(ServerExtras.KEY_FIELDS[kind]))
+
+
+func address_not_allowed(kind: String) -> bool:
+	## An extra with an address and a key whose address the rules refuse (only a hand-written servers.cfg or secrets.cfg can hold one).
+	var url := str(get(ServerExtras.URL_FIELDS[kind]))
+	return url != "" and str(get(ServerExtras.KEY_FIELDS[kind])) != "" and not _may_send_key(kind, url)
 
 
 var server_health: Dictionary = {} ## what the server in use said at /health (server_extras.gd health_of); {} = not asked, or no answer yet
@@ -1479,8 +1496,8 @@ func find_extras() -> void:
 	var refused := {}
 	for kind in ["store", "hub"]: # their /health needs the key; the relay's does not, so a wrong relay key only shows when the Browser connects
 		var url := str(get(ServerExtras.URL_FIELDS[kind]))
-		var key := str(get(ServerExtras.KEY_FIELDS[kind]))
-		if url == "" or key == "" or not _may_send_key(kind, url):
+		var key := _key_for_use(kind)
+		if url == "" or key == "":
 			continue
 		var said: Dictionary = await _ask_health(ServerExtras.as_http(ServerAddress.normalise(url).trim_suffix("/ws")) if kind == "hub" else url, key)
 		if generation != _extras_generation:
@@ -1507,12 +1524,18 @@ func _retry_later() -> void:
 
 
 func _may_send_key(kind: String, url: String) -> bool:
-	## The address rules a typed address passes, applied before a key goes out unasked (a hand-written servers.cfg or secrets.cfg skips them):
-	## the server's own address always; a loopback hub only where hosting allows it.
+	## The address rules a typed address passes, applied before an extra's key goes anywhere (a hand-written servers.cfg or secrets.cfg skips them).
+	## Allowed besides: the server's own address; and this machine itself (loopback) where that is no headset's mistake: beside a server that is
+	## on this machine too (a desktop preview), or where hosting already allows it.
 	if ServerExtras.same_origin(backend_url, url):
 		return true
 	var checked := ServerAddress.check(ServerExtras.as_http(url))
-	return checked["level"] != ServerAddress.Level.REFUSED or (kind == "hub" and session != null and session.allow_loopback and ServerAddress.is_loopback(str(checked["host"])))
+	if checked["level"] != ServerAddress.Level.REFUSED:
+		return true
+	if not ServerAddress.is_loopback(str(checked["host"])):
+		return false
+	var server := ServerAddress.split(ServerAddress.normalise(backend_url))
+	return (not server.is_empty() and ServerAddress.is_loopback(str(server["host"]))) or (session != null and session.allow_loopback)
 
 
 func ensure_extras() -> void:
@@ -1558,7 +1581,11 @@ func extras_line(entry: Dictionary) -> String:
 	for kind in ServerExtras.KINDS:
 		addresses[kind] = str(get(ServerExtras.URL_FIELDS[kind])) if current else str(entry.get(ServerExtras.URL_FIELDS[kind], ""))
 		keys[kind] = str(get(ServerExtras.KEY_FIELDS[kind])) if current else str(entry.get(ServerExtras.KEY_FIELDS[kind], ""))
-	return ServerExtras.status_words(str(entry.get("url", "")), server_health if current else {}, addresses, keys, extras_refused if current else {})
+	var not_allowed := {}
+	for kind in ServerExtras.KINDS:
+		if current and address_not_allowed(kind):
+			not_allowed[kind] = true
+	return ServerExtras.status_words(str(entry.get("url", "")), server_health if current else {}, addresses, keys, extras_refused if current else {}, not_allowed)
 
 
 func server_entries() -> Array[Dictionary]:

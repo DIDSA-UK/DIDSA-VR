@@ -50,7 +50,9 @@ is its `docs/one-server-scope.md`). When a server is used, the headset asks its 
 2. **Nothing saved, and the server offers it:** the address is the server's address plus the path (`ws://` or `wss://` for the hub and the relay). It is saved once
    there is a key for it.
 3. **The key** is the extra's own if one is saved, else the server's, **only when the extra is at the server's own scheme, host and port**. The server's key is never
-   sent anywhere else.
+   sent anywhere else. No extra's key is sent to an address the headset [would not accept](#which-addresses-are-accepted) (only a hand-written `servers.cfg`
+   or `secrets.cfg` can hold one; the server's line then says "address not allowed"). Loopback is let through beside a server on the same machine (a desktop
+   preview). The server's own address is used as written.
 4. A path that is not `/` plus letters, digits, dashes or underscores is ignored.
 5. **Refused (401):** the Servers page says the extra needs its own key; it is typed under **Advanced**. It is not asked again until something changes (the store's
    sync timer also stops asking).
