@@ -246,6 +246,10 @@ func _initialize() -> void:
 	main._tablet.pages._cloud_on_select()
 	await frames(6)
 	check("an extra switched on since the server answered is found when it is opened", main.store_url == PI + "/store" and main.hub_url == "ws://192.168.1.5:8000/sessions")
+	main.relay_url = ""
+	main.store_settings.found_question = {"question": "the same store?"}
+	await main.ensure_extras("relay")
+	check("...the browser too, while a question about the storage waits", main.relay_url == "ws://192.168.1.5:8000/browser")
 	check("...and a hub that was not there is not remembered as missing", none_yet == "" and not main.session.advertised_hub.has(PI))
 	await close_main()
 	fresh()
@@ -432,6 +436,11 @@ func _initialize() -> void:
 	check("...one saved so before follows the server's new key; a key of its own, and one for another address, stay", both["store_key"] == "" and both["hub_key"] == "ONE" and both["relay_api_key"] == "RELAY")
 	both = store.set_store(str(both["id"]), "http://192.168.1.7:8000/store", " TWO ")
 	check("...nor when it is typed under Advanced", both["store_key"] == "")
+	var waiting := store.add({"url": "http://192.168.1.8:8000", "api_key": "SAME", "hub_key": "SAME"})
+	waiting = store.add({"url": "http://192.168.1.8:8000", "api_key": "SAME"})
+	check("a key with no address yet is kept, also when paired again: the extra may be elsewhere", waiting["hub_key"] == "SAME")
+	store.set_found(str(waiting["id"]), "hub", "ws://192.168.1.8:8000/sessions")
+	check("...and dropped when the extra is found at the server's own address", store.find(str(waiting["id"]))["hub_key"] == "")
 	store.set_found(str(rekeyed["id"]), "store", PI + "/store")
 	check("a found address never replaces a saved one", store.find(str(rekeyed["id"]))["store_url"] == "http://192.168.1.9:8200")
 

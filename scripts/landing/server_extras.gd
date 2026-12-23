@@ -87,9 +87,10 @@ static func key_for(server_url: String, server_key: String, extra_url: String, o
 
 
 static func own_key_to_save(server_url: String, server_key: String, extra_url: String, key: String) -> String:
-	## The key to save as an extra's own: "" when it is the server's key and would be used there anyway (or no address is known). Saved, it would stay behind when the server's key changes.
+	## The key to save as an extra's own: "" when it is the server's key and would be used there anyway. Saved, it would stay behind when the server's key changes.
+	## With no address yet it is kept: the extra may turn out to be elsewhere, where the server's key is never sent by itself.
 	var typed := key.strip_edges()
-	return "" if typed == server_key.strip_edges() and (extra_url.strip_edges() == "" or same_origin(server_url, extra_url)) else typed
+	return "" if typed == server_key.strip_edges() and same_origin(server_url, extra_url) else typed
 
 
 static func offered(kind: String, server_url: String, health: Dictionary, allow_loopback: bool = false) -> String:

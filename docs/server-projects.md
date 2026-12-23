@@ -107,7 +107,8 @@ A change that would put a project's folder out of use while one of its files is 
 asked at the start of a sync, before a listing is taken over, right before the queue is sent, right before a commit (the uploads can take long) and after each download, before the
 file is kept (`CloudProject._ask_which()`, `StoreSettings.which_store()`). Another ID than the one learnt for the name: nothing goes either way until the user has pressed **Check this storage**, or the right store answers again.
 No answer: it waits, as for a store that can't be reached. An answer from something in front of the store counts as none: 502 to 504 and 520 to 530 (the front door or a tunnel while the
-store restarts), and a 404 that is not the store's own JSON (the front door, when storage is switched off). A store that gives no ID: as before. A restored copy of the same store at the same address has the same ID and cannot be told from a restart.
+store restarts), and a 404 that is not the store's own JSON (the front door, when storage is switched off), or a page that is not the store's (a Wi-Fi
+sign-in). A save given up on like that three times while the store itself answers (a tunnel's time limit) is kept, named, and not sent again until **Sync now**. A store that gives no ID: as before. A restored copy of the same store at the same address has the same ID and cannot be told from a restart.
 
 **Unsent changes kept for another storage** are listed on the Servers page and counted on the first screen, read from the disk each time, so nothing unsent is ever out of sight: every
 sync state on the headset, and every folder with no record.

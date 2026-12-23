@@ -84,6 +84,10 @@ static func interpret(answer: Dictionary, commit: bool = false, json_body: bool 
 		var reader := JSON.new() # (an error page that is not JSON is expected, so no error is printed)
 		if reader.parse((out["body"] as PackedByteArray).get_string_from_utf8()) == OK and reader.data is Dictionary:
 			json = reader.data
+		elif status >= 200 and status < 300: # a success that is not JSON never came from the store (a sign-in page of a hotel's Wi-Fi, say)
+			out["kind"] = "unreachable"
+			out["message"] = "an answer that is not the project store's"
+			return out
 	out["json"] = json
 	out["code"] = str(json.get("error", ""))
 	out["from_store"] = json.has("error")

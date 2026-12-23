@@ -139,6 +139,7 @@ func set_found(id: String, kind: String, url: String) -> void:
 	if entry.is_empty() or str(entry.get(field, "")) != "":
 		return
 	entry[field] = normalise_url(url)
+	_drop_servers_key(entry, field, ServerExtras.KEY_FIELDS[kind])
 	save_to_disk()
 
 

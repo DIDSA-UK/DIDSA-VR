@@ -1590,7 +1590,7 @@ static func _is_this_machine(host: String) -> bool:
 func ensure_extras(kind: String = "") -> void:
 	## Looks again when the server has not answered yet, or when `kind` has no address (it may have been switched on since): called where someone is about to
 	## use an extra. Returns when no look is still under way, so a newer look (a retry, another window) that overtook this one is waited for too.
-	var lacks := func() -> bool: return kind != "" and str(get(ServerExtras.URL_FIELDS[kind])) == "" and store_settings.found_question.is_empty()
+	var lacks := func() -> bool: return kind != "" and str(get(ServerExtras.URL_FIELDS[kind])) == "" and (kind != "store" or store_settings.found_question.is_empty()) # (the question is about the store; a look asks it again)
 	if server_health.is_empty() or store_settings.found_silent or lacks.call():
 		await find_extras()
 	while ((_looks_under_way > 0 and (server_health.is_empty() or lacks.call())) or _store_looks > 0) and is_inside_tree():
