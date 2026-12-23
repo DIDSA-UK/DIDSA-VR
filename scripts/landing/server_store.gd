@@ -6,6 +6,7 @@ extends RefCounted
 ## The file is plain text with the API key in it, in the app's private storage. To pre-load a headset without typing, write this file (see
 ## docs/servers.md, "Pre-loading a headset").
 
+const CloudFiles := preload("res://scripts/cloud/cloud_files.gd")
 const ServerExtras := preload("res://scripts/landing/server_extras.gd")
 const PATH := "user://servers.cfg"
 const PATH_ENV := "DIDSA_SERVERS_PATH" ## set to read and write a different file (tests/run_all.sh does, so a test run never touches the real one)
@@ -49,10 +50,10 @@ func save_to_disk() -> bool:
 		var section := "server." + str(entry["id"])
 		for field in FIELDS:
 			config.set_value(section, field, str(entry.get(field, "")))
-	var err := config.save(path())
-	if err != OK:
-		push_warning("DIDSA VR: couldn't save %s (error %d)" % [path(), err])
-	return err == OK
+	var error := CloudFiles.write_bytes_atomic(path(), config.encode_to_text().to_utf8_buffer()) # (never a half-written list: stopped in between, the old one is still whole)
+	if error != "":
+		push_warning("DIDSA VR: couldn't save %s: %s" % [path(), error])
+	return error == ""
 
 
 func find(id: String) -> Dictionary:
@@ -143,13 +144,18 @@ func set_relay(id: String, relay_url: String, relay_api_key: String) -> Dictiona
 
 
 func set_store(id: String, store_url: String, store_key: String) -> Dictionary:
-	## Sets (or, with "", clears) a saved server's project store. Returns the updated entry, or {} if there is no such server. Saves.
+	## Sets (or, with "", clears) a saved server's project store. Returns the updated entry, or {} if there is no such server or it could not be saved (then
+	## it is as it was). Saves.
 	var entry := find(id)
 	if entry.is_empty():
 		return {}
+	var before := [entry["store_url"], entry["store_key"]]
 	entry["store_url"] = normalise_url(store_url)
 	entry["store_key"] = store_key.strip_edges()
-	save_to_disk()
+	if not save_to_disk():
+		entry["store_url"] = before[0]
+		entry["store_key"] = before[1]
+		return {}
 	return entry
 
 

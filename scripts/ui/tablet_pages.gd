@@ -1670,6 +1670,10 @@ func _refresh_cloud_info() -> void:
 		lines.append("This device is called \"%s\"." % c.device_name())
 		if str(c.remote_error) != "":
 			lines.append(str(c.remote_error))
+		if _main.store_settings.is_another_store():
+			lines.append("Another storage answers here than the one your projects on this headset were made for. Launcher > Servers > Check this storage settles it.")
+	if c.elsewhere_text() != "":
+		lines.append("%s." % c.elsewhere_text())
 	_cloud_info_label.text = "\n".join(lines)
 
 
@@ -1720,6 +1724,7 @@ func _cloud_refresh_list() -> void:
 	if not c.is_configured() and _main != null and _main.has_method("ensure_extras"):
 		await _main.ensure_extras() # the server may not have answered when the app started
 	await c.refresh_projects()
+	c.look_elsewhere()
 	_cloud_busy = false
 	_cloud_note = ""
 	_cloud_dirty = true

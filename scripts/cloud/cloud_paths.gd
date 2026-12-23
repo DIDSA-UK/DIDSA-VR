@@ -8,6 +8,8 @@ extends RefCounted
 ##   state     user://didsa-cloud-state/<key>/      PRIVATE: what each file was at the last sync, the queue of unsent saves, the change-feed cursor, the
 ##                                                  "mine" copies kept after Take theirs. Deleting the mirror cannot delete the queue.
 ##
+## Both are filed under the store's NAME, which is the address it was first known by (store_names.gd), not the address it is reached at now: `store_url` below is that name.
+##
 ## The root is ONE setting (`AppSettings.cloud_folder`; "" = the default below) so it can move if the Quest storage check shows Documents too slow or small.
 ## Documents needs All files access on the Quest (as the local project folder does); without it, or when Documents can't be used, the mirror falls back
 ## to user://DIDSA-Cloud and the Files page says so (docs/android-build.md, "Server projects").
@@ -15,6 +17,7 @@ extends RefCounted
 const DIR_NAME := "DIDSA-Cloud"
 const FALLBACK_ROOT := "user://DIDSA-Cloud"
 const STATE_ROOT := "user://didsa-cloud-state"
+const FOLDER_NAME := "folder:" ## "folder:pi_8200": a store known only by a folder of its projects (unsent_elsewhere.gd)
 const STATE_ENV := "DIDSA_CLOUD_STATE" ## tests: another state folder
 
 
@@ -57,8 +60,13 @@ static func _can_write(folder: String) -> bool:
 
 static func host_folder(store_url: String) -> String:
 	## The store's address as a folder name: "store.example.com", or "192.168.1.5_8200" (a port other than 80 / 443 is kept; a colon is not a legal
-	## file name character on every filesystem).
+	## file name character on every filesystem). A name with a # (store_names.gd: another store than the first one at that address) gets a folder of its own.
 	var rest := store_url.strip_edges()
+	if rest.begins_with(FOLDER_NAME):
+		return safe_segment(rest.trim_prefix(FOLDER_NAME))
+	var mark := rest.find("#")
+	if mark >= 0:
+		return host_folder(rest.substr(0, mark)) + "_" + rest.substr(mark).sha256_text().substr(0, 8)
 	if "://" in rest:
 		rest = rest.get_slice("://", 1)
 	rest = rest.get_slice("/", 0)
