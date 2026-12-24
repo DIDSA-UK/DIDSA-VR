@@ -105,6 +105,9 @@ var seed_sketches: Array = [] ## Loft: the finished sketches picked as sections,
 var guides: Array = [] ## Loft: the finished guides, each an Array of picked curves (same shape as curve_picks) forming one chain; they shape the surface between the sections
 var guide_draft: Array = [] ## the curves picked so far for the guide being built (Done keeps it as a guide, Cancel drops it)
 var _guide_return := "" ## the state a guide pick goes back to (pick_sketch, or pick_curves when a loft is being edited); "" = no guide is being picked
+var _sketch_picks_run := 0 ## counts loads of the sketches' lines: only the latest has a say
+var _sketch_picks_loading := false
+var _sketch_picks_whole := false ## the last load ended with every sketch in it (it was not cleared on the way)
 var activating_edit := false ## a Build row's Edit is opening the tool (a tool then keeps its own picking, not the seed picking)
 var _seed_tool := "" ## the tool the seed was picked for
 var picks = ExtrudePicks.new(self) ## Extrude's and Sweep's own picks: end face, direction, profiles (extrude_picks.gd)
@@ -197,6 +200,7 @@ func set_state(new_state: String) -> void:
 	if state == new_state:
 		return
 	if state == "pick_curves" and sketch_picks != null and is_instance_valid(sketch_picks):
+		_sketch_picks_whole = false # (a load still running goes on adding the rest)
 		sketch_picks.clear() # leaving curve picking: the earlier sketches' lines go from the part (a tool that switches between picking kinds keeps its picks)
 	var was_sketching := state == "sketch"
 	if state == "pick_extrude":
@@ -3074,7 +3078,7 @@ func set_pick_mode(mode: String) -> void:
 		"curves":
 			if state in PICK_FROM_STATES:
 				set_state("pick_curves")
-				if sketch_picks == null or not is_instance_valid(sketch_picks) or sketch_picks.curves.is_empty():
+				if not _sketch_picks_whole or sketch_picks == null or not is_instance_valid(sketch_picks) or sketch_picks.curves.is_empty():
 					await _load_sketch_picks()
 		"plane":
 			if state in PICK_FROM_STATES:
@@ -3100,11 +3104,29 @@ func _sketches_to_pick_from() -> Array:
 func _load_sketch_picks() -> void:
 	var opening := activating_edit # (read before anything is waited for)
 	if sketch_picks != null and is_instance_valid(sketch_picks):
-		sketch_picks.queue_free()
-	sketch_picks = SketchPicks.new()
-	table.table_copy.add_child(sketch_picks)
+		sketch_picks.visible = false # (one that is still being filled frees itself when it is done)
+		if not _sketch_picks_loading:
+			sketch_picks.queue_free()
+	var node: Node3D = SketchPicks.new()
+	sketch_picks = node
+	table.table_copy.add_child(node)
+	_sketch_picks_whole = false
+	_sketch_picks_loading = true
+	_sketch_picks_run += 1
+	var mine := _sketch_picks_run
 	var own: String = seed_sketch_id() if editing.is_empty() else str((editing["original"] as Dictionary).get("sketch_feature_id", "")) # the tool's own profile is not offered
-	var count: int = await sketch_picks.load_sketches(Callable(self, "_call"), part_id, _sketches_to_pick_from(), Callable(self, "_plane_for_row"), own)
+	var count: int = await node.load_sketches(Callable(self, "_call"), part_id, _sketches_to_pick_from(), Callable(self, "_plane_for_row"), own)
+	if mine != _sketch_picks_run:
+		if is_instance_valid(node):
+			node.queue_free()
+		return
+	_sketch_picks_loading = false
+	if not is_instance_valid(node):
+		return
+	if state != "pick_curves" and picks.kind != "along":
+		node.clear() # the pick was left while the lines were being read
+		return
+	_sketch_picks_whole = true
 	if state == "pick_curves" and not opening: # (an Edit has said what it is)
 		table.set_status("Aim at a line or curve of an earlier sketch and pull the trigger (%d to pick from)." % count if count > 0 else "There is no finished sketch with lines to pick from yet.")
 	_update_options()

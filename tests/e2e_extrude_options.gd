@@ -311,7 +311,10 @@ func _initialize() -> void:
 	await ed.undo()
 	var undone: String = table.status()
 	await b.reload()
-	print("SMOKE Undo after the sketch was opened puts the old depth back, which a plain PATCH can't, and says the Extrude is left out: ", not plain["ok"] and is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 10.0) and undone.begins_with("Put the old value back. ") and BuildTree.summary(b.features, 1).begins_with("Left out: "), " ", undone, " ", BuildTree.summary(b.features, 1))
+	if not ed.server_has("extrude.restore"): # an older backend: the plain PATCH, refused as before
+		print("SMOKE Undo after the sketch was opened, on a backend without extrude.restore, is refused in words and changes nothing: ", not plain["ok"] and is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 15.0) and undone.begins_with("Couldn't take that back: "), " ", undone)
+	else:
+		print("SMOKE Undo after the sketch was opened puts the old depth back, which a plain PATCH can't, and says the Extrude is left out: ", not plain["ok"] and is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 10.0) and undone.begins_with("Put the old value back. ") and BuildTree.summary(b.features, 1).begins_with("Left out: "), " ", undone, " ", BuildTree.summary(b.features, 1))
 
 	# --- A plane made after the Extrude is not offered as its end, and the backend refuses it
 	await new_rect_part(ed)
@@ -327,7 +330,8 @@ func _initialize() -> void:
 	var offered: bool = ed.markers.shows(later_key)
 	table.manager.deactivate()
 	var no: Dictionary = await ed.features.update_feature(ed.part_id, "extrude", first_id, {"end_type": "up_to_face", "end_side": "positive", "end_ref": {"plane_feature_id": later_key.trim_prefix("plane:")}})
-	print("SMOKE A plane made after the Extrude is not offered as its end, and the backend refuses it in words: ", there and not offered and not no["ok"] and str(no["error"]).contains("comes after this feature"), " ", there, " ", offered, " ", no["error"], " ", later.get("error", ""))
+	var refused_later: bool = not no["ok"] and str(no["error"]).contains("comes after this feature")
+	print("SMOKE A plane made after the Extrude is not offered as its end, and a backend with extrude.restore refuses it in words: ", there and not offered and (refused_later or not ed.server_has("extrude.restore")), " ", there, " ", offered, " ", no["error"], " ", later.get("error", ""))
 
 	# --- A negative wall (made in the flat app) survives an Edit
 	await new_sketch(ed)

@@ -172,6 +172,27 @@ func _sweep(fake) -> void:
 		_check(table.active_tool == "sweep" and ed.state == "pick_curves" and ed.curve_picks.size() == 1 and ed.options.get("sw_profiles") == profiles and ed.seed_sketch == "", "Edit of a Sweep from %s keeps its path and profiles and picks path lines (%s)" % ["no tool" if from == "" else from, ed.state])
 		_check(_sketches_offered() == ["S0"], "...of the other sketches, not of its own profile (%s)" % str(_sketches_offered()))
 	_check(table.status().contains("Editing"), "...and says what is being edited (%s)" % table.status())
+	# left while the sketches are still being read: nothing stays drawn, and coming back reads them all
+	var whole: int = ed.sketch_picks.curves.size()
+	await _rows([_sketch("S1", 0.0), _sketch("S0", 5.0), _sketch("S2", 6.0), _sketch("S3", 7.0), row])
+	fake.slow_frames = 3
+	ed.begin_tool_edit("W1")
+	await rig.settle(func() -> bool: return ed.sketch_picks != null and is_instance_valid(ed.sketch_picks) and ed.sketch_picks.curves.size() == whole)
+	ed.set_state("pick_bodies")
+	await rig.settle(func() -> bool: return ed.sketch_picks.curves.size() == whole) # the next sketch arrives after the first was put away
+	ed.set_pick_mode("curves")
+	await rig.settle(func() -> bool: return ed.sketch_picks.curves.size() >= 3 * whole, 80)
+	_check(_sketches_offered() == ["S0", "S2", "S3"], "left and entered again while the sketches are being read, the path pick has them all (%s)" % str(_sketches_offered()))
+	table.manager.deactivate()
+	ed.begin_tool_edit("W1")
+	await rig.settle(func() -> bool: return ed.sketch_picks.curves.size() == whole)
+	table.manager.deactivate()
+	fake.slow_frames = 0
+	await rig.frames(60)
+	_check(ed.sketch_picks.curves.is_empty(), "...and with the tool put away meanwhile no line stays on the part")
+	await _rows([_sketch("S1", 0.0), _sketch("S0", 5.0), row])
+	await ed.begin_tool_edit("W1")
+	await rig.frames(4)
 	# the path can be picked again
 	ed.on_option("clear_curves")
 	ed._hover_face = _line_of(ed.sketch_picks, "S0")
