@@ -17,6 +17,7 @@ var info := {} ## {sketch_id, loops, open_chain, ignored} of the last profile an
 var profile_node: Node3D = null ## sketch_picks.gd holding the tool's own sketch, while its profiles are picked
 var _back := "" ## the editor state to go back to
 var _rolled := false ## an Edit's end pick shows the part as it was before the feature
+var _loading := false ## the rolled-back shape is on its way: the faces on the table are not the ones to number yet
 var _faces_ok := true ## false: only planes can be the end (the backend can't show the part as it was)
 var _markers_were := false
 var _hover_point := Vector3.ZERO ## where the laser is on the hovered face or plane, in the part's frame (mm)
@@ -26,8 +27,9 @@ func _init(editor) -> void:
 	ed = editor
 
 
-func active() -> bool:
-	return kind != ""
+func ready() -> bool:
+	## A pull means something: a pick is running and what it picks from is on the table.
+	return kind != "" and not _loading
 
 
 # --- The sketch -------------------------------------------------------------
@@ -66,8 +68,7 @@ func read_profile() -> void:
 	if loops.is_empty() and json.get("profile") is Dictionary:
 		loops = [json["profile"]]
 	info = {"sketch_id": sketch_id, "loops": loops, "open_chain": bool(json.get("open_chain", false)), "ignored": bool(json.get("open_chain_ignored", false))}
-	ed._update_options()
-	ed.schedule_preview()
+	ed._update_options() # (no preview from here: the request does not change with the answer, and one started during an Apply would be left in the part)
 
 
 # --- Which profiles ----------------------------------------------------------
@@ -241,12 +242,18 @@ func _roll_back() -> void:
 		return
 	build.rollback_to = str(build.features[at - 1].get("id", ""))
 	_rolled = true
+	_loading = true
 	await ed.refresh_view()
+	_loading = false
 
 
 # --- The laser ----------------------------------------------------------------
 
 func hover(origin: Vector3, dir: Vector3) -> void:
+	if _loading:
+		ed._hover_face = {}
+		ed._hover_plane = ""
+		return
 	match kind:
 		"end":
 			ed._hover_pick_plane(origin, dir)
@@ -276,6 +283,8 @@ func hover(origin: Vector3, dir: Vector3) -> void:
 
 
 func pick() -> void:
+	if _loading:
+		return
 	match kind:
 		"end":
 			await _pick_end()
