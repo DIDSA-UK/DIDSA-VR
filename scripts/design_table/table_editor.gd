@@ -62,6 +62,8 @@ const CONSTRAIN_TOOLS := ["horizontal", "vertical", "parallel", "perpendicular",
 const PICK_STATES := ["pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch", "pick_origin", "pick_extrude"] ## the states where the laser picks things on the part itself
 const PICK_FROM_STATES := ["sketch", "pick_plane", "extrude", "pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch", "pick_origin", "pick_extrude"] ## where choosing a picking tool is allowed to switch the state
 const CURVE_REACH := 0.012 ## world metres around the laser in which a curve of an earlier sketch is picked
+const ON_FACE := 0.05 ## mm: a line or axis this near the plane of the face the laser hit lies on it
+const ORIGIN_DIRECTIONS := {"x": Vector3(1, 0, 0), "y": Vector3(0, 1, 0), "z": Vector3(0, 0, 1)}
 const SIGNED_OPTIONS := ["mb_dx", "mb_dy", "mb_dz", "mb_rot_angle", "text_rot", "g_helix", "g_shift"] ## settings that may be negative or zero (a move along an axis, a helix hand)
 const NONNEGATIVE_OPTIONS := ["g_bore", "g_fillet", "g_backlash", "r_backlash", "r_backing", "b_bore", "b_spiral"] ## settings that may be zero (none) but not negative
 const PICK_RANGE := 4.0 ## metres: how far the laser reaches onto the table
@@ -763,7 +765,7 @@ func _pick_origin() -> void:
 
 
 func _edge_under_laser(origin: Vector3, dir: Vector3) -> Dictionary:
-	## The part's edge the laser is on, as a picked entity with its `distance` along the ray (world metres), or {}.
+	## The part's edge the laser is on, as a picked entity with where the face was hit (`point`, `normal`, world) and its `distance` along the ray, or {}.
 	var hit := _copy_ray(origin, dir)
 	if hit.is_empty():
 		return {}
@@ -771,7 +773,30 @@ func _edge_under_laser(origin: Vector3, dir: Vector3) -> Dictionary:
 	if str(entity.get("kind", "")) != "edge":
 		return {}
 	entity["distance"] = float(hit["distance"])
+	entity["point"] = hit["point"]
+	entity["normal"] = hit["normal"]
 	return entity
+
+
+func _edge_beats(edge: Dictionary, points: PackedVector3Array, distance: float) -> bool:
+	## The nearer along the ray. A line or axis lying on the face that was hit is as deep as the edge: there the one nearer the hit point wins (a tie goes to the line).
+	var to_local: Transform3D = table.table_copy.global_transform.affine_inverse()
+	var spot: Vector3 = to_local * (edge["point"] as Vector3)
+	var on_line := _closest_on(points, spot)
+	if absf((on_line - spot).dot((to_local.basis * (edge["normal"] as Vector3)).normalized())) > ON_FACE:
+		return float(edge["distance"]) < distance
+	var on_edge := _closest_on(TopologyPick.edge_points(table.table_copy, str(edge["body_id"]), int(edge["index"])), spot)
+	return spot.distance_to(on_edge) < spot.distance_to(on_line) - ON_FACE
+
+
+static func _closest_on(points: PackedVector3Array, at: Vector3) -> Vector3:
+	## The point of a polyline (pairs of segment ends) nearest `at`.
+	var best := Vector3.INF
+	for i in range(0, points.size() - 1, 2):
+		var p := Geometry3D.get_closest_point_to_segment(at, points[i], points[i + 1])
+		if at.distance_to(p) < at.distance_to(best):
+			best = p
+	return best
 
 
 func _hover_curves(origin: Vector3, dir: Vector3) -> void:
@@ -781,9 +806,17 @@ func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 	var hit: Dictionary = sketch_picks.nearest(origin, dir, CURVE_REACH)
 	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
 	var edge_hit := _edge_under_laser(origin, dir) if picks.edges_offered() else {} # Extrude's direction takes an edge too: the nearest of the three
-	if not edge_hit.is_empty() and float(edge_hit["distance"]) < minf(float(hit.get("distance", INF)), float(origin_hit.get("distance", INF))):
-		hit = edge_hit
-		origin_hit = {}
+	if not edge_hit.is_empty():
+		var axis_first := not origin_hit.is_empty() and (hit.is_empty() or float(origin_hit["distance"]) <= float(hit["distance"]))
+		var rival: Dictionary = origin_hit if axis_first else hit
+		var line := PackedVector3Array()
+		if axis_first:
+			line = PackedVector3Array([Vector3.ZERO, ORIGIN_DIRECTIONS[str(origin_hit["item"])] * 100000.0])
+		elif not hit.is_empty():
+			line = hit["points"]
+		if rival.is_empty() or _edge_beats(edge_hit, line, float(rival["distance"])):
+			hit = edge_hit
+			origin_hit = {}
 	if not origin_hit.is_empty() and (hit.is_empty() or float(origin_hit["distance"]) <= float(hit["distance"])):
 		hovering = _claim(float(origin_hit["distance"])) # (an Origin axis nearer than any sketch line: the line shown is the axis of the part itself)
 		highlight.set_hover_entity(table._right, table.table_copy, {})

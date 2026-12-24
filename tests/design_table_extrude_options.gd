@@ -290,6 +290,19 @@ func _initialize() -> void:
 			"points": PackedVector3Array([at - straight[2], at + straight[2]])}])
 		await _aim_at(rig, straight[1])
 		_check(str(ed._hover_face.get("kind", "")) == case[1], "a sketch line %s the edge: the %s is taken (%s)" % ["in front of" if float(case[0]) > 0.0 else "behind", case[1], str(ed._hover_face.get("key", ""))])
+	# a line on the face itself, beside the edge: the one nearer the laser's spot wins, seen from either side
+	var copy: Node3D = table.table_copy
+	var per_metre: float = 1.0 / copy.global_transform.basis.get_scale().x # mm per world metre
+	var inward: Vector3 = (_middle(table, straight[1]) - straight[1]).normalized()
+	var on_top: Vector3 = straight[1] + inward * 0.004 * per_metre
+	ed.sketch_picks.curves.assign([{"kind": "curve", "sketch_feature_id": "S0", "sketch_id": "SK0", "entity_type": "line", "entity_id": "L1", "key": "S0:L1",
+		"points": PackedVector3Array([on_top - straight[2], on_top + straight[2]])}])
+	for case in [[0.0026, "curve"], [0.0008, "edge"]]:
+		for tilt in [1.0, -1.0]:
+			var world: Vector3 = copy.global_transform * (straight[1] + inward * float(case[0]) * per_metre)
+			var lean: Vector3 = (copy.global_transform.basis * (Vector3(0, 0, 1) + inward * float(tilt))).normalized()
+			await rig.aim(world + lean * 0.3, world)
+			_check(str(ed._hover_face.get("kind", "")) == case[1], "%.1f mm in from the edge, a line on the face 4 mm in: the %s is taken, leaning %s (%s)" % [float(case[0]) * 1000.0, case[1], "in" if float(tilt) > 0.0 else "out", str(ed._hover_face.get("key", ""))])
 	ed.sketch_picks.curves.clear()
 	await _aim_at(rig, straight[1])
 	await rig.pull()
@@ -304,6 +317,14 @@ func _initialize() -> void:
 	tool.handle_option(ed, "ext_along")
 	await rig.frames(8)
 	_check(ed.state != "pick_extrude" and ed.options["ext_along"] == wanted and ed.preview.is_showing(), "Direction pressed twice leaves the pick, the edge kept and the preview back")
+	rig.fake.slow_frames = 6
+	ed.schedule_preview() # (not waited for: it is in flight while the pick is entered and left)
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(1)
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(60)
+	rig.fake.slow_frames = 0
+	_check(ed.state != "pick_extrude" and ed.preview_feature_id != "" and ed.preview.is_showing(), "left again while a preview was in flight, the preview stays")
 	table.manager.deactivate()
 	await rig.frames(4)
 	ed.end_sketch()
@@ -322,6 +343,9 @@ func _initialize() -> void:
 	await rig.frames(12)
 	_check(ed.state == "pick_extrude" and table.build.rollback_to == "S9" and not rig.calls_to("rollback_excluded_feature_ids=E9").is_empty(), "an Edit's Direction shows the part as it was before the Extrude")
 	straight = _edge(table, "body_box")
+	table.build.rollback_to = "" # as Roll forward in the Build tree does during the pick
+	_check(not ed.picks.edges_offered(), "...rolled forward again during the pick, no edge is offered")
+	table.build.rollback_to = "S9"
 	await _aim_at(rig, straight[1])
 	await rig.pull()
 	await rig.frames(12)
