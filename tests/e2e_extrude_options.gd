@@ -95,6 +95,18 @@ func top_face() -> Dictionary:
 	return best
 
 
+func slanted_edge() -> Dictionary:
+	## A straight edge of the part on the table that climbs the 3-4-5 slope, as a picked entity.
+	var topology: Dictionary = table.table_copy.get_meta("topology")
+	for body_id in topology:
+		var edges: Dictionary = topology[body_id]["edges"]
+		for i in edges:
+			var pts: PackedVector3Array = edges[i]
+			if pts.size() >= 2 and absf(absf((pts[pts.size() - 1] - pts[0]).normalized().z) - 0.6) < 0.01:
+				return {"kind": "edge", "body_id": str(body_id), "index": int(i)}
+	return {}
+
+
 func pick_end_face(ed) -> void:
 	await wait_for(func() -> bool: return ed.state == "pick_extrude" and ed.picks.ready())
 	for i in 10:
@@ -315,6 +327,38 @@ func _initialize() -> void:
 		print("SMOKE Undo after the sketch was opened, on a backend without extrude.restore, is refused in words and changes nothing: ", not plain["ok"] and is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 15.0) and undone.begins_with("Couldn't take that back: "), " ", undone)
 	else:
 		print("SMOKE Undo after the sketch was opened puts the old depth back, which a plain PATCH can't, and says the Extrude is left out: ", not plain["ok"] and is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 10.0) and undone.begins_with("Put the old value back. ") and BuildTree.summary(b.features, 1).begins_with("Left out: "), " ", undone, " ", BuildTree.summary(b.features, 1))
+
+	# --- A direction along a body edge: a wedge's 3-4-5 slope (40 along, 30 up), so 20 mm along it rises 12 mm: 10 x 10 x 12 = 1200 mm3
+	await new_sketch(ed, "XZ")
+	await draw(ed, "line", [Vector2(0, 0), Vector2(40, 0), Vector2(0, 30), Vector2(0, 0)])
+	await extrude(ed)
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return not table.is_blank() and b.features.size() == 2)
+	var wedge := await volume(ed)
+	await new_sketch(ed, "XY", false)
+	await draw(ed, "rectangle", [Vector2(100, 100), Vector2(110, 110)])
+	await extrude(ed)
+	ed.options["new_body"] = true
+	await ed.picks.start("along")
+	var slope := slanted_edge()
+	ed._hover_face = slope
+	await ed.picks.pick()
+	var taken: bool = ed.options.get("ext_along", {}).has("edge_ref")
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return b.features.size() == 4)
+	var slanted := await volume(ed)
+	print("SMOKE 20 mm along the wedge's slope adds 10 x 10 x 12 = 1200 mm3 to it: ", taken and near(slanted - wedge, 1200.0, 0.001), " ", slanted - wedge, " ", slope, " ", table.status())
+	var slanted_id := str(b.features[3]["id"])
+	await ed.begin_tool_edit(slanted_id)
+	ed.options["ext_along"] = {}
+	ed.options["depth"] = 10.0
+	await ed.picks.start("along")
+	var earlier: bool = table.build.is_rolled_back_any() and ed.picks.edges_offered() and table.table_copy.get_meta("topology").size() == 1 # (the wedge alone: the edited body's own edges are not there)
+	ed._hover_face = slanted_edge()
+	await ed.picks.pick()
+	await ed.apply_feature()
+	var again := await volume(ed)
+	print("SMOKE ...an Edit picks the edge again on the part as it was before, and 10 mm along it adds 600 mm3: ", earlier and not table.build.is_rolled_back_any() and near(again - wedge, 600.0, 0.001), " ", again - wedge, " ", table.status())
 
 	# --- A plane made after the Extrude is not offered as its end, and the backend refuses it
 	await new_rect_part(ed)

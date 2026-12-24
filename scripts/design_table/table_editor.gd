@@ -762,12 +762,28 @@ func _pick_origin() -> void:
 	schedule_preview()
 
 
+func _edge_under_laser(origin: Vector3, dir: Vector3) -> Dictionary:
+	## The part's edge the laser is on, as a picked entity with its `distance` along the ray (world metres), or {}.
+	var hit := _copy_ray(origin, dir)
+	if hit.is_empty():
+		return {}
+	var entity := LaserPick.entity_for(table.table_copy, hit, origin)
+	if str(entity.get("kind", "")) != "edge":
+		return {}
+	entity["distance"] = float(hit["distance"])
+	return entity
+
+
 func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 	_hover_face = {}
 	if sketch_picks == null or not is_instance_valid(sketch_picks):
 		return
 	var hit: Dictionary = sketch_picks.nearest(origin, dir, CURVE_REACH)
 	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
+	var edge_hit := _edge_under_laser(origin, dir) if picks.edges_offered() else {} # Extrude's direction takes an edge too: the nearest of the three
+	if not edge_hit.is_empty() and float(edge_hit["distance"]) < minf(float(hit.get("distance", INF)), float(origin_hit.get("distance", INF))):
+		hit = edge_hit
+		origin_hit = {}
 	if not origin_hit.is_empty() and (hit.is_empty() or float(origin_hit["distance"]) <= float(hit["distance"])):
 		hovering = _claim(float(origin_hit["distance"])) # (an Origin axis nearer than any sketch line: the line shown is the axis of the part itself)
 		highlight.set_hover_entity(table._right, table.table_copy, {})
@@ -3340,7 +3356,7 @@ func schedule_preview() -> void:
 
 func _run_preview() -> void:
 	var feature_tool = tools.get(table.active_tool)
-	if feature_tool == null or not fixing.is_empty() or feature_tool.preview_mode() == "none" or table.build.is_rolled_back_any() or part_id == "":
+	if feature_tool == null or not fixing.is_empty() or feature_tool.preview_mode() == "none" or table.build.is_rolled_back_any() or part_id == "" or picks.hides_preview():
 		await cancel_preview()
 		return
 	if not editing.is_empty() and feature_tool.preview_mode() == "eager":
@@ -3377,8 +3393,8 @@ func _run_preview() -> void:
 			return
 		var parsed: Dictionary = table._main.mesh_from_glb(fetched["bytes"])
 		mesh = parsed["mesh"] if parsed["ok"] else null
-	if table.active_tool != tool_id or table.table_copy == null:
-		await cancel_preview() # the tool changed while it was being fetched
+	if table.active_tool != tool_id or table.table_copy == null or picks.hides_preview():
+		await cancel_preview() # the tool changed, or a direction pick began, while it was being fetched
 		return
 	if not preview.show(table.table_copy, mesh) and preview.skipped_over_budget:
 		table.set_status("The preview is too heavy to draw here (%d triangles over the %d limit). Apply to see the result." % [FeaturePreview.triangle_count(mesh) - FeaturePreview.MAX_TRIANGLES, FeaturePreview.MAX_TRIANGLES])

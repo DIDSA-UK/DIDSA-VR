@@ -27,6 +27,51 @@ func _opt(list: Array, id: String) -> Dictionary:
 	return {}
 
 
+func _edge(table, body_id: String) -> Array:
+	## [index, a point on it, half its direction (mm)] of an edge round the top of `body_id`, in the part's frame.
+	var edges: Dictionary = table.table_copy.get_meta("topology")[body_id]["edges"]
+	var top := -INF
+	for i in edges:
+		for p in edges[i]:
+			top = maxf(top, p.z)
+	for i in edges:
+		var pts: PackedVector3Array = edges[i]
+		if pts.size() >= 2 and Array(pts).all(func(p): return is_equal_approx(p.z, top)):
+			return [int(i), (pts[0] + pts[1]) * 0.5, (pts[1] - pts[0]) * 0.5]
+	return []
+
+
+func _aim_at(rig, point: Vector3) -> void:
+	## The laser from straight above the part onto a point (part frame, mm) of its top, nudged just inside the face.
+	var copy: Node3D = rig.table.table_copy
+	var world: Vector3 = copy.global_transform * point
+	var middle: Vector3 = copy.global_transform * _middle(rig.table, point)
+	world = world.move_toward(middle, 0.0008)
+	var up: Vector3 = (copy.global_transform.basis * Vector3(0, 0, 1)).normalized()
+	await rig.aim(world + up * 0.3, world)
+
+
+func _middle(table, point: Vector3) -> Vector3:
+	## The middle of the body edge `point` lies on, at the point's height.
+	var topology: Dictionary = table.table_copy.get_meta("topology")
+	var best := Vector3.ZERO
+	var best_d := INF
+	for body_id in topology:
+		var sum := Vector3.ZERO
+		var n := 0
+		var d := INF
+		for p in (topology[body_id]["vertices"] as Dictionary).values():
+			sum += p
+			n += 1
+		for pts in (topology[body_id]["edges"] as Dictionary).values():
+			for p in pts:
+				d = minf(d, p.distance_to(point))
+		if d < best_d and n > 0:
+			best_d = d
+			best = sum / n
+	return Vector3(best.x, best.y, point.z)
+
+
 func _initialize() -> void:
 	var rig = Rig.new()
 	await rig.boot(self)
@@ -204,6 +249,107 @@ func _initialize() -> void:
 	_check(body["start_distance"] == -5.0 and body["end_distance"] == 0.0, "...and To depth sends a span the server takes (%s)" % str(body))
 	ed.editing = {}
 	ed.reset_feature_picks()
+
+	# --- A direction along a body edge (brief G): the laser finds the edge, a curved one is refused, nearer lines and axes still win
+	table.manager.deactivate()
+	rig.fake.api_features = ALL.duplicate()
+	rig.fake.track_rows = true
+	rig.fake.profile_answer = {}
+	await rig.draw_rectangle()
+	table.manager.activate("extrude")
+	await rig.frames(8)
+	ed.options["ext_thin"] = false
+	ed.options["depth"] = 10.0
+	await ed.schedule_preview()
+	var previewed: String = ed.preview_feature_id
+	_check(previewed != "" and ed.preview.is_showing(), "a new Extrude has its preview up")
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(8)
+	_check(ed.state == "pick_extrude" and ed.picks.edges_offered(), "Direction offers the part's edges")
+	_check(ed.preview_feature_id == "" and not ed.preview.is_showing() and not rig.fake.calls.filter(func(c): return str(c[0]) == "DELETE /document/parts/%s/features/%s" % [ed.part_id, previewed]).is_empty(), "...with the preview and its feature put away")
+	_check(table.status().contains("straight edge") and table.status().contains("line of a finished sketch") and table.status().contains("axis of the Origin"), "...and names the three kinds (%s)" % table.status())
+	ed.schedule_preview()
+	await rig.frames(4)
+	_check(ed.preview_feature_id == "", "...a changed setting does not bring the preview back while the pick runs")
+	var straight: Array = _edge(table, "body_box")
+	var kinds: Dictionary = table.table_copy.get_meta("topology")["body_box"]["edge_kinds"]
+	kinds[straight[0]] = "circle" # (the part on the table is the box: one of its edges stands in for a curved one)
+	await _aim_at(rig, straight[1])
+	await rig.pull()
+	_check(ed.state == "pick_extrude" and not ed.options.has("ext_along") and table.status().contains("curved"), "a curved edge is not taken, and the status line says so (%s)" % table.status())
+	kinds[straight[0]] = "line"
+	await _aim_at(rig, straight[1])
+	_check(str(ed._hover_face.get("kind", "")) == "edge" and int(ed._hover_face.get("index", -1)) == straight[0], "the laser finds the box's straight edge (%s)" % str(ed._hover_face.get("key", "")))
+
+	# a sketch line nearer than the edge wins; one behind it does not
+	var out_of_top := Vector3(0, 0, 1)
+	for case in [[2.0, "curve"], [-2.0, "edge"]]:
+		var at: Vector3 = straight[1] + out_of_top * float(case[0])
+		ed.sketch_picks.sketches["S0"] = {"included": true}
+		ed.sketch_picks.curves.assign([{"kind": "curve", "sketch_feature_id": "S0", "sketch_id": "SK0", "entity_type": "line", "entity_id": "L1", "key": "S0:L1",
+			"points": PackedVector3Array([at - straight[2], at + straight[2]])}])
+		await _aim_at(rig, straight[1])
+		_check(str(ed._hover_face.get("kind", "")) == case[1], "a sketch line %s the edge: the %s is taken (%s)" % ["in front of" if float(case[0]) > 0.0 else "behind", case[1], str(ed._hover_face.get("key", ""))])
+	ed.sketch_picks.curves.clear()
+	await _aim_at(rig, straight[1])
+	await rig.pull()
+	await rig.frames(8)
+	var wanted := {"edge_ref": PartFeatures.edge_ref("body_box", straight[0])}
+	req = tool.request(ed)
+	_check(ed.state != "pick_extrude" and req["ok"] and req["body"].get("direction_ref") == wanted, "a pull takes it as direction_ref (%s)" % str(req.get("body", req)))
+	_check(_opt(tool.options(ed), "ext_along")["text"] == "Direction: edge" and table.status().contains("along the picked edge"), "...the button and the status say edge (%s)" % table.status())
+	_check(ed.preview_feature_id != "" and ed.preview.is_showing(), "...and the preview comes back")
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(8)
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(8)
+	_check(ed.state != "pick_extrude" and ed.options["ext_along"] == wanted and ed.preview.is_showing(), "Direction pressed twice leaves the pick, the edge kept and the preview back")
+	table.manager.deactivate()
+	await rig.frames(4)
+	ed.end_sketch()
+	await rig.frames(4)
+
+	# An Edit: the part is shown as it was before the Extrude, and rolled forward after
+	var edited := {"type": "extrude", "id": "E9", "sketch_feature_id": "S9", "extrude_type": "boss", "start_distance": 0.0, "end_distance": 5.0, "target_body_ids": []}
+	rig.fake.track_rows = false
+	rig.fake.feature_rows[ed.part_id] = [{"type": "sketch", "id": "S9", "sketch_id": "SK9"}, edited]
+	rig.fake.filtered_mesh_bytes = rig.fake.mesh_bytes
+	await table.build.reload()
+	await ed.begin_tool_edit("E9")
+	await rig.frames(8)
+	rig.fake.calls.clear()
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(12)
+	_check(ed.state == "pick_extrude" and table.build.rollback_to == "S9" and not rig.calls_to("rollback_excluded_feature_ids=E9").is_empty(), "an Edit's Direction shows the part as it was before the Extrude")
+	straight = _edge(table, "body_box")
+	await _aim_at(rig, straight[1])
+	await rig.pull()
+	await rig.frames(12)
+	_check(table.build.rollback_to == "" and tool.patch_body(tool.request(ed)).get("direction_ref") == {"edge_ref": PartFeatures.edge_ref("body_box", straight[0])}, "...the edge is taken and the part rolled forward")
+
+	# A backend that can't roll back: no edges, lines and axes still
+	table.build.view_filters_ok = false
+	ed.options["ext_along"] = {}
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(8)
+	_check(ed.state == "pick_extrude" and not ed.picks.edges_offered() and table.status().contains("an edge can't be picked"), "without the rolled-back part no edge is offered, and it says so (%s)" % table.status())
+	await _aim_at(rig, straight[1])
+	_check(str(ed._hover_face.get("kind", "")) != "edge", "...the laser does not find one")
+	ed._hover_face = ed._origin_entity("y")
+	await ed.picks.pick()
+	await rig.frames(4)
+	_check(ed.options["ext_along"] == {"fixed_axis": "y"}, "...an axis is taken as before")
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(4)
+	tool.handle_option(ed, "ext_along")
+	await rig.frames(4)
+	_check(ed.state != "pick_extrude", "...and Direction pressed again leaves the pick")
+	ed._hover_face = {}
+	table.build.view_filters_ok = true
+	table.manager.deactivate()
+	rig.fake.feature_rows[ed.part_id] = []
+	await table.build.reload()
+	await rig.frames(4)
 
 	# --- Sweep: thin, open, and an Edit that keeps a path made of a body edge
 	var sweep = ed.tools["sweep"]

@@ -974,5 +974,5 @@ The Offset tool's geometry stays tied to its source by one group per Offset comm
 Brief F, part 1 (24 Dec 2026):
 
 - **`restore: true`** on an Extrude or Sweep PATCH saves without building, for putting old values back (`api_features`: `extrude.restore`). Only Undo sends it, and only when listed; an older backend gets the plain PATCH.
-- **422 `reference_not_upstream`** (`field`: `end_ref` | `direction_ref`): a new or changed end or direction that comes after the feature in the tree. In an Edit such planes and sketches are not offered.
+- **422 `reference_not_upstream`** (`field`: `end_ref` | `direction_ref`): a new or changed end or direction that comes after the feature in the tree. In an Edit such planes and sketches are not offered, and a direction's `edge_ref` is picked on the part rolled back to before the feature (the server numbers it that way).
 - `SweepFeatureResponse.warnings`: as Extrude's. An older backend sends none, and then the Build row says nothing.

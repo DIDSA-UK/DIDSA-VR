@@ -3,6 +3,11 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## An edge as an Extrude's direction on the design table (24 Dec; DIDSA-CAD extrude plan, brief G; headless and a local backend, **not run on a headset**)
+
+- Direction also takes a straight edge of a body, beside a sketch line or an Origin axis. A curved edge is refused.
+- While it is picked the part is shown without this Extrude: an Edit rolls the part back, a new Extrude puts its preview away. A backend that can't roll back offers no edges in an Edit.
+
 ## Editing an Extrude or Sweep on the design table: fixes (24 Dec; DIDSA-CAD extrude plan, brief F part 1; headless and a local backend, **not run on a headset**)
 
 - Editing an Extrude no longer starts the sketch pick, which erased the picked profiles. Editing a Sweep goes straight to its path. An edit keeps the bodies the feature was made for.
