@@ -70,6 +70,24 @@ func load_sketches(call: Callable, part_id: String, rows: Array, plane_for: Call
 	return curves.size()
 
 
+func load_session(session, plane: Dictionary) -> int:
+	## The open sketch's own curves (it is not a finished one yet), for picking among its profiles.
+	curves.clear()
+	sketches.clear()
+	tints.clear()
+	var row := {"id": session.feature_id, "sketch_id": session.sketch_id}
+	var count := 0
+	for id in session.lines:
+		count += _add_line(session, row, id, plane)
+	for id in session.circles:
+		count += _add_circle(session, row, id, plane)
+	for id in session.arcs:
+		count += _add_arc(session, row, id, plane)
+	sketches[session.feature_id] = {"sketch_id": session.sketch_id, "plane": plane, "count": count, "included": true, "closed": session.profile_ok(), "open_chain": session.open_chain_ok()}
+	_redraw()
+	return curves.size()
+
+
 func _tint_triangles(session, plane: Dictionary) -> PackedVector3Array:
 	## The closed loops of a sketch (circles, and chains of lines and arcs that end where they began) filled with triangles in the part's frame, HOLES
 	## LEFT OPEN: a loop inside another is a hole of it (inside two, a shape again). Construction and reference shapes are not part of a profile; a chain

@@ -29,6 +29,7 @@ func configure(url: String, key: String) -> void:
 	backend_url = url
 	api_key = key
 	_insert_ok = -1 # (another backend may answer differently)
+	_api_features = null
 
 
 func is_configured() -> bool:
@@ -36,6 +37,24 @@ func is_configured() -> bool:
 
 
 var insert_before_provider := Callable() ## D9 (spec 13, D3): () -> the first rolled-back feature's id, or "" when nothing is rolled back (the table's build tree sets it)
+var _api_features = null ## Array once /health has been read, else null
+
+
+func load_api_features() -> void:
+	## Reads /health's `api_features` once; a failed question is asked again next time.
+	if _api_features != null:
+		return
+	var r: Dictionary = await request(HTTPClient.METHOD_GET, "/health", null)
+	if not r["ok"] or not (r["json"] is Dictionary):
+		return
+	var feats = r["json"].get("api_features")
+	_api_features = feats if feats is Array else (feats.keys() if feats is Dictionary else [])
+
+
+func has_api_feature(feature: String) -> bool:
+	return _api_features is Array and (_api_features as Array).has(feature)
+
+
 var _insert_ok := -1 ## -1 = not asked yet, 0 = the backend's /health does not list feature.insert_before, 1 = it does
 
 
@@ -174,7 +193,11 @@ static func error_text(parsed) -> String:
 		if detail is Dictionary:
 			if str(detail.get("type", "")) in ["invalid_guide_curve_ref", "invalid_spring_parameters", "spring_failed"] and detail.has("detail"):
 				return str(detail["detail"]) # the backend's words: a loft guide names the guide and the section, a spring says why (e.g. its solid length)
-			return str(detail.get("type", detail.get("message", JSON.stringify(detail))))
+			var named := str(detail.get("type", detail.get("message", JSON.stringify(detail))))
+			for why in ["reason", "with"]: # (which way a thin wall or an end failed)
+				if detail.has(why):
+					named += " (%s)" % str(detail[why])
+			return named
 		if detail is Array and not detail.is_empty() and detail[0] is Dictionary:
 			return str(detail[0].get("msg", JSON.stringify(detail[0])))
 		return str(detail)
