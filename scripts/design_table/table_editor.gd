@@ -782,20 +782,22 @@ func _edge_beats(edge: Dictionary, points: PackedVector3Array, distance: float) 
 	## The nearer along the ray. A line or axis lying on the face that was hit is as deep as the edge: there the one nearer the hit point wins (a tie goes to the line).
 	var to_local: Transform3D = table.table_copy.global_transform.affine_inverse()
 	var spot: Vector3 = to_local * (edge["point"] as Vector3)
+	var normal: Vector3 = (to_local.basis * (edge["normal"] as Vector3)).normalized()
 	var on_line := _closest_on(points, spot)
-	if absf((on_line - spot).dot((to_local.basis * (edge["normal"] as Vector3)).normalized())) > ON_FACE:
+	var at: Vector3 = on_line.get("point", Vector3.INF)
+	if on_line.is_empty() or absf((at - spot).dot(normal)) > ON_FACE or absf((on_line["along"] as Vector3).dot(normal)) > 0.001: # (one standing out of the face only meets it)
 		return float(edge["distance"]) < distance
 	var on_edge := _closest_on(TopologyPick.edge_points(table.table_copy, str(edge["body_id"]), int(edge["index"])), spot)
-	return spot.distance_to(on_edge) < spot.distance_to(on_line) - ON_FACE
+	return not on_edge.is_empty() and spot.distance_to(on_edge["point"]) < spot.distance_to(at) - ON_FACE
 
 
-static func _closest_on(points: PackedVector3Array, at: Vector3) -> Vector3:
-	## The point of a polyline (pairs of segment ends) nearest `at`.
-	var best := Vector3.INF
+static func _closest_on(points: PackedVector3Array, to: Vector3) -> Dictionary:
+	## {point, along (unit)} of the polyline (pairs of segment ends) nearest `to`, or {}.
+	var best := {}
 	for i in range(0, points.size() - 1, 2):
-		var p := Geometry3D.get_closest_point_to_segment(at, points[i], points[i + 1])
-		if at.distance_to(p) < at.distance_to(best):
-			best = p
+		var p := Geometry3D.get_closest_point_to_segment(to, points[i], points[i + 1])
+		if best.is_empty() or to.distance_to(p) < to.distance_to(best["point"]):
+			best = {"point": p, "along": (points[i + 1] - points[i]).normalized()}
 	return best
 
 
@@ -806,15 +808,11 @@ func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 	var hit: Dictionary = sketch_picks.nearest(origin, dir, CURVE_REACH)
 	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
 	var edge_hit := _edge_under_laser(origin, dir) if picks.edges_offered() else {} # Extrude's direction takes an edge too: the nearest of the three
-	if not edge_hit.is_empty():
-		var axis_first := not origin_hit.is_empty() and (hit.is_empty() or float(origin_hit["distance"]) <= float(hit["distance"]))
-		var rival: Dictionary = origin_hit if axis_first else hit
-		var line := PackedVector3Array()
-		if axis_first:
-			line = PackedVector3Array([Vector3.ZERO, ORIGIN_DIRECTIONS[str(origin_hit["item"])] * 100000.0])
-		elif not hit.is_empty():
-			line = hit["points"]
-		if rival.is_empty() or _edge_beats(edge_hit, line, float(rival["distance"])):
+	if not edge_hit.is_empty(): # it has to beat both
+		var beats: bool = hit.is_empty() or _edge_beats(edge_hit, hit["points"], float(hit["distance"]))
+		if beats and not origin_hit.is_empty():
+			beats = _edge_beats(edge_hit, PackedVector3Array([Vector3.ZERO, ORIGIN_DIRECTIONS[str(origin_hit["item"])] * 100000.0]), float(origin_hit["distance"]))
+		if beats:
 			hit = edge_hit
 			origin_hit = {}
 	if not origin_hit.is_empty() and (hit.is_empty() or float(origin_hit["distance"]) <= float(hit["distance"])):

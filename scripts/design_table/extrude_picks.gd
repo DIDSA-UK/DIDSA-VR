@@ -21,7 +21,9 @@ var _roll := 0 ## counts rollback fetches: an answer for one already left is put
 var _loading := false ## the rolled-back shape is on its way: the faces on the table are not the ones to number yet
 var _shape_ok := true ## false: the part can't be shown as it was before the feature, so no face can be the end and no edge the direction
 var _retry := false ## ...because a fetch failed: the button tries again instead of leaving the pick
-var _bar := "" ## where the rollback bar stands while an Edit's pick has the part as it was before the feature
+var _bar := "" ## where the rollback bar stood when the direction pick's shape was taken
+var _shape_mesh: Mesh = null ## ...and the mesh on the table then, the one edges are numbered on (null: none are)
+var _stale := false ## a refetch without the preview failed: the picture up may still have it
 var _markers_were := false
 var _hover_point := Vector3.ZERO ## where the laser is on the hovered face or plane, in the part's frame (mm)
 
@@ -41,9 +43,9 @@ func edges_offered() -> bool:
 
 
 func _as_numbered() -> bool:
-	## The Build tree's Roll back / Roll forward work during a pick: an edge is taken only on the shape the server numbers it on.
-	var build = ed.table.build
-	return build.rollback_to == _bar if _rolled else not build.is_rolled_back_any()
+	## The Build tree's Roll back / Roll forward work during a pick: an edge is taken only on the mesh the pick began with, with the bar where it was
+	## (the bar moves before the new mesh is in).
+	return _shape_mesh != null and ed.table.table_copy.mesh == _shape_mesh and ed.table.build.rollback_to == _bar
 
 
 func hides_preview() -> bool:
@@ -192,6 +194,7 @@ func start(what: String) -> void:
 	kind = what
 	_shape_ok = true
 	_retry = false
+	_shape_mesh = null
 	ed.set_state(STATE)
 	match what:
 		"end":
@@ -210,8 +213,8 @@ func start(what: String) -> void:
 				await _roll_back()
 			if kind != "along":
 				return # left while the part was being fetched
-			if _shape_ok and not _as_numbered():
-				ed.table.set_status("The part is rolled back, so no edge is offered: roll forward, or pick a line or an axis.")
+			if _shape_ok:
+				_take_shape()
 			await ed._load_sketch_picks()
 			if kind != "along" and ed.state != "pick_curves" and ed.sketch_picks != null and is_instance_valid(ed.sketch_picks):
 				ed.sketch_picks.clear() # the pick was left while the lines were being read
@@ -219,6 +222,17 @@ func start(what: String) -> void:
 			ed.table.set_status("Pull the trigger on a line of each profile to use; all are used until you pick.")
 			await _load_profile_curves()
 	ed._update_options()
+
+
+func _take_shape() -> void:
+	## The mesh on the table is the part without this Extrude, unless the Build tree has it rolled back some other way.
+	var build = ed.table.build
+	var as_wanted: bool = build.rollback_to == _bar if _rolled else not build.is_rolled_back_any()
+	if not as_wanted:
+		ed.table.set_status("The part is rolled back or the bar has moved, so no edge is offered: pick a line or an axis, or roll forward and press Direction off and on.")
+		return
+	_bar = build.rollback_to
+	_shape_mesh = ed.table.table_copy.mesh
 
 
 func end() -> void:
@@ -279,7 +293,7 @@ func _later_planes() -> Array:
 
 func _drop_preview() -> void:
 	## A new feature's preview goes while the part's edges are aimed at: the see-through shape over them, and the feature it made on the server.
-	if not ed._preview_running and ed.preview_feature_id == "":
+	if not _stale and not ed._preview_running and ed.preview_feature_id == "":
 		return
 	_loading = true
 	while ed._preview_running: # one still in flight would make its feature after this: it sees the pick and takes it back itself
@@ -287,10 +301,11 @@ func _drop_preview() -> void:
 	if kind != "along":
 		return # left meanwhile: the preview is wanted again (or another tool has made its own)
 	await ed.cancel_preview()
-	if ed.view_is_filtered(): # (a filtered picture fetched meanwhile has the previewed feature in it)
+	if _stale or ed.view_is_filtered(): # (a filtered picture fetched meanwhile has the previewed feature in it)
 		var targets: Array = ed.bodies.duplicate()
 		var shown: bool = await ed.refresh_view()
 		ed.bodies.assign(targets)
+		_stale = not shown
 		if not shown and kind == "along": # the picture up may still have the preview in it
 			_shape_ok = false
 			_retry = true

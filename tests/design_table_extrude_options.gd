@@ -303,6 +303,12 @@ func _initialize() -> void:
 			var lean: Vector3 = (copy.global_transform.basis * (Vector3(0, 0, 1) + inward * float(tilt))).normalized()
 			await rig.aim(world + lean * 0.3, world)
 			_check(str(ed._hover_face.get("kind", "")) == case[1], "%.1f mm in from the edge, a line on the face 4 mm in: the %s is taken, leaning %s (%s)" % [float(case[0]) * 1000.0, case[1], "in" if float(tilt) > 0.0 else "out", str(ed._hover_face.get("key", ""))])
+	# one that only meets the face (standing out of it, as the Z axis does on a top face) goes by depth, however far from the laser's spot it pierces
+	var edge := {"kind": "edge", "body_id": "body_box", "index": straight[0], "distance": 0.3,
+		"point": copy.global_transform * (straight[1] as Vector3), "normal": copy.global_transform.basis.z.normalized()}
+	var standing := PackedVector3Array([on_top, on_top + Vector3(0, 0, 50)])
+	var lying := PackedVector3Array([on_top - straight[2], on_top + straight[2]])
+	_check(not ed._edge_beats(edge, standing, 0.2) and ed._edge_beats(edge, standing, 0.4) and ed._edge_beats(edge, lying, 0.2), "a line standing out of the face loses to the edge only when it is farther; one lying on it is compared on the face")
 	ed.sketch_picks.curves.clear()
 	await _aim_at(rig, straight[1])
 	await rig.pull()
@@ -346,6 +352,10 @@ func _initialize() -> void:
 	table.build.rollback_to = "" # as Roll forward in the Build tree does during the pick
 	_check(not ed.picks.edges_offered(), "...rolled forward again during the pick, no edge is offered")
 	table.build.rollback_to = "S9"
+	var shown_mesh: Mesh = table.table_copy.mesh
+	table.table_copy.mesh = shown_mesh.duplicate() # as when another shape arrives (the bar itself moves before its mesh does)
+	_check(not ed.picks.edges_offered(), "...nor on a mesh the pick did not begin with")
+	table.table_copy.mesh = shown_mesh
 	await _aim_at(rig, straight[1])
 	await rig.pull()
 	await rig.frames(12)
