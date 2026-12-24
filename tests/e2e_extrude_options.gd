@@ -331,7 +331,7 @@ func _initialize() -> void:
 	table.manager.deactivate()
 	var no: Dictionary = await ed.features.update_feature(ed.part_id, "extrude", first_id, {"end_type": "up_to_face", "end_side": "positive", "end_ref": {"plane_feature_id": later_key.trim_prefix("plane:")}})
 	var refused_later: bool = not no["ok"] and str(no["error"]).contains("comes after this feature")
-	print("SMOKE A plane made after the Extrude is not offered as its end, and a backend with extrude.restore refuses it in words: ", there and not offered and (refused_later or not ed.server_has("extrude.restore")), " ", there, " ", offered, " ", no["error"], " ", later.get("error", ""))
+	print("SMOKE A plane made after the Extrude is not offered as its end, and a backend with extrude.restore refuses it in words: ", there and not offered and (refused_later or not ed.server_has("extrude.restore")), " (there: %s, offered: %s, answer: %s %s)" % [there, offered, no["error"], later.get("error", "")])
 
 	# --- A negative wall (made in the flat app) survives an Edit
 	await new_sketch(ed)
