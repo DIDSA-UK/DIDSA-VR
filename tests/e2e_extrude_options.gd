@@ -223,6 +223,29 @@ func _initialize() -> void:
 	var holed := await volume(ed)
 	print("SMOKE A cut through all, both ways, takes 10 x 10 x 20 out of 48000 mm3 (46000): ", near(holed, 46000.0), " ", holed, " ", table.status())
 
+	# --- One way only, from a sketch on the top face: nothing is left uncut at the sketch plane
+	for end in ["through_all", "up_to_face"]:
+		await new_sketch(ed)
+		await draw(ed, "rectangle", [Vector2(0, 0), Vector2(60, 40)])
+		await extrude(ed)
+		await ed.apply_feature()
+		await wait_for(func() -> bool: return not table.is_blank() and not top_face().is_empty())
+		var up := top_face()
+		await ed.begin_sketch({"face": {"body_id": up["body_id"], "index": up["index"]}})
+		var mid: Vector2 = ed.view.sheet_centre
+		await draw(ed, "rectangle", [mid + Vector2(-5, -5), mid + Vector2(5, 5)])
+		await extrude(ed, 5.0, false)
+		ed.tools["extrude"].handle_option(ed, "ext_end_" + end)
+		if end == "up_to_face":
+			await wait_for(func() -> bool: return ed.state == "pick_extrude" and ed.picks.ready())
+			ed._hover_face = {}
+			ed._hover_plane = "XY"
+			ed.picks._hover_point = Vector3.ZERO
+			await ed.picks.pick()
+		await ed.apply_feature()
+		var cut := await volume(ed)
+		print("SMOKE A one-way cut %s from the top face takes the whole 10 x 10 x 20 (46000 mm3): " % end.replace("_", " "), near(cut, 46000.0, 0.001), " ", cut, " ", table.status())
+
 	# --- Up to a face: a cut from XY up to the box's top, picked; then an Edit that re-picks the face on the part as it was before the cut
 	await new_sketch(ed)
 	await draw(ed, "rectangle", [Vector2(0, 0), Vector2(60, 40)])

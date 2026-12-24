@@ -83,6 +83,7 @@ func _initialize() -> void:
 	req = tool.request(ed)
 	_check(_opt(list, "depth").is_empty() and _opt(list, "ext_sym").is_empty() and not _opt(list, "ext_both").is_empty(), "a cut through all has no depth; it has Both ways")
 	_check(req["ok"] and req["body"]["end_type"] == "through_all" and req["body"]["end_side"] == "negative", "...it goes the way the cut did (%s)" % str(req.get("body", req)))
+	_check(req["body"]["start_distance"] == 0.0, "...starting at the sketch plane, not the typed depth away from it")
 	tool.handle_option(ed, "flip")
 	_check(tool.request(ed)["body"]["end_side"] == "positive", "...Flip turns it round")
 	tool.handle_option(ed, "ext_both")
@@ -172,11 +173,36 @@ func _initialize() -> void:
 	ed.options["ext_profiles"] = []
 	body = tool.patch_body(tool.request(ed))
 	_check(body["end_type"] == "distance" and body["end_ref"] == null and body["direction_ref"] == null and body["thickness"] == null and body["profile_refs"] == [], "turned off: distance, null end, null direction, null wall, every profile")
+	_check(body["start_distance"] == -10.0 and body["end_distance"] == 1.0, "...the depth goes back the way the end went, from the start it had (%s to %s)" % [body.get("start_distance"), body.get("end_distance")])
 	var undo: Dictionary = tool.row_payload(row)
 	_check(undo["end_type"] == "up_to_face" and undo["end_ref"] == row["end_ref"] and undo["direction_ref"] == row["direction_ref"] and undo["thickness"] == -1.5 and undo["profile_refs"] == row["profile_refs"], "Undo puts every old value back")
 	ed.editing = {}
 	ed.reset_feature_picks()
 	_check(not ed.options.has("ext_end_ref") and not ed.options.has("ext_along") and not ed.options.has("ext_wall_sign"), "the next feature starts with nothing picked")
+
+	# From a depth to an end, and a row whose unused depth is backwards
+	var deep := {"type": "extrude", "id": "E2", "sketch_feature_id": "S9", "extrude_type": "cut", "start_distance": -10.0, "end_distance": 0.0, "target_body_ids": ["body_box"]}
+	tool.load_from_row(ed, deep)
+	ed.editing = {"id": "E2", "type": "extrude", "original": deep}
+	tool.handle_option(ed, "ext_end_through_all")
+	body = tool.patch_body(tool.request(ed))
+	_check(body["start_distance"] == 0.0 and body["end_side"] == "negative", "a cut's depth changed to through all starts at the sketch plane (%s)" % str(body))
+	var offset := deep.duplicate()
+	offset["start_distance"] = -12.0
+	offset["end_distance"] = -2.0
+	tool.load_from_row(ed, offset)
+	tool.handle_option(ed, "ext_end_through_all")
+	_check(tool.request(ed)["body"]["start_distance"] == -2.0, "...and keeps a start offset made in the flat app")
+	ed.reset_feature_picks()
+	var backwards := {"type": "extrude", "id": "E3", "sketch_feature_id": "S9", "extrude_type": "cut", "start_distance": 0.0, "end_distance": -5.0, "end_type": "through_all", "end_side": "negative", "target_body_ids": ["body_box"]}
+	tool.load_from_row(ed, backwards)
+	ed.editing = {"id": "E3", "type": "extrude", "original": backwards}
+	_check(float(ed.options["depth"]) == 5.0, "a row with a backwards unused depth loads it as 5 mm")
+	tool.handle_option(ed, "ext_end_distance")
+	body = tool.patch_body(tool.request(ed))
+	_check(body["start_distance"] == -5.0 and body["end_distance"] == 0.0, "...and To depth sends a span the server takes (%s)" % str(body))
+	ed.editing = {}
+	ed.reset_feature_picks()
 
 	# --- Sweep: thin, open, and an Edit that keeps a path made of a body edge
 	var sweep = ed.tools["sweep"]

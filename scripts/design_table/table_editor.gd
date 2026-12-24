@@ -357,6 +357,7 @@ func _reset() -> void:
 func _say_pick_plane() -> void:
 	if table.is_blank():
 		table.set_status("%s is empty. Aim at one of the three reference planes and pull the trigger to sketch on it." % table.seated.name)
+		load_server_features()
 		return
 	table.set_status("Aim at a flat face or a reference plane and pull the trigger to sketch on it.")
 	load_server_features()
@@ -375,7 +376,7 @@ func server_has(feature: String) -> bool:
 
 func reset_feature_picks() -> void:
 	## What Extrude and Sweep picked for ONE feature (end, direction, profiles, a negative wall an Edit loaded) does not carry to the next.
-	for key in ["ext_end", "ext_side", "ext_both", "ext_end_ref", "ext_along", "ext_wall_sign", "ext_profiles", "ext_profiles_orig", "sw_profiles", "sw_profiles_orig"]:
+	for key in ["ext_was_end", "ext_was_start", "ext_was_stop", "ext_end", "ext_side", "ext_both", "ext_end_ref", "ext_along", "ext_wall_sign", "ext_profiles", "ext_profiles_orig", "sw_profiles", "sw_profiles_orig"]:
 		options.erase(key)
 
 
@@ -1111,6 +1112,8 @@ func begin_tool(tool_id: String, seed: Array) -> bool:
 		else:
 			seed_sketch = sid
 			_seed_tool = tool_id
+			if tool_id in ["extrude", "sweep"]:
+				picks.read_profile() # not waited for: its profiles and any open line
 			if rest_sketches != null and is_instance_valid(rest_sketches):
 				highlight.set_set(table.table_copy, rest_sketches.candidates().filter(func(c) -> bool: return str(c["sketch_feature_id"]) == sid))
 		_selected_build = {}
@@ -3700,18 +3703,19 @@ func hide_in_world(pid: String, seated: MeshInstance3D, shown: Array) -> void:
 	table._main.hide_bodies_of(nodes, table._main.hidden_feature_ids(), shown)
 
 
-func refresh_view() -> void:
+func refresh_view() -> bool:
+	## false: the picture couldn't be fetched (the status says why).
 	## The Build tree hid, showed, rolled back or rolled forward something: the table's COPY is shown (or no longer) with that
 	## applied. The arena's real part is not touched. With nothing hidden or rolled back the copy goes back to the whole part.
 	if api == null or table.table_copy == null:
-		return
+		return false
 	if not view_is_filtered():
 		table.sync_copy_from_seated()
 	else:
 		var fetched: Dictionary = await api.fetch_bytes(glb_path(true))
 		if not fetched["ok"] or table.table_copy == null:
 			table.set_status("Couldn't update the picture: %s" % str(fetched["error"]))
-			return
+			return false
 		table.show_filtered_view(fetched["bytes"])
 	if highlight != null and table.table_copy != null:
 		highlight.invalidate(table.table_copy)
@@ -3720,6 +3724,7 @@ func refresh_view() -> void:
 	bodies.clear()
 	table.build.relight()
 	view_changed.emit()
+	return true
 
 
 func forget_features(ids: Array) -> void:

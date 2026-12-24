@@ -113,6 +113,8 @@ func handle_option(ed, option_id: String) -> bool:
 		"ext_both":
 			o["ext_both"] = not bool(o.get("ext_both", false))
 		"ext_end_distance":
+			if _end(o) != "distance": # the depth goes the way the end went
+				o["flip"] = (str(o.get("ext_side", "positive")) == "positive") != bool(o["boss"])
 			o["ext_end"] = "distance"
 		"ext_end_through_all", "ext_end_up_to_face":
 			var end := option_id.trim_prefix("ext_end_")
@@ -185,6 +187,10 @@ func request(ed, _extra: Dictionary = {}) -> Dictionary:
 	var open := _open(ed)
 	var end := _end(o)
 	var d: Array = ed.extrude_distances()
+	var was_end := str(o.get("ext_was_end", "distance")) if not ed.editing.is_empty() else "distance" # the edited feature's end
+	var from := float(o.get("ext_was_start", 0.0))
+	if was_end != "distance" and not bool(o["ext_sym"]):
+		d = [float(d[0]) + from, float(d[1]) + from] # it keeps the start it had
 	var extra := {}
 	if _thin(ed):
 		extra["thickness"] = float(o["ext_wall"]) * (1.0 if open else float(o.get("ext_wall_sign", 1.0)))
@@ -200,7 +206,8 @@ func request(ed, _extra: Dictionary = {}) -> Dictionary:
 		extra["end_side"] = "both" if end == "through_all" and bool(o.get("ext_both", false)) else side
 		if end == "up_to_face":
 			extra["end_ref"] = (o.get("ext_end_ref", {}) as Dictionary).duplicate(true)
-		d = [0.0, float(o["depth"]) * (1.0 if side == "positive" else -1.0)] # not used by the server, but kept for going back to a depth
+		# The server starts at `start_distance` whichever way it goes, so 0 (the sketch plane), not an end of the depth; `end_distance` is only kept.
+		d = [0.0, float(o["depth"]) * (1.0 if side == "positive" else -1.0)]
 	var profiles: Array = o.get("ext_profiles", [])
 	if not profiles.is_empty() and not open:
 		extra["profile_refs"] = profiles.duplicate(true)
@@ -214,8 +221,13 @@ func request(ed, _extra: Dictionary = {}) -> Dictionary:
 		req["edit"] = true
 		body.erase("sketch_feature_id")
 		body.erase("target_body_ids")
-		var was: Array = o.get("ext_orig", [])
-		if was == _span_key(o) and not (end != "distance" and not was.is_empty() and was[3]): # (a symmetric depth's start would be an odd place to stop from)
+		if end != "distance":
+			if was_end != "distance":
+				body.erase("start_distance")
+				body.erase("end_distance")
+			else: # from a depth: the end of the old span nearest the sketch plane (a start offset made in the flat app; 0 for a depth that began there or straddled it)
+				body["start_distance"] = clampf(0.0, from, maxf(from, float(o.get("ext_was_stop", 0.0))))
+		elif was_end == "distance" and o.get("ext_orig", []) == _span_key(o):
 			body.erase("start_distance")
 			body.erase("end_distance")
 		if o.has("ext_profiles_orig"):
@@ -259,10 +271,21 @@ func load_from_row(ed, row: Dictionary) -> void:
 	var end := float(row.get("end_distance", 0.0))
 	var boss := str(row.get("extrude_type", "boss")) != "cut"
 	var sym := start < 0.0 and is_equal_approx(start, -end)
+	var side := str(row.get("end_side", "positive"))
+	var end_type := str(row.get("end_type", "distance"))
+	if side == "both":
+		side = "positive" if boss else "negative"
 	o["boss"] = boss
 	o["depth"] = end - start
 	o["ext_sym"] = sym
 	o["flip"] = false if sym else ((end > absf(start)) != boss)
+	if end_type != "distance": # the server does not check these two numbers for such an end: a depth to go back to, going the way the end goes
+		o["depth"] = absf(end - start) if not is_equal_approx(end, start) else 10.0
+		o["ext_sym"] = false
+		o["flip"] = (side == "positive") != boss
+	o["ext_was_end"] = end_type
+	o["ext_was_start"] = start
+	o["ext_was_stop"] = end
 	var wall: float = float(row["thickness"]) if row.get("thickness") != null else 2.0
 	o["ext_thin"] = row.get("thickness") != null
 	o["ext_wall"] = absf(wall)
@@ -271,10 +294,9 @@ func load_from_row(ed, row: Dictionary) -> void:
 	o["ext_draft"] = row.get("draft_angle") != null
 	o["ext_angle"] = float(row["draft_angle"]) if row.get("draft_angle") != null else 5.0
 	o["ext_draft_out"] = bool(row.get("draft_outward", true))
-	var side := str(row.get("end_side", "positive"))
-	o["ext_end"] = str(row.get("end_type", "distance"))
-	o["ext_both"] = side == "both"
-	o["ext_side"] = ("positive" if boss else "negative") if side == "both" else side
+	o["ext_end"] = end_type
+	o["ext_both"] = str(row.get("end_side", "positive")) == "both"
+	o["ext_side"] = side
 	o["ext_end_ref"] = PartFeatures.compact_ref(row["end_ref"]) if row.get("end_ref") is Dictionary else {}
 	o["ext_along"] = PartFeatures.compact_ref(row["direction_ref"]) if row.get("direction_ref") is Dictionary else {}
 	o["ext_profiles"] = (row.get("profile_refs", []) as Array).duplicate(true)

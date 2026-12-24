@@ -51,8 +51,8 @@ static func extrude_request(sketch_feature_id: String, boss: bool, start_distanc
 	var body := {
 		"sketch_feature_id": sketch_feature_id,
 		"extrude_type": "boss" if boss else "cut",
-		"start_distance": minf(start_distance, end_distance),
-		"end_distance": maxf(start_distance, end_distance),
+		"start_distance": minf(start_distance, end_distance) if end_type == "distance" else start_distance, # (another end starts at `start_distance`: not reordered)
+		"end_distance": maxf(start_distance, end_distance) if end_type == "distance" else end_distance,
 		"target_body_ids": target_body_ids}
 	body.merge(extra)
 	return _good("extrude-features", body)

@@ -17,6 +17,7 @@ var info := {} ## {sketch_id, loops, open_chain, ignored} of the last profile an
 var profile_node: Node3D = null ## sketch_picks.gd holding the tool's own sketch, while its profiles are picked
 var _back := "" ## the editor state to go back to
 var _rolled := false ## an Edit's end pick shows the part as it was before the feature
+var _roll := 0 ## counts rollback fetches: an answer for one already left is put right
 var _loading := false ## the rolled-back shape is on its way: the faces on the table are not the ones to number yet
 var _faces_ok := true ## false: only planes can be the end (the backend can't show the part as it was)
 var _markers_were := false
@@ -184,6 +185,8 @@ func start(what: String) -> void:
 		"along":
 			ed.table.set_status("Aim at a line of a finished sketch, or an axis of the Origin, and pull the trigger to run along it.")
 			await ed._load_sketch_picks()
+			if kind != "along" and ed.state != "pick_curves" and ed.sketch_picks != null and is_instance_valid(ed.sketch_picks):
+				ed.sketch_picks.clear() # the pick was left while the lines were being read
 		"profiles":
 			ed.table.set_status("Pull the trigger on a line of each profile to use; all are used until you pick.")
 			await _load_profile_curves()
@@ -211,6 +214,7 @@ func close() -> void:
 	## Puts away what the pick showed (also run by the editor when the state is changed from under it). Safe to call twice.
 	var what := kind
 	kind = ""
+	_loading = false
 	if what == "":
 		return
 	if profile_node != null and is_instance_valid(profile_node):
@@ -221,7 +225,7 @@ func close() -> void:
 	if what == "end" and ed.markers != null:
 		ed.markers.set_hover("")
 		ed.markers.set_markers_visible(_markers_were)
-	if ed.table.table_copy != null:
+	if ed.table.table_copy != null and ed.highlight != null: # (none while the part is being lifted off the table)
 		ed.highlight.set_set(ed.table.table_copy, [])
 		ed.highlight.set_hover_entity(ed.table._right, ed.table.table_copy, {})
 	if ed.origin_axes != null and is_instance_valid(ed.origin_axes):
@@ -243,8 +247,19 @@ func _roll_back() -> void:
 	build.rollback_to = str(build.features[at - 1].get("id", ""))
 	_rolled = true
 	_loading = true
-	await ed.refresh_view()
+	_roll += 1
+	var mine := _roll
+	var shown: bool = await ed.refresh_view()
+	if mine != _roll or kind != "end":
+		if build.rollback_to == "":
+			await ed.refresh_view() # left while it was on its way: this older answer must not stay up
+		return
 	_loading = false
+	if not shown: # the faces up are the whole part's, numbered differently: planes only
+		_faces_ok = false
+		_rolled = false
+		build.rollback_to = ""
+		ed.table.set_status("Couldn't show the part as it was before the feature: pick a plane, or press Face again to retry.")
 
 
 # --- The laser ----------------------------------------------------------------
