@@ -539,3 +539,9 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
   tool with `editing` and `activating_edit` set. Also: Undo with `restore`, later planes and sketches not offered as end or direction, Sweep's "Left out".
 - **Found on the way and fixed:** an Edit loaded a Spring's, gear's or Boolean's picks into another copy of the tool; a Sweep or Loft Edit sent new target bodies.
 - **Verified:** headless (`design_table_edit_activation.gd`) and a local backend (`e2e_extrude_options.gd`). **Not verified:** a headset.
+
+## 2026-12-24: An edge as an Extrude's direction (DIDSA-CAD `docs/extrude-worker-briefs.md` G)
+
+- **Built:** the direction pick (`scripts/design_table/extrude_picks.gd`) takes a straight body edge too (`direction_ref.edge_ref`), numbered on the part without this Extrude: an Edit rolls back (no edges
+  if the backend can't), a new Extrude's preview is put away for the pick. Where `extrude.direction` is listed.
+- **Verified:** headless (`design_table_extrude_options.gd`) and a local backend (`e2e_extrude_options.gd`). **Not verified:** aiming at an edge on a headset.

@@ -1,5 +1,5 @@
 extends RefCounted
-## The picks Extrude and Sweep make beside their sketch: the face or plane an Extrude stops at ("end"), the line or axis it runs along ("along") and
+## The picks Extrude and Sweep make beside their sketch: the face or plane an Extrude stops at ("end"), the edge, line or axis it runs along ("along") and
 ## which of a sketch's profiles are used ("profiles"). They share one editor state, `pick_extrude`, entered from the tool's own button and left by
 ## pressing it again, so none of them fights the sketch pick or the Targets pick: whatever the laser was doing comes back afterwards. Also the
 ## profile answer of the tool's sketch (how many profiles, one open chain, an open line left out), read from the backend.
@@ -16,10 +16,14 @@ var kind := "" ## "end" | "along" | "profiles" while picking, else ""
 var info := {} ## {sketch_id, loops, open_chain, ignored} of the last profile answer read
 var profile_node: Node3D = null ## sketch_picks.gd holding the tool's own sketch, while its profiles are picked
 var _back := "" ## the editor state to go back to
-var _rolled := false ## an Edit's end pick shows the part as it was before the feature
+var _rolled := false ## an Edit's end or direction pick shows the part as it was before the feature
 var _roll := 0 ## counts rollback fetches: an answer for one already left is put right
 var _loading := false ## the rolled-back shape is on its way: the faces on the table are not the ones to number yet
-var _faces_ok := true ## false: only planes can be the end (the backend can't show the part as it was)
+var _shape_ok := true ## false: the part can't be shown as it was before the feature, so no face can be the end and no edge the direction
+var _retry := false ## ...because a fetch failed: the button tries again instead of leaving the pick
+var _bar := "" ## where the rollback bar stood when the direction pick's shape was taken
+var _shape_mesh: Mesh = null ## ...and the mesh on the table then, the one edges are numbered on (null: none are)
+var _stale := false ## a refetch without the preview failed: the picture up may still have it
 var _markers_were := false
 var _hover_point := Vector3.ZERO ## where the laser is on the hovered face or plane, in the part's frame (mm)
 
@@ -31,6 +35,22 @@ func _init(editor) -> void:
 func ready() -> bool:
 	## A pull means something: a pick is running and what it picks from is on the table.
 	return kind != "" and not _loading
+
+
+func edges_offered() -> bool:
+	## The direction pick takes the part's edges too, while the part on the table is numbered as the server numbers it for this Extrude.
+	return ed.state == STATE and kind == "along" and _shape_ok and not _loading and _as_numbered()
+
+
+func _as_numbered() -> bool:
+	## The Build tree's Roll back / Roll forward work during a pick: an edge is taken only on the mesh the pick began with, with the bar where it was
+	## (the bar moves before the new mesh is in).
+	return _shape_mesh != null and ed.table.table_copy.mesh == _shape_mesh and ed.table.build.rollback_to == _bar
+
+
+func hides_preview() -> bool:
+	## The server numbers a direction's edge on the part without this Extrude: no preview of it while one is aimed at.
+	return ed.state == STATE and kind == "along"
 
 
 # --- The sketch -------------------------------------------------------------
@@ -164,7 +184,7 @@ func _load_profile_curves() -> void:
 func start(what: String) -> void:
 	## The tool's button: starts the pick, or ends it when that pick is running.
 	if ed.state == STATE:
-		var same := kind == what and (what != "end" or _faces_ok) # (after a failed fetch the button tries again)
+		var same := kind == what and not _retry # (after a failed fetch the button tries again)
 		await end()
 		if same:
 			return
@@ -172,10 +192,12 @@ func start(what: String) -> void:
 		return
 	_back = ed.state
 	kind = what
+	_shape_ok = true
+	_retry = false
+	_shape_mesh = null
 	ed.set_state(STATE)
 	match what:
 		"end":
-			_faces_ok = true
 			if ed.markers != null:
 				_markers_were = ed.markers.picking
 				ed.markers.set_not_offered(_later_planes())
@@ -184,7 +206,15 @@ func start(what: String) -> void:
 			if not ed.editing.is_empty():
 				await _roll_back()
 		"along":
-			ed.table.set_status("Aim at a line of a finished sketch, or an axis of the Origin, and pull the trigger to run along it.")
+			ed.table.set_status("Aim at a straight edge, a line of a finished sketch, or an axis of the Origin, and pull the trigger to run along it.")
+			if ed.editing.is_empty():
+				await _drop_preview()
+			else:
+				await _roll_back()
+			if kind != "along":
+				return # left while the part was being fetched
+			if _shape_ok:
+				_take_shape()
 			await ed._load_sketch_picks()
 			if kind != "along" and ed.state != "pick_curves" and ed.sketch_picks != null and is_instance_valid(ed.sketch_picks):
 				ed.sketch_picks.clear() # the pick was left while the lines were being read
@@ -194,11 +224,23 @@ func start(what: String) -> void:
 	ed._update_options()
 
 
+func _take_shape() -> void:
+	## The mesh on the table is the part without this Extrude, unless the Build tree has it rolled back some other way.
+	var build = ed.table.build
+	var as_wanted: bool = build.rollback_to == _bar if _rolled else not build.is_rolled_back_any()
+	if not as_wanted:
+		ed.table.set_status("The part is rolled back or the bar has moved, so no edge is offered: pick a line or an axis, or roll forward and press Direction off and on.")
+		return
+	_bar = build.rollback_to
+	_shape_mesh = ed.table.table_copy.mesh
+
+
 func end() -> void:
 	## Back to what the laser was doing.
 	if ed.state != STATE:
 		return
 	var back := _back if _back != "" else "pick_plane"
+	var was := kind
 	await close()
 	if ed.state != STATE:
 		return
@@ -209,6 +251,8 @@ func end() -> void:
 		ed._show_sketch_pick()
 		ed._relight_seed()
 	ed._update_options()
+	if was == "along":
+		ed.schedule_preview() # the one put away for the pick comes back
 
 
 func close() -> void:
@@ -247,30 +291,57 @@ func _later_planes() -> Array:
 	return build.features.slice(at).filter(func(f): return str(f.get("type", "")) == "create_plane").map(func(f): return "plane:%s" % str(f["id"]))
 
 
+func _drop_preview() -> void:
+	## A new feature's preview goes while the part's edges are aimed at: the see-through shape over them, and the feature it made on the server.
+	if not _stale and not ed._preview_running and ed.preview_feature_id == "":
+		return
+	_loading = true
+	while ed._preview_running: # one still in flight would make its feature after this: it sees the pick and takes it back itself
+		await ed.get_tree().process_frame
+	if kind != "along":
+		return # left meanwhile: the preview is wanted again (or another tool has made its own)
+	await ed.cancel_preview()
+	if _stale or ed.view_is_filtered(): # (a filtered picture fetched meanwhile has the previewed feature in it)
+		var targets: Array = ed.bodies.duplicate()
+		var shown: bool = await ed.refresh_view()
+		ed.bodies.assign(targets)
+		_stale = not shown
+		if not shown and kind == "along": # the picture up may still have the preview in it
+			_shape_ok = false
+			_retry = true
+			ed.table.set_status("Couldn't show the part without the preview: pick a line or an axis, or press Direction again to retry.")
+	if kind == "along":
+		_loading = false
+
+
 func _roll_back() -> void:
-	## An edit's end face is numbered on the part as it was before the feature (the Build tree's rollback, as Fix does it).
+	## An edit's end face or direction edge is numbered on the part as it was before the feature (the Build tree's rollback, as Fix does it).
+	var what := kind
+	var instead := "pick a plane" if what == "end" else "pick a line or an axis"
 	var build = ed.table.build
 	var at: int = build.index_of(str(ed.editing.get("id", "")))
 	if at < 1 or not build.view_filters_ok:
-		_faces_ok = false
-		ed.table.set_status("This backend can't show the part as it was before the feature: pick a plane (a face can't be picked while editing).")
+		_shape_ok = false
+		ed.table.set_status("This backend can't show the part as it was before the feature: %s (%s can't be picked while editing)." % [instead, "a face" if what == "end" else "an edge"])
 		return
 	build.rollback_to = str(build.features[at - 1].get("id", ""))
+	_bar = build.rollback_to
 	_rolled = true
 	_loading = true
 	_roll += 1
 	var mine := _roll
 	var shown: bool = await ed.refresh_view()
-	if mine != _roll or kind != "end":
+	if mine != _roll or kind != what:
 		if build.rollback_to == "":
 			await ed.refresh_view() # left while it was on its way: this older answer must not stay up
 		return
 	_loading = false
 	if not shown: # the faces up are the whole part's, numbered differently: planes only
-		_faces_ok = false
+		_shape_ok = false
+		_retry = true
 		_rolled = false
 		build.rollback_to = ""
-		ed.table.set_status("Couldn't show the part as it was before the feature: pick a plane, or press Face again to retry.")
+		ed.table.set_status("Couldn't show the part as it was before the feature: %s, or press %s again to retry." % [instead, "Face" if what == "end" else "Direction"])
 
 
 # --- The laser ----------------------------------------------------------------
@@ -283,7 +354,7 @@ func hover(origin: Vector3, dir: Vector3) -> void:
 	match kind:
 		"end":
 			ed._hover_pick_plane(origin, dir)
-			if not ed._hover_face.is_empty() and not _faces_ok:
+			if not ed._hover_face.is_empty() and not _shape_ok:
 				ed._hover_face = {}
 			var copy: Node3D = ed.table.table_copy
 			var hit: Dictionary = ed._copy_ray(origin, dir)
@@ -362,18 +433,25 @@ func _side_of(point: Vector3) -> String:
 
 
 func _pick_along() -> void:
-	if ed._hover_face.is_empty() or str(ed._hover_face.get("kind", "")) != "curve":
+	var found := str(ed._hover_face.get("kind", ""))
+	if not (found == "curve" or (found == "edge" and edges_offered())):
 		return
 	var ref := {}
-	if ed._hover_face.has("origin_axis"):
+	if found == "edge":
+		if not str(TopologyPick.axis_kind(ed.table.table_copy, ed._hover_face)) in ["line", ""]: # (no kinds, an older backend: it has the last word)
+			ed.table.set_status("That edge is curved. The direction has to be a straight edge, line or Origin axis.")
+			UiFeedback.haptic(ed.table._right, "error")
+			return
+		ref = {"edge_ref": PartFeatures.edge_ref(str(ed._hover_face["body_id"]), int(ed._hover_face["index"]))}
+	elif ed._hover_face.has("origin_axis"):
 		ref = {"fixed_axis": str(ed._hover_face["origin_axis"])}
 	elif str(ed._hover_face.get("entity_type", "")) == "line":
 		ref = {"sketch_line_ref": ed.sketch_picks.entity_ref(ed._hover_face)}
 	else:
-		ed.table.set_status("The direction has to be a straight line or an Origin axis.")
+		ed.table.set_status("The direction has to be a straight edge, line or Origin axis.")
 		UiFeedback.haptic(ed.table._right, "error")
 		return
 	ed.options["ext_along"] = ref
 	await end()
-	ed.table.set_status("It runs along the picked %s." % ("%s axis" % str(ref["fixed_axis"]).to_upper() if ref.has("fixed_axis") else "line"))
-	ed.schedule_preview()
+	var picked := "%s axis" % str(ref["fixed_axis"]).to_upper() if ref.has("fixed_axis") else ("edge" if ref.has("edge_ref") else "line")
+	ed.table.set_status("It runs along the picked %s." % picked) # (end() has asked for the preview)
