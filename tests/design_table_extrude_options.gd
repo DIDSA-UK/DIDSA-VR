@@ -192,7 +192,8 @@ func _initialize() -> void:
 	offset["end_distance"] = -2.0
 	tool.load_from_row(ed, offset)
 	tool.handle_option(ed, "ext_end_through_all")
-	_check(tool.request(ed)["body"]["start_distance"] == -2.0, "...and keeps a start offset made in the flat app")
+	body = tool.request(ed)["body"]
+	_check(body["start_distance"] == -2.0 and absf(float(body["end_distance"]) - float(body["start_distance"])) == 10.0, "...and keeps a start offset made in the flat app, and the depth (%s)" % str(body))
 	ed.reset_feature_picks()
 	var backwards := {"type": "extrude", "id": "E3", "sketch_feature_id": "S9", "extrude_type": "cut", "start_distance": 0.0, "end_distance": -5.0, "end_type": "through_all", "end_side": "negative", "target_body_ids": ["body_box"]}
 	tool.load_from_row(ed, backwards)

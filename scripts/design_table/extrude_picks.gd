@@ -164,7 +164,7 @@ func _load_profile_curves() -> void:
 func start(what: String) -> void:
 	## The tool's button: starts the pick, or ends it when that pick is running.
 	if ed.state == STATE:
-		var same := kind == what
+		var same := kind == what and (what != "end" or _faces_ok) # (after a failed fetch the button tries again)
 		await end()
 		if same:
 			return

@@ -227,6 +227,7 @@ func request(ed, _extra: Dictionary = {}) -> Dictionary:
 				body.erase("end_distance")
 			else: # from a depth: the end of the old span nearest the sketch plane (a start offset made in the flat app; 0 for a depth that began there or straddled it)
 				body["start_distance"] = clampf(0.0, from, maxf(from, float(o.get("ext_was_stop", 0.0))))
+				body["end_distance"] = float(body["start_distance"]) + float(d[1]) # (the depth is read back as the gap between the two)
 		elif was_end == "distance" and o.get("ext_orig", []) == _span_key(o):
 			body.erase("start_distance")
 			body.erase("end_distance")
