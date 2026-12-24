@@ -178,6 +178,7 @@ func start(what: String) -> void:
 			_faces_ok = true
 			if ed.markers != null:
 				_markers_were = ed.markers.picking
+				ed.markers.set_not_offered(_later_planes())
 				ed.markers.set_markers_visible(true)
 			ed.table.set_status("Aim at the face or plane to stop at and pull the trigger (the picked one again lets it go).")
 			if not ed.editing.is_empty():
@@ -224,6 +225,7 @@ func close() -> void:
 		ed.sketch_picks.clear()
 	if what == "end" and ed.markers != null:
 		ed.markers.set_hover("")
+		ed.markers.set_not_offered([])
 		ed.markers.set_markers_visible(_markers_were)
 	if ed.table.table_copy != null and ed.highlight != null: # (none while the part is being lifted off the table)
 		ed.highlight.set_set(ed.table.table_copy, [])
@@ -234,6 +236,15 @@ func close() -> void:
 		_rolled = false
 		ed.table.build.rollback_to = ""
 		await ed.refresh_view()
+
+
+func _later_planes() -> Array:
+	## The marker keys of the planes made after the edited feature: the backend refuses them as its end (each feature only uses what is above it).
+	var build = ed.table.build
+	var at: int = build.index_of(str(ed.editing.get("id", ""))) if build != null and not ed.editing.is_empty() else -1
+	if at < 0:
+		return []
+	return build.features.slice(at).filter(func(f): return str(f.get("type", "")) == "create_plane").map(func(f): return "plane:%s" % str(f["id"]))
 
 
 func _roll_back() -> void:

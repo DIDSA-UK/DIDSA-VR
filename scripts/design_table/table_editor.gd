@@ -105,6 +105,7 @@ var seed_sketches: Array = [] ## Loft: the finished sketches picked as sections,
 var guides: Array = [] ## Loft: the finished guides, each an Array of picked curves (same shape as curve_picks) forming one chain; they shape the surface between the sections
 var guide_draft: Array = [] ## the curves picked so far for the guide being built (Done keeps it as a guide, Cancel drops it)
 var _guide_return := "" ## the state a guide pick goes back to (pick_sketch, or pick_curves when a loft is being edited); "" = no guide is being picked
+var _sketch_picks_loading := false ## the sketches' lines are still being read into `sketch_picks`
 var activating_edit := false ## a Build row's Edit is opening the tool (a tool then keeps its own picking, not the seed picking)
 var _seed_tool := "" ## the tool the seed was picked for
 var picks = ExtrudePicks.new(self) ## Extrude's and Sweep's own picks: end face, direction, profiles (extrude_picks.gd)
@@ -197,7 +198,11 @@ func set_state(new_state: String) -> void:
 	if state == new_state:
 		return
 	if state == "pick_curves" and sketch_picks != null and is_instance_valid(sketch_picks):
-		sketch_picks.clear() # leaving curve picking: the earlier sketches' lines go from the part (a tool that switches between picking kinds keeps its picks)
+		if _sketch_picks_loading:
+			sketch_picks.queue_free() # stops the load, which would go on adding the rest
+			sketch_picks = null
+		else:
+			sketch_picks.clear() # leaving curve picking: the earlier sketches' lines go from the part (a tool that switches between picking kinds keeps its picks)
 	var was_sketching := state == "sketch"
 	if state == "pick_extrude":
 		picks.close()
@@ -1328,6 +1333,8 @@ func _pick_sketch() -> void:
 	if str(_hover_face.get("kind", "")) == "origin" and table.active_tool == "revolve" and seed_sketch != "":
 		_pick_origin_axis() # O5b: Revolve about an Origin axis
 		return
+	if not editing.is_empty():
+		return # an edited feature keeps the sketch it was made from (and the profiles picked in it)
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "curve" or rest_sketches == null or not is_instance_valid(rest_sketches):
 		return
 	var id := str(_hover_face["sketch_feature_id"])
@@ -3072,7 +3079,7 @@ func set_pick_mode(mode: String) -> void:
 		"curves":
 			if state in PICK_FROM_STATES:
 				set_state("pick_curves")
-				if sketch_picks == null or not is_instance_valid(sketch_picks) or sketch_picks.curves.is_empty():
+				if sketch_picks == null or not is_instance_valid(sketch_picks) or (sketch_picks.curves.is_empty() and not _sketch_picks_loading):
 					await _load_sketch_picks()
 		"plane":
 			if state in PICK_FROM_STATES:
@@ -3086,13 +3093,26 @@ func set_pick_mode(mode: String) -> void:
 	_refresh_lit()
 
 
+func _sketches_to_pick_from() -> Array:
+	## The rows whose sketches the laser may pick lines from. A direction ("along") can't be a sketch that comes after the edited feature: the backend refuses it.
+	var rows: Array = table.build.features
+	if picks.kind != "along" or editing.is_empty():
+		return rows
+	var at: int = table.build.index_of(str(editing["id"]))
+	return rows if at < 0 else rows.slice(0, at)
+
+
 func _load_sketch_picks() -> void:
+	var opening := activating_edit # (read before anything is waited for)
 	if sketch_picks != null and is_instance_valid(sketch_picks):
-		sketch_picks.queue_free()
+		sketch_picks.queue_free() # (one still being filled stops there: this function does not go on for it)
 	sketch_picks = SketchPicks.new()
 	table.table_copy.add_child(sketch_picks)
-	var count: int = await sketch_picks.load_sketches(Callable(self, "_call"), part_id, table.build.features, Callable(self, "_plane_for_row"), session.feature_id if session != null else seed_sketch)
-	if state == "pick_curves":
+	_sketch_picks_loading = true
+	var own: String = seed_sketch_id() if editing.is_empty() else str((editing["original"] as Dictionary).get("sketch_feature_id", "")) # the tool's own profile is not offered
+	var count: int = await sketch_picks.load_sketches(Callable(self, "_call"), part_id, _sketches_to_pick_from(), Callable(self, "_plane_for_row"), own)
+	_sketch_picks_loading = false
+	if state == "pick_curves" and not opening: # (an Edit has said what it is)
 		table.set_status("Aim at a line or curve of an earlier sketch and pull the trigger (%d to pick from)." % count if count > 0 else "There is no finished sketch with lines to pick from yet.")
 	_update_options()
 
@@ -3104,7 +3124,7 @@ func _toggle_curve() -> void:
 		_toggle_guide_curve()
 		return
 	for i in curve_picks.size():
-		if curve_picks[i]["key"] == _hover_face["key"]:
+		if curve_picks[i]["key"] == _hover_face["key"] or curve_picks[i]["key"] == "section:%s" % str(_hover_face.get("sketch_feature_id", "")): # (an edited Loft's sections are loaded whole)
 			curve_picks.remove_at(i)
 			_refresh_lit()
 			_update_options()
@@ -3269,6 +3289,10 @@ func extrude_targets() -> Array:
 	## "New body" is on; a cut cuts the body you sketched on, or all of them.
 	var all := body_ids()
 	var boss := bool(options["boss"])
+	if not editing.is_empty() and editing["original"].get("target_body_ids") is Array:
+		var was: Dictionary = editing["original"]
+		if boss == (str(was.get("mode", was.get("extrude_type", "boss"))) != "cut"):
+			return (was["target_body_ids"] as Array).duplicate() # an edit keeps the bodies it was made for (the part's only body may be the feature's own)
 	if boss and bool(options["new_body"]):
 		return []
 	if session == null and (seed_sketch != "" or not seed_sketches.is_empty()):
@@ -3372,17 +3396,20 @@ func begin_tool_edit(feature_id: String) -> void:
 	if table.build.is_rolled_back_any():
 		table.set_status("The part is rolled back. Roll forward in the Build tree before editing.")
 		return
+	feature_tool = tools.get(feature_tool.id, feature_tool) # the editor's own: some tools (Spring, the gears, Boolean) hold their picks themselves
 	_clear_editing()
-	if table.active_tool != feature_tool.id:
-		table.manager.activate(feature_tool.id)
-	else:
-		feature_tool.on_activated(self)
+	table.manager.deactivate() # whatever tool was on (this one too) puts its picks, seed and preview away first
+	seed_sketch = ""
 	editing = {"id": feature_id, "type": feature_tool.id, "original": row.duplicate(true)}
+	activating_edit = true
+	table.manager.activate(feature_tool.id)
+	activating_edit = false
 	feature_tool.load_from_row(self, row)
 	table.build.edit_begun(feature_id)
 	_update_options()
 	schedule_preview()
-	table.set_status("Editing %s. Change what you want, then Apply." % table.build.names[table.build.index_of(feature_id)])
+	var how := "Pull on sketch lines to change what is picked, or change the options, then Apply." if state == "pick_curves" else "Change what you want, then Apply."
+	table.set_status("Editing %s. %s" % [table.build.names[table.build.index_of(feature_id)], how])
 	if feature_tool.id in ["extrude", "sweep"]:
 		await load_server_features()
 		await picks.read_profile()
@@ -3425,7 +3452,7 @@ func _apply_edit(feature_tool, req: Dictionary) -> void:
 static func _with_warnings(text: String, result: Dictionary) -> String:
 	## The backend's non-blocking notes on what it built (a loft guide bent to meet a section) go after the status text.
 	var warnings: Array = result.get("warnings", []) as Array
-	return text if warnings.is_empty() else "%s %s" % [text, " ".join(warnings.map(func(w): return str(w)))]
+	return text if warnings.is_empty() else "%s %s" % [text, " ".join(warnings.map(func(w): return BuildTree.warning_text(str(w))))]
 
 
 func cancel_preview() -> void:
@@ -3857,7 +3884,7 @@ func undo() -> void:
 	var entry = feature_stack.pop_back()
 	var result: Dictionary
 	if entry is Dictionary:
-		result = await features.update_feature(part_id, str(entry["type"]), str(entry["id"]), entry["payload"])
+		result = await features.update_feature(part_id, str(entry["type"]), str(entry["id"]), await _undo_payload(entry))
 	else:
 		result = await features.delete_feature(part_id, str(entry))
 	if not result["ok"]:
@@ -3876,7 +3903,20 @@ func undo() -> void:
 	await refresh_geometry()
 	table.notify_edited(part_id, _edited_nodes)
 	sync_undo_redo()
-	table.set_status("Put the old value back." if entry is Dictionary else "Took the last feature back.")
+	table.set_status(_with_warnings("Put the old value back.", result) if entry is Dictionary else "Took the last feature back.")
+
+
+func _undo_payload(entry: Dictionary) -> Dictionary:
+	## The old values of an edit. Those of an Extrude or Sweep the backend could no longer build are refused by a plain PATCH (it builds first), so a backend
+	## that lists `extrude.restore` is told to save them as they were; an older one gets the plain PATCH.
+	if not str(entry["type"]) in ["extrude", "sweep"]:
+		return entry["payload"]
+	await load_server_features()
+	if not server_has("extrude.restore"):
+		return entry["payload"]
+	var out: Dictionary = (entry["payload"] as Dictionary).duplicate()
+	out["restore"] = true
+	return out
 
 
 func redo() -> void:

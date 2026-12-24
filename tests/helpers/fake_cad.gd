@@ -30,6 +30,7 @@ var configured := true
 var created_parts: Array = [] ## {id, name} for each POST /document/parts
 var feature_warnings: Array = [] ## the non-blocking notes a feature POST / PATCH answers with (the real backend: a loft guide bent to meet a section)
 var track_rows := false ## opt-in: a POST of a feature adds its row to feature_rows (the request body merged in) and a DELETE of it takes the row away, like the real backend
+var slow_frames := 0 ## how many frames each answer takes (a load that is left half-way)
 var api_features: Array = [] ## what /health lists (Extrude / Sweep offer only what is here)
 var profile_answer := {} ## the GET .../profile answer ({} = no closed shape, one open chain only if `profile_open_chain`)
 
@@ -89,6 +90,8 @@ func is_configured() -> bool:
 
 
 func request(method: int, path: String, body = null) -> Dictionary:
+	for i in slow_frames:
+		await Engine.get_main_loop().process_frame
 	return handle(method, path, body)
 
 

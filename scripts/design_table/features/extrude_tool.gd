@@ -156,7 +156,8 @@ func handle_option(ed, option_id: String) -> bool:
 
 func on_activated(ed) -> void:
 	if ed.activating_edit:
-		return # a Build row's Edit loads the feature's own settings
+		ed.set_state("extrude") # a Build row's Edit loads the feature's own settings; its sketch is not picked again, and a pull on a face starts nothing
+		return
 	## With a sketch open it is the seed, as ever. With none open the visible finished sketches are offered to the laser instead.
 	if ed.session == null:
 		ed.start_sketch_pick()

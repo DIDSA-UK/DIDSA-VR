@@ -98,6 +98,7 @@ func patch_body(req: Dictionary) -> Dictionary:
 func load_from_row(ed, row: Dictionary) -> void:
 	var offset := float(row.get("offset_distance", 5.0) if row.get("offset_distance") != null else 5.0)
 	ed.options["mf_dir"] = "normal"
+	ed.options["mf_ref"] = {}
 	if row.get("direction_ref") is Dictionary:
 		var ref: Dictionary = row["direction_ref"]
 		ed.options["mf_dir"] = str(ref["fixed_axis"]) if ref.get("fixed_axis") != null else ("edge" if ref.get("edge_ref") != null else ("face_axis" if ref.get("face_ref") != null else "line"))

@@ -64,7 +64,8 @@ func handle_option(ed, option_id: String) -> bool:
 
 func on_activated(ed) -> void:
 	if ed.activating_edit:
-		return # a Build row's Edit loads its own picks
+		ed.start_curve_picks(0) # a Build row's Edit loads its own picks; the path can be picked again, the profile sketch stays
+		return
 	if ed.session == null:
 		ed.start_sketch_pick() # no sketch open: pick the profile sketch first, the path lines come next
 		return

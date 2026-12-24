@@ -970,3 +970,9 @@ The Offset tool's geometry stays tied to its source by one group per Offset comm
 - `ExtrudeFeatureResponse.warnings` (`"<code>: <sentence>"`): the only place a left-out Extrude is said. `api_features`: `extrude.open_wall`, `extrude.direction`, `extrude.end_conditions`, `sweep.thin`.
 - Errors are 422 with `detail.type` and, for some, `reason` or `with`; `CadApi.error_text` appends those in brackets and `PartFeatures._plain` words them.
 - **Face numbers in an Edit:** `end_ref.face_ref` is numbered on the part as it was before the feature, so the end pick in an Edit shows the part rolled back first (as Fix does) and takes no pull until it has arrived.
+
+Brief F, part 1 (24 Dec 2026):
+
+- **`restore: true`** on an Extrude or Sweep PATCH saves without building, for putting old values back (`api_features`: `extrude.restore`). Only Undo sends it, and only when listed; an older backend gets the plain PATCH.
+- **422 `reference_not_upstream`** (`field`: `end_ref` | `direction_ref`): a new or changed end or direction that comes after the feature in the tree. In an Edit such planes and sketches are not offered.
+- `SweepFeatureResponse.warnings`: as Extrude's. An older backend sends none, and then the Build row says nothing.

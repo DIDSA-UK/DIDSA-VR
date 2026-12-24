@@ -3,6 +3,13 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Editing an Extrude or Sweep on the design table: fixes (24 Dec; DIDSA-CAD extrude plan, brief F part 1; headless and a local backend, **not run on a headset**)
+
+- Editing an Extrude no longer starts the sketch pick, which erased the picked profiles. Editing a Sweep goes straight to its path. An edit keeps the bodies the feature was made for.
+- An Extrude's end and direction can only be planes and sketches above it in the Build tree.
+- Undo puts back an Extrude or Sweep the server can no longer build (needs a DIDSA-CAD with `extrude.restore`). A Sweep the server leaves out says so on its Build row.
+- Editing a Spring, gear or Boolean loads the picks it was made with into the open tool.
+
 ## Extrude and Sweep in the design table: open lines, end conditions, direction, thin Sweep, profiles (24 Dec; DIDSA-CAD extrude plan, brief E; headless and a local backend, **not run on a headset**)
 
 - A sketch with one open line can be extruded or swept as a thin wall: Side 1, Side 2 or Both sides.

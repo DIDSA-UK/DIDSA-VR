@@ -197,6 +197,8 @@ static func error_text(parsed) -> String:
 			for why in ["reason", "with"]: # (which way a thin wall or an end failed)
 				if detail.has(why):
 					named += " (%s)" % str(detail[why])
+			if named == "reference_not_upstream" and detail.has("field"): # (an Extrude's end or its direction)
+				named += " (%s)" % str(detail["field"])
 			return named
 		if detail is Array and not detail.is_empty() and detail[0] is Dictionary:
 			return str(detail[0].get("msg", JSON.stringify(detail[0])))

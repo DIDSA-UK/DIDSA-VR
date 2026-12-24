@@ -109,11 +109,7 @@ static func summary(features: Array, index: int) -> String:
 				text += ", wall %s" % number(absf(float(f["thickness"])))
 			if f.get("draft_angle") != null:
 				text += ", draft %s deg" % number(float(f["draft_angle"]))
-			var warnings: Array = f.get("warnings", []) if f.get("warnings") is Array else []
-			if not warnings.is_empty(): # the server leaves out an Extrude it can no longer build, and says so only here
-				var said := str(warnings[0])
-				text = "Left out: %s (%s)" % [said.substr(said.find(": ") + 2) if said.contains(": ") else said, text]
-			return text
+			return left_out(f, text)
 		"revolve":
 			var rev_text := "%s %s deg" % ["Cut" if str(f.get("mode", "boss")) == "cut" else "Boss", number(float(f.get("angle", 360.0)))]
 			if f.get("thickness") != null:
@@ -137,7 +133,22 @@ static func summary(features: Array, index: int) -> String:
 				chamfer += ", angled"
 			return chamfer
 	var tool = FeatureTools.for_type(str(f.get("type", "")))
-	return tool.summary(f, features) if tool != null else ""
+	var text: String = tool.summary(f, features) if tool != null else ""
+	return left_out(f, text) if str(f.get("type", "")) == "sweep" else text
+
+
+static func left_out(f: Dictionary, text: String) -> String:
+	## A row's second line, saying first when the server left the feature out: an Extrude or Sweep it can no longer build is said only in `warnings`.
+	var warnings: Array = f.get("warnings", []) if f.get("warnings") is Array else []
+	if warnings.is_empty():
+		return text
+	return "Left out: %s (%s)" % [warning_text(str(warnings[0])), text]
+
+
+static func warning_text(warning: String) -> String:
+	## A backend warning without its code ("<code>: <sentence>"); one that has no code (a loft guide's) as it is.
+	var at := warning.find(": ")
+	return warning.substr(at + 2) if at > 0 and warning.left(at).is_valid_ascii_identifier() else warning
 
 
 static func reference_counts(f: Dictionary) -> Dictionary:
