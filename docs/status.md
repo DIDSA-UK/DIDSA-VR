@@ -525,3 +525,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
   The server's key is no longer kept as an extra's own, so extras follow it when it changes. An extra switched on later is found when it is opened. The path in `/health` `services` comes before the older whole address (as DIDSA CAD).
 - **Verified:** the headless suite; `tests/ci_one_server.sh`; and with DIDSA CAD's own code on the same real stack (`tests/e2e_both_apps.gd`): both apps with unsent changes, moving in both orders, then paired again.
 - **Not verified:** a headset, a tunnel, a Pi; the Browser window through the front door.
+
+## 2026-12-24: Extrude and Sweep in the design table (DIDSA-CAD `docs/extrude-worker-briefs.md` E)
+
+- **Built:** an open line as a thin wall (Side 1 / Side 2 / Both sides), Through all / Up to face, a direction, thin Sweep, picking among a sketch's profiles, warnings on the Build row. Offered only
+  where the server's `api_features` lists it. New picks: `scripts/design_table/extrude_picks.gd`.
+- **Verified:** headless (`design_table_extrude_options.gd`) and a local backend (`e2e_extrude_options.gd`). **Not verified:** a headset (the picks' aim and feel, the panel's length).
+- A profile that is only an ellipse, spline or text cannot be pointed at when picking profiles (the laser picks lines, circles and arcs).

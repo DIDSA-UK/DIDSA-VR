@@ -3,6 +3,13 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Extrude and Sweep in the design table: open lines, end conditions, direction, thin Sweep, profiles (24 Dec; DIDSA-CAD extrude plan, brief E; headless and a local backend, **not run on a headset**)
+
+- A sketch with one open line can be extruded or swept as a thin wall: Side 1, Side 2 or Both sides.
+- Extrude stops at a typed depth, goes through all (cuts), or up to a face or plane picked with the laser; it can run along a sketch line or an Origin axis.
+- Sweep can be thin. A sketch with several profiles can have some of them picked. With an open line on the panel, the depth's "Both sides" is called "Symmetric depth".
+- An Edit keeps what the flat app set. An Extrude the server leaves out says so on its Build row.
+
 ## What a file has saved hidden can be found and shown (22 Dec; owner's request; needs DIDSA-CAD's `include_hidden_bodies`; headless and a local backend, **not run on a headset**)
 
 - A body the flat app had hidden and saved was left out of every mesh the backend sent, so here it could not be shown again or drawn see-through; hidden components were not asked for either. Both now come with the model, marked hidden: `scripts/hidden_bodies.gd` takes hidden bodies out of what is drawn, picked and measured and keeps the whole part beside it. A part with every body hidden, and a hidden component, are in the scene but not drawn, touched or counted in Fit and room sizes. A mate on a hidden body's face still holds.
