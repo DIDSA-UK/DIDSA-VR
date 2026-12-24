@@ -29,6 +29,7 @@ const CUSTOM_COLOUR := Color(1.0, 0.82, 0.30)
 var picking := true
 var _rest_fixed := false
 var _rest_custom := {} ## key -> bool
+var _not_offered: Array = [] ## keys of made planes left out of the running pick
 var _fixed_hidden := false ## the user switched the reference planes off: not even plane picking draws them (until they are switched on again)
 
 
@@ -201,7 +202,15 @@ func set_ghost(plane_name: String) -> void:
 		_apply_visibility()
 
 
+func set_not_offered(keys: Array) -> void:
+	## Made planes a pick must not offer (they come after the feature being edited): neither drawn nor pointed at until this is called with [].
+	_not_offered = keys
+	_apply_visibility()
+
+
 func shows(plane_name: String) -> bool:
+	if _not_offered.has(plane_name):
+		return false
 	if picking:
 		# Picking shows every square, unless the user hid it on purpose (the reference planes' switch, a made plane's eye).
 		return bool(_rest_custom.get(plane_name, true)) if _custom.has(plane_name) else not _fixed_hidden

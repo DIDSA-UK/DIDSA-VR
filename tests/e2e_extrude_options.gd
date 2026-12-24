@@ -299,6 +299,36 @@ func _initialize() -> void:
 	await wait_for(func() -> bool: return b.features[1].get("direction_ref") == null)
 	print("SMOKE ...and Use normal clears it: ", b.features[1].get("direction_ref") == null)
 
+	# --- Undo of an Edit after the sketch was opened: a plain PATCH is refused (it builds first), `restore` puts the old depth back and says it is left out
+	await ed.begin_tool_edit(along_id)
+	ed.options["depth"] = 15.0
+	await ed.apply_feature()
+	var opened := "/sketch/sketches/%s/lines" % str(b.features[0]["sketch_id"])
+	var drawn: Dictionary = await ed.api.request(HTTPClient.METHOD_GET, opened, null)
+	var side: Dictionary = (drawn["json"] as Array).filter(func(l): return not bool(l.get("construction", false))).back()
+	await ed.api.request(HTTPClient.METHOD_DELETE, "%s/%s" % [opened, str(side["id"])], null)
+	var plain: Dictionary = await ed.features.update_feature(ed.part_id, "extrude", along_id, {"end_distance": 10.0})
+	await ed.undo()
+	var undone: String = table.status()
+	await b.reload()
+	print("SMOKE Undo after the sketch was opened puts the old depth back, which a plain PATCH can't, and says the Extrude is left out: ", not plain["ok"] and is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 10.0) and undone.begins_with("Put the old value back. ") and BuildTree.summary(b.features, 1).begins_with("Left out: "), " ", undone, " ", BuildTree.summary(b.features, 1))
+
+	# --- A plane made after the Extrude is not offered as its end, and the backend refuses it
+	await new_rect_part(ed)
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return b.features.size() == 2)
+	var first_id := str(b.features[1]["id"])
+	var later: Dictionary = await ed.api.request(HTTPClient.METHOD_POST, "/document/parts/%s/create-plane-features" % ed.part_id, {"plane_type": "offset_face", "face_refs": [{"fixed_plane": "XY"}], "offset": 50.0})
+	await b.reload()
+	await ed.begin_tool_edit(first_id)
+	await ed.picks.start("end")
+	var later_key := "plane:%s" % (str(later["json"].get("id", "")) if later["json"] is Dictionary else "")
+	var there: bool = ed.markers._custom.has(later_key)
+	var offered: bool = ed.markers.shows(later_key)
+	table.manager.deactivate()
+	var no: Dictionary = await ed.features.update_feature(ed.part_id, "extrude", first_id, {"end_type": "up_to_face", "end_side": "positive", "end_ref": {"plane_feature_id": later_key.trim_prefix("plane:")}})
+	print("SMOKE A plane made after the Extrude is not offered as its end, and the backend refuses it in words: ", there and not offered and not no["ok"] and str(no["error"]).contains("comes after this feature"), " ", there, " ", offered, " ", no["error"], " ", later.get("error", ""))
+
 	# --- A negative wall (made in the flat app) survives an Edit
 	await new_sketch(ed)
 	await draw(ed, "rectangle", [Vector2(0, 0), Vector2(60, 40)])

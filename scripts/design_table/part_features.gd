@@ -587,6 +587,10 @@ static func _plain(error: String) -> String:
 		if error.contains("both_sides"):
 			return "Up to a face goes one way only."
 		return "Pick the face or plane to stop at."
+	if error.contains("reference_not_upstream"):
+		return "That %s comes after this feature in the Build tree. Pick one that is above it." % ("direction" if error.contains("direction_ref") else "face or plane")
+	if error.contains("depends_on_this_feature"):
+		return "That is made by this feature, so this feature can't use it."
 	known.merge({
 		"direction_in_sketch_plane": "That direction lies in the sketch plane: pick one that leaves it.",
 		"draft_not_supported": "A draft only works with a typed depth and no direction.",

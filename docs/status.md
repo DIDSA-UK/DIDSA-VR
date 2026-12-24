@@ -532,3 +532,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
   where the server's `api_features` lists it. New picks: `scripts/design_table/extrude_picks.gd`.
 - **Verified:** headless (`design_table_extrude_options.gd`) and a local backend (`e2e_extrude_options.gd`). **Not verified:** a headset (the picks' aim and feel, the panel's length).
 - A profile that is only an ellipse, spline or text cannot be pointed at when picking profiles (the laser picks lines, circles and arcs).
+
+## 2026-12-24: Editing an Extrude or Sweep on the design table (DIDSA-CAD `docs/extrude-worker-briefs.md` F, part 1)
+
+- **Fixed:** `activating_edit` was never set, so an Edit opened its tool as for a new feature and a pull on a sketch line erased the picked profiles. `begin_tool_edit` now puts the active tool away, then opens the
+  tool with `editing` and `activating_edit` set. Also: Undo with `restore`, later planes and sketches not offered as end or direction, Sweep's "Left out".
+- **Found on the way and fixed:** an Edit loaded a Spring's, gear's or Boolean's picks into another copy of the tool; a Sweep or Loft Edit sent new target bodies.
+- **Verified:** headless (`design_table_edit_activation.gd`) and a local backend (`e2e_extrude_options.gd`). **Not verified:** a headset.
