@@ -33,19 +33,26 @@ static func extrude_request(sketch_feature_id: String, boss: bool, start_distanc
 	## or draft (`draft_angle`, `draft_outward`); the backend refuses both together, and a draft on a sketch of more than one profile.
 	if not boss and target_body_ids.is_empty():
 		return _bad("There is nothing to cut yet.")
-	if is_equal_approx(start_distance, end_distance):
+	var end_type := str(extra.get("end_type", "distance"))
+	if end_type == "distance" and is_equal_approx(start_distance, end_distance):
 		return _bad("The depth can't be zero.")
+	if end_type == "through_all" and boss:
+		return _bad("Through all is for cuts only.")
+	if end_type == "up_to_face" and (extra.get("end_ref", {}) as Dictionary).is_empty():
+		return _bad("Pick the face or plane to stop at first.")
+	if extra.has("draft_angle") and (end_type != "distance" or extra.has("direction_ref")):
+		return _bad("A draft only works with a typed depth and no direction.")
 	if extra.has("thickness") and extra.has("draft_angle"):
 		return _bad("A thin wall and a draft can't be combined. Turn one off.")
-	if extra.has("thickness") and float(extra["thickness"]) <= 0.0:
+	if extra.has("thickness") and is_zero_approx(float(extra["thickness"])): # (a negative wall on a closed shape is the flat app's, kept by an Edit)
 		return _bad("The wall thickness has to be more than zero.")
 	if extra.has("draft_angle") and (float(extra["draft_angle"]) <= 0.0 or float(extra["draft_angle"]) >= 90.0):
 		return _bad("The draft angle has to be more than 0 and less than 90 degrees.")
 	var body := {
 		"sketch_feature_id": sketch_feature_id,
 		"extrude_type": "boss" if boss else "cut",
-		"start_distance": minf(start_distance, end_distance),
-		"end_distance": maxf(start_distance, end_distance),
+		"start_distance": minf(start_distance, end_distance) if end_type == "distance" else start_distance, # (another end starts at `start_distance`: not reordered)
+		"end_distance": maxf(start_distance, end_distance) if end_type == "distance" else end_distance,
 		"target_body_ids": target_body_ids}
 	body.merge(extra)
 	return _good("extrude-features", body)
@@ -271,15 +278,20 @@ static func spring_request(sp: Dictionary, plane_ref: Dictionary) -> Dictionary:
 	return _good("spring-features", body)
 
 
-static func sweep_request(sketch_feature_id: String, path_refs: Array, boss: bool, target_body_ids: Array) -> Dictionary:
-	## The closed profile of a sketch swept along an ordered chain of lines / arcs of other sketches.
+static func sweep_request(sketch_feature_id: String, path_refs: Array, boss: bool, target_body_ids: Array, extra: Dictionary = {}) -> Dictionary:
+	## The closed profile of a sketch swept along an ordered chain of lines / arcs of other sketches. `extra` may hold a thin wall (`thickness` > 0,
+	## `thickness_direction`), which an open chain needs, and `profile_refs`.
 	if sketch_feature_id == "":
 		return _bad("Draw the profile in a sketch first.")
 	if path_refs.is_empty():
 		return _bad("Pick the lines of the path first.")
 	if not boss and target_body_ids.is_empty():
 		return _bad("There is nothing to cut yet.")
-	return _good("sweep-features", {"sketch_feature_id": sketch_feature_id, "path_refs": path_refs, "mode": "boss" if boss else "cut", "target_body_ids": target_body_ids})
+	if extra.has("thickness") and float(extra["thickness"]) <= 0.0:
+		return _bad("The wall thickness has to be more than zero.")
+	var body := {"sketch_feature_id": sketch_feature_id, "path_refs": path_refs, "mode": "boss" if boss else "cut", "target_body_ids": target_body_ids}
+	body.merge(extra)
+	return _good("sweep-features", body)
 
 
 static func boolean_request(operation: String, target_ids: Array, tool_ids: Array, consume: bool) -> Dictionary:
@@ -562,6 +574,25 @@ static func _plain(error: String) -> String:
 		"invalid_bore": "The bore can't be negative.",
 		"delete_face_failed": "That face can't be deleted: there is nothing to heal the gap into. Delete Face removes fillets, chamfers, holes and bosses, not a plain wall.",
 	}
+	# Extrude and thin Sweep (DIDSA-CAD extrude plan): the type, and for some its reason in brackets
+	if error.contains("thin_extrude_failed") or error.contains("thin_sweep_failed"):
+		if error.contains("too_thick"):
+			return "That wall is too thick for this shape."
+		if error.contains("overlaps"):
+			return "The wall would run into itself: make it thinner or try another side."
+		return "The wall couldn't be made along this shape."
+	if error.contains("invalid_end"):
+		if error.contains("depends_on_this_feature"):
+			return "That face is made by this feature, so it can't be where it stops."
+		if error.contains("both_sides"):
+			return "Up to a face goes one way only."
+		return "Pick the face or plane to stop at."
+	known.merge({
+		"direction_in_sketch_plane": "That direction lies in the sketch plane: pick one that leaves it.",
+		"draft_not_supported": "A draft only works with a typed depth and no direction.",
+		"through_all_needs_cut": "Through all is for cuts only.",
+		"up_to_face_misses": "That face doesn't cover the whole profile on that side. Try Flip, or another face.",
+	})
 	for key in known:
 		if error.contains(key):
 			return known[key]

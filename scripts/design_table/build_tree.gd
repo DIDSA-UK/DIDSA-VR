@@ -93,13 +93,26 @@ static func summary(features: Array, index: int) -> String:
 			return "on a reference plane"
 		"extrude":
 			var depth := absf(float(f.get("end_distance", 0.0)) - float(f.get("start_distance", 0.0)))
-			var text := "%s %s mm" % ["Cut" if str(f.get("extrude_type", "boss")) == "cut" else "Boss", number(depth)]
-			if float(f.get("start_distance", 0.0)) < 0.0 and is_equal_approx(float(f.get("start_distance", 0.0)), -float(f.get("end_distance", 0.0))):
-				text += ", both sides"
+			var way := "Cut" if str(f.get("extrude_type", "boss")) == "cut" else "Boss"
+			var text := "%s %s mm" % [way, number(depth)]
+			match str(f.get("end_type", "distance")):
+				"through_all":
+					text = "%s through all%s" % [way, ", both ways" if str(f.get("end_side", "")) == "both" else ""]
+				"up_to_face":
+					text = "%s up to %s" % [way, "face" if f.get("end_ref") is Dictionary and f["end_ref"].get("face_ref") != null else "plane"]
+				_:
+					if float(f.get("start_distance", 0.0)) < 0.0 and is_equal_approx(float(f.get("start_distance", 0.0)), -float(f.get("end_distance", 0.0))):
+						text += ", both sides"
+			if f.get("direction_ref") != null:
+				text += ", along a direction"
 			if f.get("thickness") != null:
 				text += ", wall %s" % number(absf(float(f["thickness"])))
 			if f.get("draft_angle") != null:
 				text += ", draft %s deg" % number(float(f["draft_angle"]))
+			var warnings: Array = f.get("warnings", []) if f.get("warnings") is Array else []
+			if not warnings.is_empty(): # the server leaves out an Extrude it can no longer build, and says so only here
+				var said := str(warnings[0])
+				text = "Left out: %s (%s)" % [said.substr(said.find(": ") + 2) if said.contains(": ") else said, text]
 			return text
 		"revolve":
 			var rev_text := "%s %s deg" % ["Cut" if str(f.get("mode", "boss")) == "cut" else "Boss", number(float(f.get("angle", 360.0)))]

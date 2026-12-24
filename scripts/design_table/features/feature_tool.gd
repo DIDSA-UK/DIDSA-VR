@@ -22,6 +22,11 @@ const PartFeatures := preload("res://scripts/design_table/part_features.gd")
 var id := ""
 
 
+static func server_has(ed, feature: String) -> bool:
+	## Does the backend list `feature` in its api_features? (A stub editor in a test has no server: nothing new is offered.)
+	return ed.has_method("server_has") and ed.server_has(feature)
+
+
 func options(_ed) -> Array:
 	return []
 

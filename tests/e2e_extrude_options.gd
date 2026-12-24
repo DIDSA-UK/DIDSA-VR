@@ -3,11 +3,15 @@ extends SceneTree
 ## design table against the real feature schemas. A 60 x 40 rectangle extruded 20 mm is a 48000 mm3 solid; Both sides spans -10 to +10; a thin wall of
 ## 2 mm is a hollow shell of the expected volume in each direction (outward / inward / symmetric); a draft widens it; a wall and a draft together are
 ## refused by the backend with its own message; Edit from the Build row turns the wall off (an explicit null) and Undo brings it back.
+## Then the extrude plan's options (DIDSA-CAD docs/extrude-worker-briefs.md, brief E): an open line's wall on each side, through all, up to a face (made
+## and re-picked in an Edit), a direction, picking one of two profiles, and a thin Sweep of a closed and an open profile.
 ## Run: "$GODOT" --headless --path . --script res://tests/e2e_extrude_options.gd
 ## Needs secrets.cfg to point at a running backend (a throwaway CAD_API_KEY, see docs/status.md "How this has been worked on").
 
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
+const TopologyPick := preload("res://scripts/topology_pick.gd")
+const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
 
 var main
 var table
@@ -49,6 +53,57 @@ func new_rect_part(ed) -> MeshInstance3D:
 	for key in ["ext_sym", "ext_thin", "ext_draft"]:
 		ed.options[key] = false
 	return table.seated
+
+
+func new_sketch(ed, plane := "XY", fresh := true) -> void:
+	if fresh:
+		var before = table.seated
+		await table.new_part()
+		await wait_for(func() -> bool: return ed.state == "pick_plane" and table.seated != null and table.seated != before)
+	await ed.begin_sketch({"fixed": plane})
+
+
+func draw(ed, tool_id: String, points: Array) -> void:
+	table.manager.activate(tool_id)
+	for p in points:
+		await ed.session.tap({"uv": p, "id": ""})
+	if tool_id == "line":
+		ed.session.finish_chain()
+
+
+func extrude(ed, depth := 20.0, boss := true) -> void:
+	table.manager.activate("extrude")
+	await ed.load_server_features()
+	ed.options["boss"] = boss
+	ed.options["depth"] = depth
+	ed.options["new_body"] = false
+	ed.options["flip"] = false
+	for key in ["ext_sym", "ext_thin", "ext_draft"]:
+		ed.options[key] = false
+
+
+func top_face() -> Dictionary:
+	## The highest face of the part on the table that looks up: {body_id, index, centre}.
+	var copy: MeshInstance3D = table.table_copy
+	var ids: Array = copy.get_meta("body_ids")
+	var faces: Array = copy.get_meta("face_ids")
+	var best := {}
+	for i in ids.size():
+		var pl := SketchMath.plane_from_face_triangles(TopologyPick.face_triangles(copy, str(ids[i]), int(faces[i])))
+		if not pl.is_empty() and pl["n"].dot(Vector3(0, 0, 1)) > 0.99 and (best.is_empty() or pl["origin"].z > best["centre"].z):
+			best = {"body_id": str(ids[i]), "index": int(faces[i]), "centre": pl["origin"]}
+	return best
+
+
+func pick_end_face(ed) -> void:
+	await wait_for(func() -> bool: return ed.state == "pick_extrude" and ed.picks.ready())
+	for i in 10:
+		await process_frame
+	var top := top_face()
+	ed._hover_plane = ""
+	ed._hover_face = {"kind": "face", "body_id": top["body_id"], "index": top["index"]}
+	ed.picks._hover_point = top["centre"]
+	await ed.picks.pick()
 
 
 func _initialize() -> void:
@@ -138,4 +193,176 @@ func _initialize() -> void:
 	var drafted := await volume(ed)
 	var top := node.get_aabb().size
 	print("SMOKE Draft 5 degrees outward over 20 mm: wider than the sketch (more than 48000 mm3, and a bounding box wider than 60 x 40) on the real backend: ", drafted > 49000.0 and top.x > 61.0 and top.y > 41.0, " ", drafted, " ", top)
+	# --- An open line (an L: 60 along, then 40 up), a 2 mm wall 20 mm high, on each side
+	var line := [Vector2(0, 0), Vector2(60, 0), Vector2(60, 40)]
+	var sides := {}
+	for side in ["outward", "inward", "symmetric"]:
+		await new_sketch(ed)
+		await draw(ed, "line", line)
+		await extrude(ed)
+		ed.options["ext_wall"] = 2.0
+		ed.options["ext_dir"] = side
+		await ed.apply_feature()
+		sides[side] = await volume(ed)
+	print("SMOKE An open line's wall on Side 1 (inside the L) is (60 + 40 - 2) x 2 x 20 = 3920 mm3: ", near(sides["outward"], 3920.0), " ", sides["outward"], " ", table.status())
+	print("SMOKE ...Side 2 (outside) is bigger, and Both sides is 100 x 2 x 20 = 4000 mm3: ", sides["inward"] > sides["outward"] + 100.0 and near(sides["symmetric"], 4000.0), " ", sides)
+
+	# --- Through all, both ways, from a sketch on XY through a 60 x 40 x 20 box
+	await new_sketch(ed)
+	await draw(ed, "rectangle", [Vector2(0, 0), Vector2(60, 40)])
+	await extrude(ed)
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return not table.is_blank())
+	await new_sketch(ed, "XY", false)
+	await draw(ed, "rectangle", [Vector2(10, 10), Vector2(20, 20)])
+	await extrude(ed, 5.0, false)
+	table.manager.activate("extrude")
+	ed.tools["extrude"].handle_option(ed, "ext_end_through_all")
+	ed.tools["extrude"].handle_option(ed, "ext_both")
+	await ed.apply_feature()
+	var holed := await volume(ed)
+	print("SMOKE A cut through all, both ways, takes 10 x 10 x 20 out of 48000 mm3 (46000): ", near(holed, 46000.0), " ", holed, " ", table.status())
+
+	# --- One way only, from a sketch on the top face: nothing is left uncut at the sketch plane
+	for end in ["through_all", "up_to_face"]:
+		await new_sketch(ed)
+		await draw(ed, "rectangle", [Vector2(0, 0), Vector2(60, 40)])
+		await extrude(ed)
+		await ed.apply_feature()
+		await wait_for(func() -> bool: return not table.is_blank() and not top_face().is_empty())
+		var up := top_face()
+		await ed.begin_sketch({"face": {"body_id": up["body_id"], "index": up["index"]}})
+		var mid: Vector2 = ed.view.sheet_centre
+		await draw(ed, "rectangle", [mid + Vector2(-5, -5), mid + Vector2(5, 5)])
+		await extrude(ed, 5.0, false)
+		ed.tools["extrude"].handle_option(ed, "ext_end_" + end)
+		if end == "up_to_face":
+			await wait_for(func() -> bool: return ed.state == "pick_extrude" and ed.picks.ready())
+			ed._hover_face = {}
+			ed._hover_plane = "XY"
+			ed.picks._hover_point = Vector3.ZERO
+			await ed.picks.pick()
+		await ed.apply_feature()
+		var cut := await volume(ed)
+		print("SMOKE A one-way cut %s from the top face takes the whole 10 x 10 x 20 (46000 mm3): " % end.replace("_", " "), near(cut, 46000.0, 0.001), " ", cut, " ", table.status())
+
+	# --- Up to a face: a cut from XY up to the box's top, picked; then an Edit that re-picks the face on the part as it was before the cut
+	await new_sketch(ed)
+	await draw(ed, "rectangle", [Vector2(0, 0), Vector2(60, 40)])
+	await extrude(ed)
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return not table.is_blank())
+	await new_sketch(ed, "XY", false)
+	await draw(ed, "rectangle", [Vector2(10, 10), Vector2(20, 20)])
+	await extrude(ed, 5.0, false)
+	ed.tools["extrude"].handle_option(ed, "ext_end_up_to_face")
+	await pick_end_face(ed)
+	await ed.apply_feature()
+	var to_face := await volume(ed)
+	await wait_for(func() -> bool: return b.features.size() == 4)
+	print("SMOKE A cut up to the picked top face takes the whole 20 mm (46000 mm3), whatever the typed 5 mm: ", near(to_face, 46000.0), " ", to_face, " ", table.status())
+	print("SMOKE ...the Build row says up to face: ", BuildTree.summary(b.features, 3).contains("up to face"), " ", BuildTree.summary(b.features, 3))
+	var cut_id := str(b.features[3]["id"])
+	var stored: Dictionary = (b.features[3]["end_ref"] as Dictionary).duplicate(true)
+	await ed.begin_tool_edit(cut_id)
+	ed.options["ext_end_ref"] = {}
+	ed.tools["extrude"].handle_option(ed, "ext_face")
+	await wait_for(func() -> bool: return ed.state == "pick_extrude" and ed.picks.ready())
+	var rolled_back: bool = table.build.is_rolled_back_any()
+	await pick_end_face(ed)
+	var forward: bool = not table.build.is_rolled_back_any() and ed.options.get("ext_end_ref", {}).has("face_ref")
+	await ed.apply_feature()
+	var repicked := await volume(ed)
+	print("SMOKE An Edit re-picks the face on the part without the cut, rolls forward again, and Apply is accepted with the same result: ", rolled_back and forward and table.status().begins_with("Changed") and near(repicked, 46000.0), " ", repicked, " ", stored, " ", table.status())
+
+	# --- A direction: Z is the XY sketch's own normal (the same box); X lies in the sketch and is refused in words
+	await new_sketch(ed)
+	await draw(ed, "rectangle", [Vector2(0, 0), Vector2(60, 40)])
+	await extrude(ed)
+	ed.options["ext_along"] = {"fixed_axis": "x"}
+	var refused: Dictionary = await ed.features.post(ed.part_id, ed.tools["extrude"].request(ed))
+	print("SMOKE A direction in the sketch plane is refused in words: ", not refused["ok"] and str(refused["error"]).contains("lies in the sketch plane"), " ", refused["error"])
+	ed.options["ext_along"] = {"fixed_axis": "z"}
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return b.features.size() == 2 and b.features[1].get("direction_ref") is Dictionary)
+	var along := await volume(ed)
+	print("SMOKE Along Z it is the 48000 mm3 box and the direction is saved: ", near(along, 48000.0) and b.features[1].get("direction_ref") is Dictionary, " ", along)
+	var along_id := str(b.features[1]["id"])
+	await ed.begin_tool_edit(along_id)
+	ed.options["depth"] = 10.0
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 10.0))
+	print("SMOKE ...an Edit of the depth keeps the direction: ", b.features[1].get("direction_ref") is Dictionary and str(b.features[1]["direction_ref"].get("fixed_axis")) == "z")
+	await ed.begin_tool_edit(along_id)
+	ed.tools["extrude"].handle_option(ed, "ext_along_clear")
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return b.features[1].get("direction_ref") == null)
+	print("SMOKE ...and Use normal clears it: ", b.features[1].get("direction_ref") == null)
+
+	# --- A negative wall (made in the flat app) survives an Edit
+	await new_sketch(ed)
+	await draw(ed, "rectangle", [Vector2(0, 0), Vector2(60, 40)])
+	table.manager.activate("")
+	var sk: String = ed.session.feature_id
+	ed.end_sketch()
+	var flat: Dictionary = await ed.api.request(HTTPClient.METHOD_POST, "/document/parts/%s/extrude-features" % ed.part_id,
+		{"sketch_feature_id": sk, "extrude_type": "boss", "start_distance": 0.0, "end_distance": 20.0, "target_body_ids": [], "thickness": -2.0})
+	await ed.refresh_geometry()
+	await b.reload()
+	await ed.begin_tool_edit(str(flat["json"].get("id", "")))
+	ed.options["depth"] = 10.0
+	await ed.apply_feature()
+	await wait_for(func() -> bool: return is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 10.0))
+	print("SMOKE An Edit keeps a negative wall the flat app set: ", is_equal_approx(float(b.features[1].get("thickness", 0.0)), -2.0), " ", b.features[1].get("thickness"), " ", table.status())
+
+	# --- Two profiles: all of them, then one picked
+	await new_sketch(ed)
+	await draw(ed, "rectangle", [Vector2(0, 0), Vector2(10, 10)])
+	await draw(ed, "rectangle", [Vector2(20, 0), Vector2(40, 10)])
+	await extrude(ed, 10.0)
+	table.manager.activate("extrude")
+	await ed.picks.read_profile()
+	print("SMOKE Two rectangles are two profiles: ", ed.picks.profile_count() == 2, " ", ed.picks.current())
+	await ed.picks.start("profiles")
+	await wait_for(func() -> bool: return ed.picks.profile_node != null)
+	ed._hover_face = ed.picks.profile_node.curves[0]
+	await ed.picks.pick()
+	await ed.apply_feature()
+	var one := await volume(ed)
+	print("SMOKE ...with one picked only that one is extruded (1000 or 2000 mm3, not 3000): ", near(one, 1000.0) or near(one, 2000.0), " ", one, " ", table.status())
+
+	# --- Thin Sweep: a tube and a channel along a 30 mm path
+	for case in ["tube", "channel"]:
+		await new_sketch(ed, "XZ")
+		await draw(ed, "line", [Vector2(0, 0), Vector2(0, 30)])
+		ed.end_sketch()
+		await new_sketch(ed, "XY", false)
+		if case == "tube":
+			await draw(ed, "circle", [Vector2(0, 0), Vector2(5, 0)])
+		else:
+			await draw(ed, "line", [Vector2(-5, 0), Vector2(5, 0)])
+		table.manager.activate("sweep")
+		await ed.load_server_features()
+		await wait_for(func() -> bool: return ed.state == "pick_curves" and ed.sketch_picks != null and not ed.sketch_picks.curves.is_empty())
+		ed._hover_face = ed.sketch_picks.candidates()[0].duplicate()
+		ed._toggle_curve()
+		ed.options["boss"] = true
+		ed.options["new_body"] = false
+		ed.options["sw_thin"] = true
+		ed.options["sw_wall"] = 1.0
+		ed.options["sw_dir"] = "inward" if case == "tube" else "symmetric"
+		await ed.apply_feature()
+		var swept := await volume(ed)
+		if case == "tube":
+			print("SMOKE A thin Sweep of a circle is a tube: pi x (25 - 16) x 30 = 848 mm3: ", near(swept, 848.2), " ", swept, " ", table.status())
+			await wait_for(func() -> bool: return b.features.size() == 3)
+			var sweep_id := str(b.features[2]["id"])
+			await ed.begin_tool_edit(sweep_id)
+			ed.tools["sweep"].handle_option(ed, "sw_thin")
+			await ed.apply_feature()
+			await wait_for(func() -> bool: return b.features[2].get("thickness") == null)
+			var rod := await volume(ed)
+			print("SMOKE ...Thin off by Edit makes it a solid rod (pi x 25 x 30 = 2356 mm3): ", near(rod, 2356.2), " ", rod, " ", table.status())
+		else:
+			print("SMOKE A thin Sweep of an open line, Both sides, is a 10 x 1 x 30 = 300 mm3 strip: ", near(swept, 300.0), " ", swept, " ", table.status())
 	quit()

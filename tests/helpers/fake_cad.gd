@@ -30,6 +30,18 @@ var configured := true
 var created_parts: Array = [] ## {id, name} for each POST /document/parts
 var feature_warnings: Array = [] ## the non-blocking notes a feature POST / PATCH answers with (the real backend: a loft guide bent to meet a section)
 var track_rows := false ## opt-in: a POST of a feature adds its row to feature_rows (the request body merged in) and a DELETE of it takes the row away, like the real backend
+var api_features: Array = [] ## what /health lists (Extrude / Sweep offer only what is here)
+var profile_answer := {} ## the GET .../profile answer ({} = no closed shape, one open chain only if `profile_open_chain`)
+
+
+func load_api_features() -> void:
+	pass
+
+
+func has_api_feature(feature: String) -> bool:
+	return api_features.has(feature)
+
+
 var profile_open_chain := false ## the sketch's profile answers `open_chain: true` while there is no closed shape (a thin Revolve's open profile)
 var feature_rows := {} ## part id -> the rows GET .../features answers with (and PATCH / cascade DELETE change)
 var origin := false ## whether GET .../sketches/{id} (which creates the sketch's origin point, as the real backend does, lazily) is routed
@@ -176,6 +188,8 @@ func handle(method: int, path: String, body) -> Dictionary:
 		var z := float(body["tooth_count"])
 		var sign := -1.0 if str(body["gear_kind"]) == "internal" else 1.0
 		return _ok({"gear_kind": body["gear_kind"], "pitch_radius": m * z / 2.0, "addendum_radius": m * (z + 2.0 * sign) / 2.0, "dedendum_radius": m * (z - 2.5 * sign) / 2.0, "warnings": []})
+	if verb == "GET" and path.begins_with("/sketch/sketches/") and path.ends_with("/profile"):
+		return _ok(profile_answer if not profile_answer.is_empty() else {"status": "no_loop", "open_chain": profile_open_chain, "loops": []})
 	if verb == "PATCH" and path.contains("-features/"):
 		var rows: Array = feature_rows.get(path.get_slice("/", 3), [])
 		for row in rows:

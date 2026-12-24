@@ -32,6 +32,7 @@ const SketchSession := preload("res://scripts/design_table/sketch_session.gd")
 const SketchView := preload("res://scripts/design_table/sketch_view.gd")
 const SketchClip := preload("res://scripts/design_table/sketch_clip.gd")
 const SketchPicks := preload("res://scripts/design_table/sketch_picks.gd")
+const ExtrudePicks := preload("res://scripts/design_table/extrude_picks.gd")
 const PartReferences := preload("res://scripts/design_table/part_references.gd")
 const SnapResolver := preload("res://scripts/design_table/snap_resolver.gd")
 const WokenLines := preload("res://scripts/design_table/woken_lines.gd")
@@ -58,8 +59,8 @@ const SelectMenuIds := ["horizontal", "vertical", "parallel", "perpendicular", "
 const EDIT_TOOLS := ["trim", "offset"] ## sketch tools that act on a picked entity (not on taps)
 const SELECT_TOOL := "select" ## picks any entity; the menu under the tool row says what the selection can do
 const CONSTRAIN_TOOLS := ["horizontal", "vertical", "parallel", "perpendicular", "coincident"]
-const PICK_STATES := ["pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch", "pick_origin"] ## the states where the laser picks things on the part itself
-const PICK_FROM_STATES := ["sketch", "pick_plane", "extrude", "pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch", "pick_origin"] ## where choosing a picking tool is allowed to switch the state
+const PICK_STATES := ["pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch", "pick_origin", "pick_extrude"] ## the states where the laser picks things on the part itself
+const PICK_FROM_STATES := ["sketch", "pick_plane", "extrude", "pick_edges", "pick_vertices", "pick_faces", "pick_bodies", "pick_curves", "pick_sketch", "pick_origin", "pick_extrude"] ## where choosing a picking tool is allowed to switch the state
 const CURVE_REACH := 0.012 ## world metres around the laser in which a curve of an earlier sketch is picked
 const SIGNED_OPTIONS := ["mb_dx", "mb_dy", "mb_dz", "mb_rot_angle", "text_rot", "g_helix", "g_shift"] ## settings that may be negative or zero (a move along an axis, a helix hand)
 const NONNEGATIVE_OPTIONS := ["g_bore", "g_fillet", "g_backlash", "r_backlash", "r_backing", "b_bore", "b_spiral"] ## settings that may be zero (none) but not negative
@@ -93,7 +94,7 @@ var plane_base2: Dictionary = {} ## the second plane of a midplane (the first is
 var redo_stack: Array = [] ## what Undo took back, newest last: {kind: "create", type, route, body} (the create request, sent again by Redo: the feature gets a new id) or {kind: "edit", entry} (a Build-tree edit: its new value is put back). Any new action clears it
 var created_requests := {} ## id of a feature made here -> {type, route, body}: how to make it again
 var feature_stack: Array = [] ## what Undo takes back after the sketch is spent, newest last: the id of a feature made here (taken back by deleting it), or {kind: "edit", id, type, payload} for a value changed in the Build tree (taken back by putting the old value back)
-var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "text_font": "Open Sans", "text_size": 10.0, "text_rot": 0.0, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
+var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "sw_thin": false, "sw_wall": 2.0, "sw_dir": "outward", "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "text_font": "Open Sans", "text_size": 10.0, "text_rot": 0.0, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
 	"pat_type": "rectangular", "pat_dir1": "x", "pat_count1": 3.0, "pat_spacing1": 20.0, "pat_rev1": false, "pat_dir2": "none", "pat_count2": 2.0, "pat_spacing2": 20.0, "pat_rev2": false,
 	"pat_count_ang": 4.0, "pat_angle": 360.0, "pat_rev_ang": false, "pat_merge": false, "pat_pick": "bodies"}
 var faces: Array = [] ## picked face entities (Shell)
@@ -106,6 +107,7 @@ var guide_draft: Array = [] ## the curves picked so far for the guide being buil
 var _guide_return := "" ## the state a guide pick goes back to (pick_sketch, or pick_curves when a loft is being edited); "" = no guide is being picked
 var activating_edit := false ## a Build row's Edit is opening the tool (a tool then keeps its own picking, not the seed picking)
 var _seed_tool := "" ## the tool the seed was picked for
+var picks = ExtrudePicks.new(self) ## Extrude's and Sweep's own picks: end face, direction, profiles (extrude_picks.gd)
 var _targets_return := "" ## the state Targets goes back to (pick_sketch, or pick_curves for a Sweep)
 var seed_sketch := "" ## the finished sketch picked as the seed of the active tool (Extrude with no sketch open): its feature id
 var rest_sketches: Node3D = null ## sketch_picks.gd, a second one: the finished sketches the Visibility model shows, drawn on the copy at rest
@@ -197,6 +199,10 @@ func set_state(new_state: String) -> void:
 	if state == "pick_curves" and sketch_picks != null and is_instance_valid(sketch_picks):
 		sketch_picks.clear() # leaving curve picking: the earlier sketches' lines go from the part (a tool that switches between picking kinds keeps its picks)
 	var was_sketching := state == "sketch"
+	if state == "pick_extrude":
+		picks.close()
+	if new_state == "sketch":
+		picks.info = {} # the sketch may change now: its profile answer is asked again
 	if state == "pick_sketch":
 		_end_sketch_pick(new_state)
 	state = new_state
@@ -351,8 +357,27 @@ func _reset() -> void:
 func _say_pick_plane() -> void:
 	if table.is_blank():
 		table.set_status("%s is empty. Aim at one of the three reference planes and pull the trigger to sketch on it." % table.seated.name)
+		load_server_features()
 		return
 	table.set_status("Aim at a flat face or a reference plane and pull the trigger to sketch on it.")
+	load_server_features()
+
+
+func load_server_features() -> void:
+	## Extrude and Sweep offer only what the backend's /health lists.
+	if api != null and api.has_method("load_api_features"):
+		await api.load_api_features()
+		_update_options()
+
+
+func server_has(feature: String) -> bool:
+	return api != null and api.has_method("has_api_feature") and api.has_api_feature(feature)
+
+
+func reset_feature_picks() -> void:
+	## What Extrude and Sweep picked for ONE feature (end, direction, profiles, a negative wall an Edit loaded) does not carry to the next.
+	for key in ["ext_was_end", "ext_was_start", "ext_was_stop", "ext_end", "ext_side", "ext_both", "ext_end_ref", "ext_along", "ext_wall_sign", "ext_profiles", "ext_profiles_orig", "sw_profiles", "sw_profiles_orig"]:
+		options.erase(key)
 
 
 # --- Per frame ----------------------------------------------------------------------------
@@ -388,11 +413,13 @@ func _process(_delta: float) -> void:
 			_hover_sketch_pick(origin, dir)
 		"pick_origin":
 			_hover_origin(origin, dir)
+		"pick_extrude":
+			picks.hover(origin, dir)
 	if origin_axes != null and is_instance_valid(origin_axes):
 		origin_axes.set_picking(origin_pick_wanted()) # O5b: the Origin shows (unless the user hid it on purpose) while a feature wants one of its axes
 		if not origin_pick_wanted() or str(_hover_face.get("origin_axis", "")) == "":
 			origin_axes.set_hover("")
-	if state != "pick_plane" and markers != null:
+	if state != "pick_plane" and picks.kind != "end" and markers != null:
 		markers.set_hover("")
 
 
@@ -660,6 +687,8 @@ func origin_pick_wanted() -> bool:
 		return true
 	if state == "pick_sketch" and table.active_tool == "revolve" and seed_sketch != "" and session == null:
 		return true
+	if state == "pick_extrude" and picks.kind == "along":
+		return true
 	return state == "pick_curves" and table.active_tool == "pattern"
 
 
@@ -849,6 +878,8 @@ func _on_right_pressed(action: String) -> void:
 			_pick_sketch()
 		"pick_origin":
 			_pick_origin()
+		"pick_extrude":
+			await picks.pick()
 
 
 # --- T6: selection with no tool chosen, and the selection drawer -------------------------------------------------------
@@ -884,6 +915,9 @@ func set_part_selection(list: Array) -> void:
 		if str(_selected_build["type"]) == "sketch":
 			_selected_build["kind"] = "sketch"
 			_selected_build["closed"] = bool(rest_sketches.sketches.get(str(_selected_build["feature_id"]), {}).get("closed", false)) if rest_sketches != null and is_instance_valid(rest_sketches) else true
+			_selected_build["open_chain"] = bool(rest_sketches.sketches.get(str(_selected_build["feature_id"]), {}).get("open_chain", false)) if rest_sketches != null and is_instance_valid(rest_sketches) else false
+			_selected_build["open_wall"] = server_has("extrude.open_wall")
+			_selected_build["thin_sweep"] = server_has("sweep.thin")
 		_selected_build["name"] = table.build.name_of_feature(str(_selected_build["feature_id"]))
 		_selected_build["suppressed"] = false
 	_sync_part_selection()
@@ -1078,6 +1112,8 @@ func begin_tool(tool_id: String, seed: Array) -> bool:
 		else:
 			seed_sketch = sid
 			_seed_tool = tool_id
+			if tool_id in ["extrude", "sweep"]:
+				picks.read_profile() # not waited for: its profiles and any open line
 			if rest_sketches != null and is_instance_valid(rest_sketches):
 				highlight.set_set(table.table_copy, rest_sketches.candidates().filter(func(c) -> bool: return str(c["sketch_feature_id"]) == sid))
 		_selected_build = {}
@@ -1250,7 +1286,7 @@ func _sketch_pick_hint() -> String:
 
 
 func _end_sketch_pick(new_state := "") -> void:
-	if not (new_state in ["pick_curves", "pick_bodies"] and (seed_sketch != "" or not seed_sketches.is_empty())): # Sweep keeps its profile while the path is picked, and any seed tool while the targets are
+	if not (new_state in ["pick_curves", "pick_bodies", "pick_extrude"] and (seed_sketch != "" or not seed_sketches.is_empty())): # Sweep keeps its profile while the path is picked, and any seed tool while the targets are
 		seed_sketch = ""
 		seed_sketches.clear()
 		if session == null:
@@ -1306,12 +1342,16 @@ func _pick_sketch() -> void:
 		seed_sketch = ""
 		highlight.set_set(table.table_copy, [])
 		table.set_status(_sketch_pick_hint())
-	elif not bool(rest_sketches.sketches.get(id, {}).get("closed", false)) and not (table.active_tool == "revolve" and bool(rest_sketches.sketches.get(id, {}).get("open_chain", false))):
+	elif not bool(rest_sketches.sketches.get(id, {}).get("closed", false)) and not (_open_chain_usable() and bool(rest_sketches.sketches.get(id, {}).get("open_chain", false))):
 		table.set_status("%s has no closed shape to use." % ("%s (a thin revolve can use one open line chain)" % name if table.active_tool == "revolve" else name))
 		UiFeedback.haptic(table._right, "error")
 		return
 	else:
 		seed_sketch = id
+		options.erase("ext_profiles")
+		options.erase("sw_profiles")
+		if table.active_tool in ["extrude", "sweep"]:
+			picks.read_profile() # not waited for
 		_seed_tool = str(table.active_tool)
 		revolve_axis = ""
 		revolve_axis_sketch = ""
@@ -1324,7 +1364,8 @@ func _pick_sketch() -> void:
 			_update_options()
 			return
 		else:
-			table.set_status("%s: closed shape ready. Set the values, then Apply." % name)
+			var open := not bool(rest_sketches.sketches.get(id, {}).get("closed", false))
+			table.set_status("%s: %s ready. Set the values, then Apply." % [name, "open line (a thin wall)" if open else "closed shape"])
 	_update_options()
 	schedule_preview()
 
@@ -1414,6 +1455,11 @@ func clear_seed() -> void:
 	schedule_preview()
 
 
+func _open_chain_usable() -> bool:
+	## Can the active tool make something of a sketch with no closed shape but one open line chain?
+	return table.active_tool == "revolve" or (table.active_tool == "extrude" and server_has("extrude.open_wall")) or (table.active_tool == "sweep" and server_has("sweep.thin"))
+
+
 func seed_sketch_internal_id() -> String:
 	## The sketch's own id (what an axis reference and the sketch routes name), as opposed to its feature id.
 	if session != null:
@@ -1436,7 +1482,9 @@ func seed_ready() -> bool:
 
 
 func seed_open_chain() -> bool:
-	## The seed sketch has no closed shape but one open chain of lines / arcs: only a thin Revolve can use it.
+	## The seed sketch has no closed shape but one open chain of lines / arcs: only a thin Revolve, Extrude or Sweep can use it.
+	if not editing.is_empty():
+		return bool(picks.current().get("open_chain", false))
 	if session != null:
 		return session.open_chain_ok()
 	return seed_sketch != "" and rest_sketches != null and is_instance_valid(rest_sketches) and not bool(rest_sketches.sketches.get(seed_sketch, {}).get("closed", false)) and bool(rest_sketches.sketches.get(seed_sketch, {}).get("open_chain", false))
@@ -1454,6 +1502,8 @@ func targets_option() -> Dictionary:
 
 func toggle_target_picking() -> void:
 	## Targets pressed: the laser picks bodies (none, one or many; pull again to let one go); pressed again it goes back to what it was picking.
+	if state == "pick_extrude":
+		await picks.end() # one pick at a time
 	if state == "pick_bodies" and _targets_return != "":
 		var back := _targets_return
 		_targets_return = ""
@@ -2661,6 +2711,11 @@ func on_tool_changed(tool_id: String) -> void:
 	vertices.clear()
 	plane_base2 = {}
 	_targets_return = ""
+	if state == "pick_extrude":
+		set_state("sketch" if session != null else "pick_plane")
+	reset_feature_picks()
+	if tool_id in ["extrude", "sweep"]:
+		load_server_features()
 	guides.clear() # a loft's guides belong to the loft being made, not to the next tool
 	guide_draft.clear()
 	_guide_return = ""
@@ -3328,6 +3383,9 @@ func begin_tool_edit(feature_id: String) -> void:
 	_update_options()
 	schedule_preview()
 	table.set_status("Editing %s. Change what you want, then Apply." % table.build.names[table.build.index_of(feature_id)])
+	if feature_tool.id in ["extrude", "sweep"]:
+		await load_server_features()
+		await picks.read_profile()
 
 
 func _clear_editing() -> void:
@@ -3357,6 +3415,7 @@ func _apply_edit(feature_tool, req: Dictionary) -> void:
 	await table.build.reload()
 	table.notify_edited(part_id, _edited_nodes)
 	clear_picks()
+	reset_feature_picks()
 	table.manager.deactivate()
 	UiFeedback.haptic(table._right, "confirm")
 	table.set_status(_with_warnings("Changed." if refreshed else "Changed, but the new shape couldn't be fetched.", result))
@@ -3383,6 +3442,7 @@ func cancel_preview() -> void:
 func apply_feature() -> void:
 	if table.table_copy == null or api == null:
 		return
+	await picks.end() # (an Edit's end pick shows the part rolled back: put it back first)
 	if table.build.is_rolled_back_any():
 		table.set_status("The part is rolled back. Roll forward in the Build tree before adding to it.")
 		UiFeedback.haptic(table._right, "error")
@@ -3431,6 +3491,7 @@ func apply_feature() -> void:
 		revolve_axis_sketch = ""
 		highlight.set_set(table.table_copy, [])
 	clear_picks()
+	reset_feature_picks()
 	if seeded and session == null and tool in ["extrude", "revolve", "sweep", "loft"]:
 		start_sketch_pick() # a coroutine, not waited for: back to offering the visible sketches for the next one
 	UiFeedback.haptic(table._right, "confirm")
@@ -3471,13 +3532,17 @@ func selection_summary() -> Array:
 		var cons: int = session.annotations.size() - dims
 		lines.append("Sketch labels: %s (options below)" % ", ".join(PackedStringArray(([("%d dimension%s" % [dims, "" if dims == 1 else "s"])] if dims > 0 else []) + ([("%d constraint%s" % [cons, "" if cons == 1 else "s"])] if cons > 0 else []))))
 	if session != null and table.active_tool in ["extrude", "revolve", "sweep", "loft"]:
-		lines.append("Open sketch: %s" % ("closed shape ready" if session.profile_ok() else "no closed shape yet"))
+		lines.append("Open sketch: %s" % ("closed shape ready" if session.profile_ok() else ("open line, as a thin wall" if _open_chain_usable() and session.open_chain_ok() else "no closed shape yet")))
 	if not seed_sketches.is_empty():
 		lines.append("Sections: %s" % ", ".join(seed_sketches.map(func(id): return table.build.name_of_feature(str(id)))))
 	if seed_sketch != "" and session == null:
-		lines.append("%s: closed shape ready" % table.build.name_of_feature(seed_sketch) if state == "pick_sketch" else "Profile: %s" % table.build.name_of_feature(seed_sketch))
+		lines.append("%s: %s ready" % [table.build.name_of_feature(seed_sketch), "open line" if seed_open_chain() else "closed shape"] if state == "pick_sketch" else "Profile: %s" % table.build.name_of_feature(seed_sketch))
 		if table.active_tool == "revolve":
 			lines.append("Axis: %s" % (("the %s axis of the Origin, set" % revolve_axis.trim_prefix(ORIGIN_AXIS_PREFIX).to_upper() if revolve_axis.begins_with(ORIGIN_AXIS_PREFIX) else "a sketch line, set") if revolve_axis != "" else "not picked yet"))
+	if seed_tool_active() and bool(picks.current().get("ignored", false)):
+		lines.append("The open line in this sketch is not used")
+	if table.active_tool == "extrude" and not bool(options["ext_draft"]) and (seed_open_chain() or bool(options["ext_thin"]) or str(options.get("ext_end", "distance")) != "distance" or not (options.get("ext_along", {}) as Dictionary).is_empty()):
+		lines.append("Draft: not with Thin wall, a direction, Through all or Up to face")
 	if not edges.is_empty():
 		lines.append("Edges: %d" % edges.size())
 	if not vertices.is_empty():
@@ -3557,12 +3622,12 @@ func axis_refs() -> Array:
 	return curve_picks.map(func(c): return {"fixed_axis": str(c["origin_axis"])} if c.has("origin_axis") else {"sketch_line_ref": curve_refs_of([c])[0]})
 
 
-func curve_refs_of(picks: Array) -> Array:
-	return picks.map(func(c): return sketch_picks.entity_ref(c) if sketch_picks != null and is_instance_valid(sketch_picks) else {"sketch_id": c["sketch_id"], "entity_type": c["entity_type"], "entity_id": c["entity_id"]})
+func curve_refs_of(list: Array) -> Array:
+	return list.map(func(c): return (c["ref"] as Dictionary).duplicate(true) if c.has("ref") else sketch_picks.entity_ref(c) if sketch_picks != null and is_instance_valid(sketch_picks) else {"sketch_id": c["sketch_id"], "entity_type": c["entity_type"], "entity_id": c["entity_id"]})
 
 
 func curve_refs() -> Array:
-	return curve_picks.map(func(c): return sketch_picks.entity_ref(c) if sketch_picks != null and is_instance_valid(sketch_picks) else {"sketch_id": c["sketch_id"], "entity_type": c["entity_type"], "entity_id": c["entity_id"]})
+	return curve_picks.map(func(c): return (c["ref"] as Dictionary).duplicate(true) if c.has("ref") else sketch_picks.entity_ref(c) if sketch_picks != null and is_instance_valid(sketch_picks) else {"sketch_id": c["sketch_id"], "entity_type": c["entity_type"], "entity_id": c["entity_id"]})
 
 
 func start_body_picks(limit := 0) -> void:
@@ -3638,18 +3703,19 @@ func hide_in_world(pid: String, seated: MeshInstance3D, shown: Array) -> void:
 	table._main.hide_bodies_of(nodes, table._main.hidden_feature_ids(), shown)
 
 
-func refresh_view() -> void:
+func refresh_view() -> bool:
+	## false: the picture couldn't be fetched (the status says why).
 	## The Build tree hid, showed, rolled back or rolled forward something: the table's COPY is shown (or no longer) with that
 	## applied. The arena's real part is not touched. With nothing hidden or rolled back the copy goes back to the whole part.
 	if api == null or table.table_copy == null:
-		return
+		return false
 	if not view_is_filtered():
 		table.sync_copy_from_seated()
 	else:
 		var fetched: Dictionary = await api.fetch_bytes(glb_path(true))
 		if not fetched["ok"] or table.table_copy == null:
 			table.set_status("Couldn't update the picture: %s" % str(fetched["error"]))
-			return
+			return false
 		table.show_filtered_view(fetched["bytes"])
 	if highlight != null and table.table_copy != null:
 		highlight.invalidate(table.table_copy)
@@ -3658,6 +3724,7 @@ func refresh_view() -> void:
 	bodies.clear()
 	table.build.relight()
 	view_changed.emit()
+	return true
 
 
 func forget_features(ids: Array) -> void:

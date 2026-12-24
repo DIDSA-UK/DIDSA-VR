@@ -960,3 +960,13 @@ The Offset tool's geometry stays tied to its source by one group per Offset comm
 - **What nothing in this client rewrites.** This client never builds a sketch's JSON: a native file is read and written as text or as a tree walked without picking keys (`native_compose.gd`, `cloud_remint.gd`, `project_save.gd`), the only whole-sketch write is a `PUT .../state` of text the backend itself made, and every other sketch edit is a route. So `offset_groups` passes through untouched; `tests/sketch_offset_groups.gd` pins it (compose, remint, stamp, the undo snapshot).
 - **Not built here** (no new VR offset UI was asked for): a Linked switch on the Offset tool, a Dissolve entry, a saved label placement, and Undo of a trim / split / extend / Delete of a member that dissolved a group (it re-makes the geometry, not the link). A point drag's live preview uses the local projector, which does not know the groups: the offset follows once the drop is solved by the backend. Ellipses and Splines stay unlinked (backend scope).
 
+
+## Extrude's ends, direction and open walls; thin Sweep (DIDSA-CAD `docs/extrude-worker-briefs.md`, "Agreed"; this client: brief E, 24 Dec 2026)
+
+- `extrude-features` (create and PATCH) take `direction_ref` (an AxisRef), `end_type` (`distance` | `through_all` | `up_to_face`), `end_side` (`positive` | `negative` | `both`) and `end_ref`
+  (`{face_ref}` | `{fixed_plane}` | `{plane_feature_id}`). On PATCH an explicit `null` clears `thickness`, `draft_angle`, `direction_ref`, `end_ref`. `sweep-features` take `thickness` and `thickness_direction`.
+- An **open chain** needs `thickness` > 0; `thickness_direction` `outward` = Side 1 (left of the line as drawn), `inward` = Side 2, `symmetric` = both sides. A closed shape's `thickness` may be negative.
+- The profile answer's `loops` (or its one `profile`) are what `profile_refs` chooses among; a ref names any entity of a profile's OUTER loop. `open_chain_ignored`: a closed shape won over an open line.
+- `ExtrudeFeatureResponse.warnings` (`"<code>: <sentence>"`): the only place a left-out Extrude is said. `api_features`: `extrude.open_wall`, `extrude.direction`, `extrude.end_conditions`, `sweep.thin`.
+- Errors are 422 with `detail.type` and, for some, `reason` or `with`; `CadApi.error_text` appends those in brackets and `PartFeatures._plain` words them.
+- **Face numbers in an Edit:** `end_ref.face_ref` is numbered on the part as it was before the feature, so the end pick in an Edit shows the part rolled back first (as Fix does) and takes no pull until it has arrived.
