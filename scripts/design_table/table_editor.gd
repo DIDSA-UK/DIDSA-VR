@@ -121,6 +121,7 @@ var rest_sketches: Node3D = null ## sketch_picks.gd, a second one: the finished 
 var _rest_signature := ""
 var _rest_version := 0 ## bumped when a sketch may have changed (the part was rebuilt, a sketch was left): the lines are read again
 var _rest_token := 0
+var _world_version := 0 ## the `_rest_version` whose sketches the parts in the world have
 var _rest_read := "" ## the signature `rest_sketches` was read for
 var sketch_picks: Node3D = null ## sketch_picks.gd while curves are being picked: the lines and curves of the finished sketches, on the copy
 var preview := FeaturePreview.new() ## the translucent result before Apply
@@ -233,6 +234,7 @@ func on_seated() -> void:
 	## A part has just been put on the table. Finds which PART it is (the node only names the assembly that owns the
 	## occurrence), then opens plane picking.
 	_reset()
+	_world_version = _rest_version
 	var copy: MeshInstance3D = table.table_copy
 	var aabb: AABB = table.part_box()
 	var extent := aabb.size.length() * 1.25
@@ -3856,6 +3858,28 @@ func hide_in_world(pid: String, seated: MeshInstance3D, shown: Array) -> void:
 	table._main.hide_bodies_of(nodes, table._main.hidden_feature_ids(), shown)
 
 
+func part_with_new_sketches() -> String:
+	## The part on the table, if something was drawn on it that the parts in the world do not show yet; "" if not, or if the server does not give the lines.
+	var new_ones: bool = session != null or sketch3d.is_open() or _rest_version != _world_version
+	return part_id if new_ones and server_has("glb.sketches") else ""
+
+
+func show_sketches_in_world(pid: String, node: Variant = null) -> void:
+	## Reads what is drawn on the part `pid` and shows it on every copy of it in the world and in the rooms (main.show_sketches). `node`: the one that was on the table.
+	if api == null or pid == "" or not server_has("glb.sketches"):
+		return
+	var fetched: Dictionary = await api.fetch_bytes("/document/parts/%s/assembly-mesh.glb?quality=0.5&include_hidden_bodies=true&include_sketches=true" % pid)
+	if not is_instance_valid(table):
+		return
+	if not fetched["ok"]:
+		table.set_status("Couldn't read what is drawn on the part: %s" % str(fetched["error"]))
+		return
+	var nodes := await arena_nodes_of(pid)
+	if is_instance_valid(node) and not nodes.has(node):
+		nodes.append(node)
+	table._main.show_sketches(nodes, fetched["bytes"])
+
+
 func refresh_view() -> bool:
 	## false: the picture couldn't be fetched (the status says why).
 	## The Build tree hid, showed, rolled back or rolled forward something: the table's COPY is shown (or no longer) with that
@@ -3895,7 +3919,8 @@ func refresh_geometry() -> bool:
 	## Fetches the part's new mesh and puts it on the table AND on every arena instance of the part.
 	if api == null or table.table_copy == null:
 		return false
-	var fetched: Dictionary = await api.fetch_bytes(glb_path(false))
+	var version := _rest_version
+	var fetched: Dictionary = await api.fetch_bytes(glb_path(false) + "&include_sketches=true")
 	if not fetched["ok"] or table.table_copy == null:
 		return false
 	var nodes := await arena_nodes_of(part_id)
@@ -3927,6 +3952,8 @@ func refresh_geometry() -> bool:
 	faces.clear()
 	bodies.clear()
 	geometry_changed.emit()
+	if _rest_version == version + 1:
+		_world_version = _rest_version # (nothing was drawn meanwhile: the world has it all)
 	return true
 
 

@@ -35,6 +35,7 @@ extends RefCounted
 ## deliberately-flat assembly-mesh.glb shape.
 
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
+const WorldSketches := preload("res://scripts/world_sketches.gd")
 
 
 static func tag_scene(gltf_state: GLTFState, scene: Node) -> void:
@@ -43,16 +44,21 @@ static func tag_scene(gltf_state: GLTFState, scene: Node) -> void:
 	var json_meshes: Array = json.get("meshes", [])
 	var scene_children := scene.get_children()
 	var topology_cache := {}
+	var sketches := WorldSketches.sets_in(json) # part id -> what it has drawn (instances share it too)
 	var hidden_cache := {} # mesh index -> hidden_bodies.gd's split of it (instances share the drawn mesh too)
 	for i in mini(json_nodes.size(), scene_children.size()):
 		var node_json: Dictionary = json_nodes[i]
 		var scene_node := scene_children[i]
 		var extras: Dictionary = node_json.get("extras", {})
+		var drawn: RefCounted = sketches.get(str(extras.get("part_id", "")))
+		if drawn != null and not (scene_node is MeshInstance3D):
+			scene_node = _part_of_lines(scene_node)
 		if not (scene_node is MeshInstance3D):
 			# A placed instance with no geometry of its own (a sub-assembly): only its path, so a scene (scenes_tool.gd) can pose it.
 			if scene_node is Node3D and extras.has("instance_path"):
 				scene_node.set_meta("instance_path", str(extras["instance_path"]))
 			continue
+		WorldSketches.put(scene_node, drawn)
 
 		scene_node.set_meta("occurrence_id", extras.get("occurrence_id", ""))
 		scene_node.set_meta("owner_part_id", extras.get("owner_part_id", ""))
@@ -102,6 +108,23 @@ static func tag_scene(gltf_state: GLTFState, scene: Node) -> void:
 					hidden_cache[mesh_index] = HiddenBodies.split(HiddenBodies.whole_of(scene_node), first_extras["hidden_body_ids"])
 				scene_node.mesh = hidden_cache[mesh_index]["mesh"]
 				HiddenBodies.put_metas(scene_node, hidden_cache[mesh_index]["metas"])
+
+
+static func _part_of_lines(empty: Node) -> MeshInstance3D:
+	## A placed part without a body, but with something drawn: a part node in the empty one's place, with nothing in its mesh.
+	var node := MeshInstance3D.new()
+	node.mesh = ArrayMesh.new()
+	node.set_meta("blank", true)
+	node.transform = (empty as Node3D).transform
+	var scene := empty.get_parent()
+	var at := empty.get_index()
+	var called := empty.name
+	scene.remove_child(empty)
+	empty.free()
+	node.name = called
+	scene.add_child(node)
+	scene.move_child(node, at)
+	return node
 
 
 static func _convert_topology(raw: Dictionary) -> Dictionary:

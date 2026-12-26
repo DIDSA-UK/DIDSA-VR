@@ -298,6 +298,7 @@ func _save_behind(s: Session) -> void:
 		return
 	if changed:
 		table._main.mark_dirty()
+		editor.show_sketches_in_world(s.part_id) # (the part went back to the world before this was saved)
 	if not saved:
 		_say_lost(s, "saved whole")
 

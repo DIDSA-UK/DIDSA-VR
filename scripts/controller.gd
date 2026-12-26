@@ -33,6 +33,7 @@ extends XRController3D
 ## Steadiness choice sets it on both hands as well as the model.
 
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
+const WorldSketches := preload("res://scripts/world_sketches.gd") ## the lines of a part's sketches
 const TwoHandModel := preload("res://scripts/two_hand_model.gd") ## just for its STEADINESS_* tables, so the level numbers and cutoffs stay in one place
 const OneEuro := preload("res://scripts/one_euro.gd")
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
@@ -811,6 +812,7 @@ func select_group_level(node: Node3D, level: Dictionary, point: Vector3) -> void
 		if is_instance_valid(m):
 			m.set_meta("selected", true)
 			m.material_overlay = _select_material
+			_light_lines(m, "select", _select_material)
 	group_message.emit("Selected %s (%d parts)" % [_sel_group.label, _sel_group.members.size()])
 	selection_changed.emit(node, level)
 
@@ -933,10 +935,12 @@ func _find_grab_target() -> Node3D:
 	## The part your hand is touching: one whose bounding box contains the hand or
 	## is within grab_reach of it. If several qualify, prefer the ones the hand is
 	## actually inside/nearest to, and among equals the smallest, so a small part
-	## against a big one can still be picked.
+	## against a big one can still be picked. A part's sketch lines count where they are, within a reach of their own (world_sketches.gd).
 	var best: Node3D = null
 	var best_reach := INF
 	var best_volume := INF
+	var best_line: Node3D = null
+	var best_line_reach := WorldSketches.GRIP_REACH
 	for node in get_tree().get_nodes_in_group("grabbable_parts"):
 		if not (node is MeshInstance3D):
 			continue
@@ -944,6 +948,13 @@ func _find_grab_target() -> Node3D:
 			continue
 		if not node.visible or HiddenBodies.shows_nothing(node): # a shot-hidden part, or one with every body hidden, isn't there to touch either
 			continue
+		if WorldSketches.is_target(node):
+			var line := WorldSketches.nearest_to_point(node, global_position, best_line_reach, RoomRegistry.part_visible_at)
+			if not line.is_empty():
+				best_line = node
+				best_line_reach = line["distance"]
+		if not WorldSketches.has_faces(node):
+			continue # (only its lines are there: the box round them is not)
 		var reach := _reach_distance(node)
 		if reach > grab_reach:
 			continue
@@ -954,7 +965,7 @@ func _find_grab_target() -> Node3D:
 			best = node
 			best_reach = reach
 			best_volume = volume
-	return best
+	return best_line if best_line != null and (best == null or best_line_reach < best_reach - WorldSketches.BODY_WINS) else best # (a body the hand is in wins)
 
 
 func _reach_distance(part: MeshInstance3D) -> float:
@@ -982,9 +993,17 @@ func _set_grab_hover(target: Node3D) -> void:
 		return
 	if is_instance_valid(_hover_node) and _hover_node.material_overlay == _hover_material:
 		_hover_node.material_overlay = null
+	_light_lines(_hover_node, "hover", null)
 	_hover_node = target
 	if is_instance_valid(_hover_node) and _hover_node != selected_node:
 		_hover_node.material_overlay = _hover_material
+		_light_lines(_hover_node, "hover", _hover_material)
+
+
+func _light_lines(node: Variant, who: String, look: StandardMaterial3D) -> void:
+	## An overlay lights a part's body; its sketch lines are lit beside it, in the same colour. (`node` may have been freed.)
+	if is_instance_valid(node):
+		WorldSketches.light(node, "%s_%s" % [who, name], look.albedo_color if look != null else null)
 
 
 func _try_grab_room_handle() -> bool:
@@ -1099,7 +1118,7 @@ func _sync_pose(part: Node3D) -> void:
 func _try_shoot_hide() -> void:
 	## Tools tab's "Shoot to hide": the same real ray test as laser-select,
 	## but the trigger hides the hit part instead of selecting it.
-	var hit := _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance)
+	var hit := _aim_at_part()
 	var part: Node3D = hit.get("part")
 	if part == null:
 		return
@@ -1127,6 +1146,7 @@ func _arm_paint() -> void:
 	var hit := _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance)
 	var part: Node3D = hit.get("part")
 	if part == null:
+		_say_no_body("paint")
 		return
 	if bool(appearance_tool.eyedropper):
 		await appearance_tool.ensure_loaded(appearance_tool.root_of(part, _world_root()))
@@ -1271,6 +1291,8 @@ func _try_pick_mate_entity() -> void:
 		mates_tool.try_pick_origin(origin_hit.get("part"), str(origin_hit["item"]), origin_hit["point"]) # (O5b: a point or an axis of a component's, or the assembly's, Origin)
 		return
 	var part: Node3D = hit.get("part")
+	if part == null:
+		_say_no_body("mate")
 	if part == null or mates_tool == null:
 		return
 	mates_tool.try_pick(part, hit.get("face_index", -1), _mate_entity(hit), hit.get("point", Vector3.INF))
@@ -1286,6 +1308,8 @@ func _try_pick_measure_entity() -> void:
 		measure_tool.try_pick_origin(origin_hit.get("part"), str(origin_hit["item"]), origin_hit["point"], _world_root()) # (O5b: measured as `origin_item`)
 		return
 	var part: Node3D = hit.get("part")
+	if part == null:
+		_say_no_body("measure")
 	if part == null or measure_tool == null:
 		return
 	measure_tool.try_pick(part, hit.get("face_index", -1), _measure_entity(hit), hit.get("point", Vector3.INF))
@@ -1295,6 +1319,8 @@ func _try_pick_drive_axis() -> void:
 	## Drive tool on: the same ray test; the pick (a round face, circular edge or straight edge) is the axis the stick turns / slides the part along.
 	var hit := _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance)
 	var part: Node3D = hit.get("part")
+	if part == null:
+		_say_no_body("turn it by")
 	if part == null or drive_tool == null:
 		return
 	drive_tool.try_pick(part, hit.get("face_index", -1), _mate_entity(hit), hit.get("point", Vector3.INF))
@@ -1322,7 +1348,7 @@ func _measure_entity(hit: Dictionary) -> Dictionary:
 
 
 func _try_select() -> void:
-	var hit := _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance)
+	var hit := _aim_at_part()
 	var target: Node3D = hit.get("part")
 
 	if selected_node != null:
@@ -1365,12 +1391,32 @@ func _raycast_part(origin: Vector3, direction: Vector3, max_distance: float) -> 
 	## (world-space hit point).
 	if not is_inside_tree():
 		return {}
-	return LaserPick.ray(get_world_3d(), origin, direction, max_distance, func(part: Node3D) -> int:
-		if not part.is_in_group("grabbable_parts"):
-			return LaserPick.BLOCK # something solid that isn't an arena part (a design table copy): nothing behind it can be picked
-		if (part.has_meta("held") and part.get_meta("held")) or not part.visible:
-			return LaserPick.SKIP
-		return LaserPick.HIT, 0xFFFFFFFF, RoomRegistry.part_visible_at)
+	return LaserPick.ray(get_world_3d(), origin, direction, max_distance, _classify, 0xFFFFFFFF, RoomRegistry.part_visible_at)
+
+
+func _classify(part: Node3D) -> int:
+	if not part.is_in_group("grabbable_parts"):
+		return LaserPick.BLOCK # something solid that isn't an arena part (a design table copy): nothing behind it can be picked
+	return LaserPick.HIT if _can_aim_at(part) else LaserPick.SKIP
+
+
+func _can_aim_at(part: Node3D) -> bool:
+	return part.visible and not (part.has_meta("held") and part.get_meta("held"))
+
+
+func _aim_at_part() -> Dictionary:
+	## What the laser is on where a whole part is wanted (select, hide): its body, or a line of its sketches (world_sketches.gd). As _raycast_part().
+	if not is_inside_tree():
+		return {}
+	return LaserPick.ray_or_line(get_world_3d(), get_tree().get_nodes_in_group("grabbable_parts").filter(_can_aim_at), global_transform.origin, -global_transform.basis.z.normalized(),
+		select_max_distance, _classify, RoomRegistry.part_visible_at)
+
+
+func _say_no_body(what: String) -> void:
+	## A tool that needs a face or an edge was used on nothing, but on the lines of a part that has no body: it says so.
+	var part: Node3D = _aim_at_part().get("part")
+	if part != null and WorldSketches.only_sketches(part):
+		tool_message.emit("%s has only sketches: there is no body to %s." % [part.name, what])
 
 
 func _update_aim_hover() -> void:
@@ -1379,7 +1425,7 @@ func _update_aim_hover() -> void:
 	## you commit to it.
 	var hit := {}
 	if ((parts_enabled and laser_select_enabled) or hide_tool_active or paint_active or mates_tool_active or measure_tool_active or drive_tool_active) and held_node == null:
-		hit = _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance)
+		hit = _raycast_part(global_transform.origin, -global_transform.basis.z.normalized(), select_max_distance) if paint_active or mates_tool_active or measure_tool_active or drive_tool_active else _aim_at_part()
 	_origin_hover = _origin_under_laser(hit) if (mates_tool_active or measure_tool_active) and held_node == null else {}
 	if world_origin != null and not (mates_tool_active or measure_tool_active):
 		world_origin.release(self) # (no picking tool on this hand: its Origins are not wanted)
@@ -1414,9 +1460,11 @@ func _set_aim_hover(target: Node3D, _point: Vector3) -> void:
 	var was: Node3D = _aim_hover_node if is_instance_valid(_aim_hover_node) else null
 	if is_instance_valid(_aim_hover_node) and _aim_hover_node != selected_node and _aim_hover_node.material_overlay == _aim_hover_material:
 		_aim_hover_node.material_overlay = null
+	_light_lines(_aim_hover_node, "aim", null)
 	_aim_hover_node = target
 	if is_instance_valid(_aim_hover_node) and _aim_hover_node != selected_node:
 		_aim_hover_node.material_overlay = _aim_hover_material
+		_light_lines(_aim_hover_node, "aim", _aim_hover_material)
 	var now: Node3D = _aim_hover_node if is_instance_valid(_aim_hover_node) else null
 	if now != was:
 		aim_hover_changed.emit(now)
@@ -1435,6 +1483,7 @@ func _set_selection(node: Node3D, pivot_point: Vector3) -> void:
 	selected_node = node
 	node.set_meta("selected", true)
 	node.material_overlay = _select_material
+	_light_lines(node, "select", _select_material)
 	_pivot_local = node.global_transform.affine_inverse() * pivot_point
 	_selected_start_transform = node.global_transform
 	selection_changed.emit(node, {})
@@ -1478,6 +1527,7 @@ func _clear_selection() -> void:
 			if is_instance_valid(m):
 				m.set_meta("selected", false)
 				m.material_overlay = null
+				_light_lines(m, "select", null)
 		gs.follow()
 		_finish_group_move(gs)
 		return
@@ -1485,6 +1535,7 @@ func _clear_selection() -> void:
 		var part := selected_node
 		part.set_meta("selected", false)
 		part.material_overlay = null
+		_light_lines(part, "select", null)
 		selected_node = null
 		if mates_tool and mates_tool.end_drag(part):
 			return # constrained part: mates_tool.gd finishes the last solve and records the undo step

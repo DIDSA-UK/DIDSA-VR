@@ -14,6 +14,7 @@ extends "res://scripts/diegetic_panel.gd"
 ## and the root row the whole assembly (main.select_tree_row).
 
 const RoomConsole := preload("res://scripts/room/room_console.gd")
+const WorldSketches := preload("res://scripts/world_sketches.gd")
 const BackendSession := preload("res://scripts/backend_session.gd") ## the API key and this app's own X-Document-Session on every call
 const Model := preload("res://scripts/tree/occurrence_tree_model.gd") ## rows, instance names, state icons, the bar's actions (pure, tests/occurrence_tree_model.gd)
 const API_PREFIX := "/document"
@@ -2557,6 +2558,7 @@ func _rebuild_bar() -> void:
 	var nodes: Array = scope.row_nodes(_main, row.get("path", []))
 	var mates_for_bar = _main.get("_mates_tool") if _main != null else null
 	var ctx := {"has_nodes": not nodes.is_empty(), "hidden": scope.row_hidden(_main, row.get("path", [])), "room_text": str(room.get("text", "")),
+		"sketches": _sketches_action(nodes),
 		"relaxed": mates_for_bar != null and mates_for_bar.has_method("in_sandbox") and bool(mates_for_bar.in_sandbox())}
 	var greyed: PackedStringArray = []
 	var extras: Array = scope.extra_actions(_main, row)
@@ -2594,6 +2596,14 @@ func _rebuild_bar() -> void:
 	_set_bar_hint()
 	if str(room.get("text", "")) == "Close room":
 		_refresh_bar_uses(row, str(room["part_id"]))
+
+
+func _sketches_action(nodes: Array) -> String:
+	## The bar's word for the sketches of what the row stands for, "" when nothing is drawn on it (or the PARTS tab's narrow bar has no room for it).
+	if _main == null or _main.get("view_modes") == null or str(scope.kind) == "table":
+		return ""
+	var drawn_on := nodes.filter(WorldSketches.may_show)
+	return "" if drawn_on.is_empty() else "Hide sketches" if drawn_on.any(WorldSketches.shown) else "Show sketches"
 
 
 const ORIGIN_MATES_RETRY_MS := 30000
@@ -3197,6 +3207,10 @@ func _on_bar_action(action_id: String, row: Dictionary, room: Dictionary) -> voi
 		"hide":
 			scope.set_row_visible(_main, path, scope.row_hidden(_main, path), label)
 			_rebuild_rows()
+		"sketches":
+			var drawn_on: Array = scope.row_nodes(_main, path).filter(WorldSketches.may_show)
+			_main.view_modes.show_sketches_of(drawn_on, not drawn_on.any(WorldSketches.shown))
+			_rebuild_bar()
 		"isolate":
 			scope.isolate_row(_main, path, label)
 			_rebuild_rows()

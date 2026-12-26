@@ -11,6 +11,7 @@ extends RefCounted
 ## so "this part's mates need redoing" survives a save and open. Loading anything else starts with no flags: a reload re-reads every
 ## mate fresh from the backend, which is exactly the check the flag stands in for.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const UiIcons := preload("res://scripts/ui/ui_icons.gd")
 const UiThemes := preload("res://scripts/ui/ui_themes.gd")
 const BADGE_NAME := "DirtyBadge"
@@ -64,5 +65,5 @@ static func _add_badge(part: MeshInstance3D) -> void:
 	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var scale_x: float = maxf(part.global_transform.basis.get_scale().x, 0.000001)
 	sprite.pixel_size = BADGE_WORLD_SIZE / 64.0 / scale_x
-	sprite.position = part.get_aabb().get_center()
+	sprite.position = HiddenBodies.place_of(part).get_center()
 	part.add_child(sprite)

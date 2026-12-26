@@ -40,7 +40,7 @@ static func sync_node(part: Node, node: Node) -> void:
 
 static func sync_children(part: Node) -> void:
 	for child in part.get_children():
-		if child is MeshInstance3D and (child.name == "EdgeLines" or child.has_meta("highlight_kind")):
+		if child is MeshInstance3D and (child.name == "EdgeLines" or child.name == "SketchLines" or child.has_meta("highlight_kind")):
 			sync_node(part, child)
 
 

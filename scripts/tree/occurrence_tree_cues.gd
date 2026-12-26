@@ -9,6 +9,7 @@ extends Node3D
 ## How they look and whether they are comfortable is the owner's to judge on a headset; tests check that they are made, aimed and gone in time.
 
 const Vignette := preload("res://scripts/session/comfort_vignette.gd")
+const WorldSketches := preload("res://scripts/world_sketches.gd")
 const RoomClip := preload("res://scripts/room/room_clip.gd")
 const LightShader := preload("res://shaders/tree_light_clip.gdshader") ## (clipped like the part: the section plane, the sketch window, the room walls)
 
@@ -58,7 +59,7 @@ func light(nodes: Array, channel: String = "hover") -> void:
 			wanted[n] = true
 	for part in lit.keys():
 		if not wanted.has(part):
-			_drop_light(lit, part)
+			_drop_light(lit, part, channel)
 	for part in wanted:
 		if lit.has(part) and is_instance_valid(lit[part]):
 			continue
@@ -72,6 +73,7 @@ func light(nodes: Array, channel: String = "hover") -> void:
 		(part as Node).add_child(overlay)
 		RoomClip.sync_node(part, overlay)
 		lit[part] = overlay
+		WorldSketches.light(part, "tree_" + channel, LIGHT_COLOUR)
 
 
 func _material_for(part: Node) -> ShaderMaterial:
@@ -91,12 +93,14 @@ func clear_light() -> void:
 	for channel in _lit:
 		var lit: Dictionary = _lit[channel]
 		for part in lit.keys():
-			_drop_light(lit, part)
+			_drop_light(lit, part, channel)
 
 
-func _drop_light(lit: Dictionary, part) -> void:
+func _drop_light(lit: Dictionary, part, channel: String) -> void:
 	var overlay = lit.get(part)
 	lit.erase(part)
+	if is_instance_valid(part):
+		WorldSketches.light(part, "tree_" + channel, null)
 	if is_instance_valid(overlay):
 		if is_instance_valid(part) and (overlay as Node).get_parent() == part:
 			(part as Node).remove_child(overlay)

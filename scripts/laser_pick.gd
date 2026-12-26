@@ -11,6 +11,7 @@ extends RefCounted
 ## so a table copy or a panel in front of an arena part really does shield it.
 
 const TopologyPick := preload("res://scripts/topology_pick.gd")
+const WorldSketches := preload("res://scripts/world_sketches.gd")
 
 const HIT := 0
 const SKIP := 1
@@ -22,6 +23,23 @@ static func ray(world: World3D, origin: Vector3, direction: Vector3, max_distanc
 	## {} if nothing was hit, else {part, point (world), face_index, normal (world), distance}.
 	## `point_filter(part, world_point) -> bool`, if given, is asked about each HIT-classified hit: false means that spot is not visible (a room's
 	## clip cut it away) so the ray carries on through it, exactly like SKIP (room_registry.gd's part_visible_at).
+	var met := _walk(world, origin, direction, max_distance, classify, mask, point_filter)
+	return met if met.has("part") else {}
+
+
+static func ray_or_line(world: World3D, parts: Array, origin: Vector3, direction: Vector3, max_distance: float, classify: Callable, point_filter: Callable = Callable()) -> Dictionary:
+	## The same, and the lines of sketches count too (world_sketches.gd): what the laser would take of `parts` where a line is as good as a body. A body, or something
+	## solid that is not a target, in front of the line wins.
+	var met := _walk(world, origin, direction, max_distance, classify, 0xFFFFFFFF, point_filter)
+	var most := float(met["distance"]) - WorldSketches.BODY_WINS if met.has("distance") else max_distance
+	var line := WorldSketches.under_laser(parts, origin, direction, most, point_filter) if most > 0.0 else {}
+	if line.is_empty() or line["part"] == met.get("part"):
+		return met if met.has("part") else {}
+	return line
+
+
+static func _walk(world: World3D, origin: Vector3, direction: Vector3, max_distance: float, classify: Callable, mask: int, point_filter: Callable) -> Dictionary:
+	## ray(), but something that BLOCKs is told by its {distance} alone.
 	var space_state := world.direct_space_state
 	var excluded: Array[RID] = []
 	for _attempt in MAX_SKIPS:
@@ -34,7 +52,7 @@ static func ray(world: World3D, origin: Vector3, direction: Vector3, max_distanc
 		var part: Node3D = collider.get_parent() if collider is StaticBody3D else null
 		var verdict: int = int(classify.call(part)) if part != null else BLOCK
 		if verdict == BLOCK:
-			return {}
+			return {"distance": origin.distance_to(result["position"])}
 		if verdict == SKIP:
 			excluded.append((collider as StaticBody3D).get_rid())
 			continue

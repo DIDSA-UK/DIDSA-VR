@@ -12,6 +12,7 @@ const Room := preload("res://scripts/room/room.gd")
 const SIZE_PX := 192
 const VIEW_DIRECTION := Vector3(1.0, 0.8, 1.2) ## the camera looks at the content from up here (front-right, above), like an isometric view
 const FOV_DEGREES := 35.0
+const LINE_SHARE := 0.006 ## how wide a sketch line is in the picture, for each unit it is away: about two of its pixels
 const BACKGROUND := Color(0.11, 0.13, 0.16)
 
 var _cache: Dictionary = {} ## room instance id -> {key: String, texture: Texture2D}
@@ -52,6 +53,10 @@ static func build_copy(room) -> Node3D: # (a Room, or the small ModelParts holde
 		m.material_override = mat
 		m.transform = inverse * p.global_transform if p.is_inside_tree() else p.transform
 		copy.add_child(m)
+		var lines := HiddenBodies.WorldSketches.picture(p, HiddenBodies.WorldSketches.material_in(HiddenBodies.WorldSketches.LINE_COLOUR, LINE_SHARE))
+		if lines != null:
+			lines.transform = m.transform
+			copy.add_child(lines)
 	if copy.get_child_count() == 0:
 		copy.free()
 		return null
@@ -92,7 +97,7 @@ func render_model(content_root: Node3D) -> Image:
 	var holder := ModelParts.new()
 	holder.content_root = content_root
 	for node in Room._descendants(content_root):
-		if node is MeshInstance3D and (node as MeshInstance3D).mesh != null and (node as MeshInstance3D).is_visible_in_tree():
+		if node is MeshInstance3D and (node as MeshInstance3D).mesh != null and (node as MeshInstance3D).is_visible_in_tree() and node.name != HiddenBodies.WorldSketches.CHILD:
 			holder.parts.append(node)
 	return await render_copy(build_copy(holder))
 

@@ -22,6 +22,7 @@ var shown_elsewhere := Callable() ## () -> Array: the parts hidden because they 
 var _ghosts := {} ## part -> {node: MeshInstance3D, mesh: Mesh, hand}
 var _faces := {} ## hand -> ShaderMaterial
 var _lines: ShaderMaterial
+var _strokes: ShaderMaterial ## the same colour for a part that has only sketches
 
 
 func _init() -> void:
@@ -29,6 +30,7 @@ func _init() -> void:
 	ClipGlobals.ensure()
 	_lines = ShaderMaterial.new()
 	_lines.shader = EdgeShader
+	_strokes = HiddenBodies.WorldSketches.material_in(Color.WHITE)
 
 
 func _process(_delta: float) -> void:
@@ -80,6 +82,9 @@ func _is_hidden(part) -> bool:
 
 func _picture(part: MeshInstance3D) -> Dictionary:
 	## What a selected part is drawn from: what it shows, or all of it when it shows nothing.
+	if not HiddenBodies.WorldSketches.has_faces(part) and bool(part.get_meta("blank", false)):
+		var drawn := HiddenBodies.WorldSketches.of_part(part)
+		return {"mesh": drawn.mesh(not HiddenBodies.WorldSketches.shown(part)) if drawn != null else null, "lines": true} # (only sketches: its lines)
 	if HiddenBodies.shows_nothing(part):
 		return HiddenBodies.whole_of(part)
 	return {"mesh": part.mesh, "topology": part.get_meta("topology", {})}
@@ -93,6 +98,11 @@ func _build(part: MeshInstance3D, hand: Object) -> MeshInstance3D:
 	node.material_override = _face_material(hand)
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
+	if from.has("lines"):
+		node.mesh = null
+		if from["mesh"] != null:
+			node.add_child(HiddenBodies.WorldSketches.picture(part, _strokes))
+		return node
 	var segments := PackedVector3Array()
 	if part.has_meta("topology"):
 		segments = EdgeOverlay.lines_from_topology(from["topology"])
@@ -124,6 +134,7 @@ func _paint(hand: Object) -> void:
 	var c: Color = hand.selection_colour()
 	(_faces[hand] as ShaderMaterial).set_shader_parameter("colour", Color(c.r, c.g, c.b, c.a * FACE_SHARE))
 	_lines.set_shader_parameter("line_color", Color(c.r, c.g, c.b))
+	_strokes.set_shader_parameter("line_colour", Color(c.r, c.g, c.b))
 
 
 func _drop(part) -> void:

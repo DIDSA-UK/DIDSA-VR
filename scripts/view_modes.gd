@@ -10,12 +10,14 @@ extends Node
 ## own layers), so colliders, grips and the laser still work. The design table's copy follows the same mode (design_table.apply_view_mode).
 
 signal changed(mode: int)
+signal sketches_changed ## which parts show their sketches is another choice now, for all or for some
 
 enum Mode { SHADED, SHADED_EDGES, WIREFRAME }
 
 const NAMES: Array[String] = ["Shaded", "Shaded + edges", "Wireframe"]
 const ClipGlobals := preload("res://scripts/clip_globals.gd")
 const EdgeOverlay := preload("res://scripts/edge_overlay.gd")
+const WorldSketches := preload("res://scripts/world_sketches.gd")
 const RoomClip := preload("res://scripts/room/room_clip.gd")
 const EDGE_SHADER := preload("res://shaders/edge_lines.gdshader")
 const EDGE_COLOUR := Color(0.14, 0.14, 0.15) ## over faces: dark, like the flat app's #333
@@ -68,6 +70,31 @@ func _style() -> void:
 	_clip_material.set_shader_parameter("line_color", colour)
 
 
+func sketch_choice() -> int:
+	return WorldSketches.choice
+
+
+func set_sketch_choice(choice: int) -> void:
+	## Which parts show their sketches (world_sketches.gd Choice): the wrist tablet's switch. Remembered.
+	choice = clampi(choice, 0, 2)
+	if choice == WorldSketches.choice:
+		return
+	WorldSketches.choice = choice
+	apply_all()
+	if _main != null and _main.has_method("save_sketch_choice"):
+		_main.save_sketch_choice(choice)
+	sketches_changed.emit()
+
+
+func show_sketches_of(parts: Array, on: bool) -> void:
+	## Show sketches / Hide sketches for these parts alone, whatever the switch says. Until another document is opened.
+	for part in parts:
+		if is_instance_valid(part) and part is MeshInstance3D:
+			WorldSketches.own[WorldSketches.place_key(part)] = on
+			apply_to(part)
+	sketches_changed.emit()
+
+
 func apply_all() -> void:
 	## Every arena part, and the table's copy, in the current mode.
 	if not is_inside_tree():
@@ -96,6 +123,8 @@ func apply_to(node: Node) -> void:
 			lines.material_override = edge_material(part)
 	elif lines != null:
 		lines.visible = false
+	if part.is_in_group("grabbable_parts") or part.is_in_group("room_parts"):
+		WorldSketches.refresh(part)
 	RoomClip.sync_children(part) # the edge lines are cut by the same room walls as the part
 	if part.is_in_group("grabbable_parts") or part.is_in_group("room_parts"):
 		part.layers = 1 if shows_faces() else 0

@@ -149,7 +149,7 @@ static func set_colour_index(rows: Array, set_id: String) -> int:
 
 static func actions_for(row: Dictionary, ctx: Dictionary = {}) -> Array:
 	## The bottom bar's actions for a selected row: [{id, label, enabled, why}] in display order. `ctx`: {hidden: bool (every node under the row is hidden in
-	## the view), has_nodes: bool (the row stands for something on screen), room_text: String ("Room" / "Close room" / "Cancel", "" = none),
+	## the view), sketches: String ("Show sketches" / "Hide sketches", "" = nothing drawn on it), has_nodes: bool (the row stands for something on screen), room_text: String ("Room" / "Close room" / "Cancel", "" = none),
 	## used: int (how many times the row's owner Part is placed: > 1 warns on Delete)}. A greyed action says why.
 	var kind := kind_of(row)
 	var placed := kind == KIND_TOP or kind == KIND_NESTED
@@ -160,6 +160,8 @@ static func actions_for(row: Dictionary, ctx: Dictionary = {}) -> Array:
 	out.append({"id": "hide", "label": "Show" if bool(ctx.get("hidden", false)) else "Hide", "enabled": has_nodes,
 		"why": "" if has_nodes else "nothing of it is on screen"})
 	out.append({"id": "isolate", "label": "Isolate", "enabled": has_nodes, "why": "" if has_nodes else "nothing of it is on screen"})
+	if str(ctx.get("sketches", "")) != "": # (only where there are some)
+		out.append({"id": "sketches", "label": str(ctx["sketches"]), "enabled": true, "why": ""})
 	var origin_why := "its file is missing"
 	match kind:
 		KIND_ROOT:

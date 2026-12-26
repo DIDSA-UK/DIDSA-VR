@@ -96,7 +96,7 @@ var _pending_discard: Dictionary = {} ## {what, run: Callable}: the replace that
 var _settings := preload("res://scripts/app_settings.gd").new() ## project folder + last-picked scene — see app_settings.gd
 @onready var _world_environment: WorldEnvironment = $WorldEnvironment ## Light/Dark/Mid/Passthrough — see environment_manager.gd
 const NewDocument := preload("res://scripts/design_table/new_document.gd") ## New assembly / New part: the backend sequences
-const BLANK_PART_SIZE_MM := 100.0 ## the placeholder box a brand-new, still empty part stands in with (see add_blank_part())
+const BLANK_PART_SIZE_MM := HiddenBodies.PLACEHOLDER.size.x ## the placeholder box a brand-new, still empty part stands in with (see add_blank_part())
 const RoomRegistry := preload("res://scripts/room/room_registry.gd")
 const GroupIndex := preload("res://scripts/group_index.gd")
 const ProjectSave := preload("res://scripts/project_save.gd") ## V-9: one file per Part, saved in place ## the Assembly Tree selects by path (select_tree_row)
@@ -114,6 +114,7 @@ const SessionProtocol := preload("res://scripts/session/session_protocol.gd")
 const DocumentRevision := preload("res://scripts/session/document_revision.gd") ## the backend's X-Document-Revision, noted from the answers this app already gets (a hosting session's doc_changed)
 const NativeCompose := preload("res://scripts/native_compose.gd") ## multi-file assemblies: the files an occurrence references, folded in before import
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd") ## the bodies a part has hidden, taken out of what is drawn
+const WorldSketches := preload("res://scripts/world_sketches.gd") ## the lines of a part's sketches; a part that has nothing else
 const AppearanceLook := preload("res://scripts/appearance/appearance_look.gd")
 const ClipLook := preload("res://scripts/clip_look.gd")
 const MeshIdentity := preload("res://scripts/mesh_identity.gd") ## occurrence/face identity tagging for mates/measure — see mesh_identity.gd
@@ -379,6 +380,8 @@ func _add_view_modes() -> void:
 	view_modes = preload("res://scripts/view_modes.gd").new()
 	view_modes.name = "ViewModes"
 	add_child(view_modes)
+	WorldSketches.choice = _settings.world_sketches
+	WorldSketches.own = {}
 	view_modes.setup(self, _settings.view_render_mode)
 
 
@@ -399,6 +402,10 @@ func app_settings() -> RefCounted:
 
 func save_view_mode(mode: int) -> void:
 	_settings.set_view_render_mode(mode)
+
+
+func save_sketch_choice(choice: int) -> void:
+	_settings.set_world_sketches(choice)
 
 
 func _add_room_manager() -> void:
@@ -1994,7 +2001,7 @@ func _on_import_completed(result: int, response_code: int, headers: PackedString
 
 
 func _fetch_mesh() -> void:
-	var url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [
+	var url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true&include_sketches=true" % [
 		backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()
 	]
 	if tier != "":
@@ -2294,7 +2301,7 @@ func _open_native_file_impl(path: String) -> void:
 	_opened_native_path = path
 	_project_save.register_composed(composed.get("part_files", {}))
 	_set_status("Imported. Fetching assembly mesh...")
-	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [
+	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true&include_sketches=true" % [
 		backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()
 	]
 	if tier != "":
@@ -2397,7 +2404,7 @@ func _add_component_file_impl(path: String) -> bool:
 		return false
 
 	_set_status("Added. Refreshing assembly mesh...")
-	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [
+	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true&include_sketches=true" % [
 		backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()
 	]
 	if tier != "":
@@ -2432,7 +2439,7 @@ func reload_world_model(dirty: bool = true) -> bool:
 	var pose := assembly_root.transform
 	var req := HTTPRequest.new()
 	add_child(req)
-	var url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()]
+	var url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true&include_sketches=true" % [backend_url, API_PREFIX, _resolved_part_id, str(quality), str(include_hidden).to_lower()]
 	if tier != "":
 		url += "&tier=%s" % tier
 	var result: Array = await _get_mesh_result(req, url)
@@ -2565,7 +2572,7 @@ func _import_assembly_file_impl(path: String, source_format: String) -> void:
 	_preset_save_paths = {}
 	for part_id in imported.get("suggested_files", {}):
 		_preset_save_paths[str(part_id)] = str(imported["suggested_files"][part_id])
-	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false&include_hidden_bodies=true" % [backend_url, API_PREFIX, root_id, str(quality)]
+	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false&include_hidden_bodies=true&include_sketches=true" % [backend_url, API_PREFIX, root_id, str(quality)]
 	var mesh_result: Array = await _get_mesh_result(req, mesh_url)
 	req.queue_free()
 	if mesh_result[0] != HTTPRequest.RESULT_SUCCESS or int(mesh_result[1]) != 200:
@@ -2662,7 +2669,7 @@ func _import_external_file_impl(path: String, source_format: String) -> void:
 		return
 
 	_set_status("Imported. Fetching mesh...")
-	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false&include_hidden_bodies=true" % [backend_url, API_PREFIX, new_part_id, str(quality)]
+	var mesh_url := "%s%s/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false&include_hidden_bodies=true&include_sketches=true" % [backend_url, API_PREFIX, new_part_id, str(quality)]
 	var mesh_result: Array = await _get_mesh_result(req, mesh_url)
 	req.queue_free()
 	var mesh_result_code: int = mesh_result[0]
@@ -2777,6 +2784,7 @@ func _show_model(glb_bytes: PackedByteArray, base_path: String, scale_value: flo
 	_mates_tool.clear_picks()
 	_section_tool.reset() # drops its stale per-part tracking before they're freed below; the gizmo/active state stay put — see that script's own reset() docstring
 	if not same_document and not _reloading_world:
+		WorldSketches.own = {} # (another document's parts)
 		design_table.tree.document_replaced() # (C6: the PARTS tab's Find words go too)
 	design_table.tree.mark_stale() # the table's own copy of the tree, for the same reason
 	if not same_document and not _reloading_world:
@@ -2806,7 +2814,7 @@ func _show_model(glb_bytes: PackedByteArray, base_path: String, scale_value: flo
 	for node in candidates:
 		if node is MeshInstance3D:
 			node.add_to_group("grabbable_parts")
-			if not HiddenBodies.shows_nothing(node):
+			if WorldSketches.has_faces(node):
 				node.create_trimesh_collision() # so controller.gd's laser-select can ray-test real geometry
 			if pick_from_inside:
 				_make_picks_double_sided(node)
@@ -2935,7 +2943,7 @@ func _new_assembly_impl() -> bool:
 		_set_status("Couldn't start a new assembly: %s" % started["error"])
 		return false
 	var root_id: String = started["root_id"]
-	var mesh_path := "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [root_id, str(quality), str(include_hidden).to_lower()]
+	var mesh_path := "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true&include_sketches=true" % [root_id, str(quality), str(include_hidden).to_lower()]
 	if tier != "":
 		mesh_path += "&tier=%s" % tier
 	var fetched: Dictionary = await design_table.api.fetch_bytes(mesh_path)
@@ -3202,22 +3210,24 @@ func saved_location_text(target: String) -> String:
 
 func mesh_from_glb(glb_bytes: PackedByteArray) -> Dictionary:
 	## A part's own assembly-mesh.glb as a mesh and the face / edge identity that goes with it: {ok, mesh (null if the part has no
-	## geometry), metas: {face_ids, body_ids, topology}}. ok is false if the bytes are not a readable glb.
+	## geometry), metas: {face_ids, body_ids, topology}, sketches: what it has drawn (world_sketches.gd) or null}. ok is false if the bytes are not a readable glb.
 	var gltf_document := GLTFDocument.new()
 	var gltf_state := GLTFState.new()
 	if gltf_document.append_from_buffer(glb_bytes, "", gltf_state) != OK:
-		return {"ok": false, "mesh": null, "metas": {}}
+		return {"ok": false, "mesh": null, "metas": {}, "sketches": null}
 	var scene := gltf_document.generate_scene(gltf_state)
 	if scene == null:
-		return {"ok": false, "mesh": null, "metas": {}}
+		return {"ok": false, "mesh": null, "metas": {}, "sketches": null}
+	var sketches := WorldSketches.root_set(gltf_state.json)
 	MeshIdentity.tag_scene(gltf_state, scene)
 	var candidates: Array[Node] = _all_descendants(scene)
 	candidates.push_front(scene)
 	var template: MeshInstance3D = null
 	for node in candidates:
 		if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
-			template = node
-			break
+			if str(node.get_meta("instance_path", "")) == "" and not WorldSketches.only_sketches(node):
+				template = node
+			break # (the part itself comes first: what follows, if it has no body, are the parts placed in it)
 	var metas := {}
 	var mesh: Mesh = null
 	if template != null:
@@ -3226,7 +3236,7 @@ func mesh_from_glb(glb_bytes: PackedByteArray) -> Dictionary:
 			if template.has_meta(key):
 				metas[key] = template.get_meta(key)
 	scene.free()
-	return {"ok": true, "mesh": mesh, "metas": metas}
+	return {"ok": true, "mesh": mesh, "metas": metas, "sketches": sketches}
 
 
 func swap_part_mesh(nodes: Array, glb_bytes: PackedByteArray) -> int:
@@ -3238,7 +3248,7 @@ func swap_part_mesh(nodes: Array, glb_bytes: PackedByteArray) -> int:
 	if not parsed["ok"]:
 		return 0
 	if parsed["mesh"] == null:
-		var blanked := _blank_out(nodes) # no geometry: a new part with nothing drawn yet, or any part whose last feature was deleted
+		var blanked := _blank_out(nodes, parsed["sketches"]) # no geometry: a new part with nothing drawn yet, or any part whose last feature was deleted
 		if blanked > 0:
 			_emit_parts_changed(nodes)
 		return blanked
@@ -3249,12 +3259,53 @@ func swap_part_mesh(nodes: Array, glb_bytes: PackedByteArray) -> int:
 		var part := node as MeshInstance3D
 		if part.has_meta("blank"):
 			part.set_meta("blank", false) # a new part's placeholder is a real part from its first feature on
+		WorldSketches.put(part, parsed["sketches"])
 		_put_part_mesh(part, parsed["mesh"], parsed["metas"])
 		updated += 1
 	if updated > 0:
 		_appearance_tool.forget() # a painted face may have moved: its current index is read again
 		_part_meshes_changed(nodes)
 	return updated
+
+
+func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray) -> int:
+	## The same for parts of several kinds, from the glb of the part they are all placed in (a session's observer has no other): each takes what its own occurrence
+	## has there. One that is not in it (hidden there) is left alone. Returns how many were updated.
+	var gltf_document := GLTFDocument.new()
+	var gltf_state := GLTFState.new()
+	if gltf_document.append_from_buffer(glb_bytes, "", gltf_state) != OK:
+		return 0
+	var scene := gltf_document.generate_scene(gltf_state)
+	if scene == null:
+		return 0
+	MeshIdentity.tag_scene(gltf_state, scene)
+	var found := {}
+	for source in _all_descendants(scene):
+		if source is MeshInstance3D and source.has_meta("occurrence_id"):
+			found["%s|%s" % [source.get_meta("owner_part_id", ""), source.get_meta("occurrence_id")]] = source
+	var changed: Array = []
+	for node in nodes:
+		if not is_instance_valid(node) or not (node is MeshInstance3D):
+			continue
+		var source: MeshInstance3D = found.get("%s|%s" % [node.get_meta("owner_part_id", ""), node.get_meta("occurrence_id", "")])
+		if source == null:
+			continue
+		if not WorldSketches.has_faces(source) and WorldSketches.only_sketches(source):
+			_blank_out([node], WorldSketches.of_part(source))
+		else:
+			var metas := {}
+			for key in HiddenBodies.KEYS:
+				if source.has_meta(key):
+					metas[key] = source.get_meta(key)
+			node.set_meta("blank", false)
+			WorldSketches.put(node, WorldSketches.of_part(source))
+			_put_part_mesh(node, source.mesh, metas)
+		changed.append(node)
+	scene.free()
+	if not changed.is_empty():
+		_appearance_tool.forget()
+		_part_meshes_changed(changed)
+	return changed.size()
 
 
 func hide_bodies_of(nodes: Array, feature_ids: Array, shown: Array = []) -> void:
@@ -3289,11 +3340,34 @@ func _put_part_mesh(part: MeshInstance3D, mesh: Mesh, metas: Dictionary) -> void
 		if child is StaticBody3D:
 			part.remove_child(child)
 			child.free()
-	if not HiddenBodies.shows_nothing(part):
+	if WorldSketches.has_faces(part):
 		part.create_trimesh_collision()
 	if face_highlight != null:
 		face_highlight.invalidate(part)
 	view_modes.apply_to(part) # the new shape's edges
+
+
+func show_sketches(nodes: Array, glb_bytes: PackedByteArray) -> int:
+	## Every arena node in `nodes` (all of one part) draws the sketches of its part's own glb; the bodies stay as they are. A part without a body becomes its lines:
+	## no placeholder box in the world. Returns how many nodes there were.
+	var drawn := WorldSketches.root_set(WorldSketches.json_of(glb_bytes))
+	var done: Array = nodes.filter(func(n) -> bool: return is_instance_valid(n) and n is MeshInstance3D)
+	for part in done:
+		WorldSketches.put(part, drawn)
+		if part.get_meta("blank", false):
+			stand_in_lines(part)
+		else:
+			view_modes.apply_to(part)
+	if not done.is_empty():
+		_emit_parts_changed(done)
+	return done.size()
+
+
+func stand_in_lines(part: MeshInstance3D) -> void:
+	## A part without a body, in the world: nothing in its mesh, whatever is drawn on it as lines.
+	if part.mesh == null or part.mesh.get_surface_count() > 0:
+		part.mesh = ArrayMesh.new()
+	view_modes.apply_to(part)
 
 
 func _part_meshes_changed(nodes: Array) -> void:
@@ -3337,15 +3411,16 @@ func set_hidden_feature_ids(ids: Array, dirty := true) -> void:
 		mark_dirty()
 
 
-func _blank_out(nodes: Array) -> int:
+func _blank_out(nodes: Array, sketches: RefCounted = null) -> int:
 	## The part's glb has no geometry: a part made with the table's New part (nothing drawn on it yet, or its first feature taken back),
 	## or ANY part whose last solid was deleted in the Build tree (the arena would otherwise keep showing the shape that is gone). Its node
-	## goes back to the placeholder box, flagged blank.
+	## goes back to the placeholder box, flagged blank; with something drawn on it (`sketches`) the lines stand in for it and there is no box.
 	var updated := 0
 	for node in nodes:
 		if not is_instance_valid(node) or not (node is MeshInstance3D):
 			continue
 		var part := node as MeshInstance3D
+		WorldSketches.put(part, sketches)
 		if not part.get_meta("blank", false):
 			part.mesh = blank_mesh()
 			part.set_meta("blank", true)
@@ -3356,6 +3431,11 @@ func _blank_out(nodes: Array) -> int:
 					child.free()
 			if face_highlight != null:
 				face_highlight.invalidate(part)
+			view_modes.apply_to(part)
+		if sketches != null:
+			stand_in_lines(part)
+		elif part.mesh.get_surface_count() == 0:
+			part.mesh = blank_mesh() # (its last sketch went)
 			view_modes.apply_to(part)
 		updated += 1
 	return updated

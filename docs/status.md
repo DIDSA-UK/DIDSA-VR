@@ -568,3 +568,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Verified:** headless (`design_table_only_sketches`, `design_table_sketch3d_part`, `design_table_sketch3d_tools`), pictures under software GL, a local backend with a box with one corner rounded (`e2e_design_table_sketch3d_part`).
 - **Not verified:** a headset: how easily the tip and the laser catch an edge or a face, and whether the deck's four rows (70 px, were 78) are easy to press. A part of 100,000 triangles takes 0.24 s to read on this CPU, on another thread.
 - **Open:** steps 4 and 5: 3D lines and points in Sweep, Loft, Revolve, Pattern, Extrude, Move and Create Plane, and what deleting a used sketch says.
+
+## 2026-12-26: Parts with only sketches in the world (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G4)
+
+- **Built:** `scripts/world_sketches.gd` and its shader: a part without a body stands in the world as its lines and is gripped by them; a switch for which sketches show, and Show / Hide sketches for one part; the table gives such a part back without a question. How it works: `design-table.md`, "Sketches in the world". Needs DIDSA-CAD PR 582 (`glb.sketches`); with an older server all is as before.
+- **Fixed on the way:** an observer of a live session gave every copy of a changed part the shape of the first node in the glb.
+- **Verified:** headless (`world_sketches`), pictures under software GL (`world_sketches_render`), a local backend (`e2e_world_sketches`).
+- **Not verified:** a headset: the reaches, the width and the colour of the lines are guesses, all named at the top of `world_sketches.gd`; nor the time many lines take on a Quest.

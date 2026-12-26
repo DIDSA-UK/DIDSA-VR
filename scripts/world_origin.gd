@@ -172,7 +172,7 @@ func _diagonal_mm(target: Node3D) -> float:
 	var first := true
 	for n in get_tree().get_nodes_in_group("grabbable_parts"):
 		if n is MeshInstance3D and (n as MeshInstance3D).is_visible_in_tree() and not HiddenBodies.shows_nothing(n):
-			var part_box: AABB = to_local * (n as MeshInstance3D).global_transform * (n as MeshInstance3D).get_aabb()
+			var part_box: AABB = to_local * (n as MeshInstance3D).global_transform * HiddenBodies.place_of(n)
 			box = part_box if first else box.merge(part_box)
 			first = false
 	return box.size.length()

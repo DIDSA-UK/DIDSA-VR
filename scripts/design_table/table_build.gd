@@ -308,6 +308,8 @@ func set_hidden(ids: Array) -> bool:
 		main.set_hidden_feature_ids(now)
 	if in_mesh:
 		await _table.editor.hide_in_world(pid, seated if is_instance_valid(seated) else null, show if failed == "" else []) # (also when the part has left the table meanwhile)
+	if (hide + show).any(func(id): return Visibility.category_of(row(id)) == Visibility.SKETCHES):
+		_table.editor.show_sketches_in_world(pid, seated if is_instance_valid(seated) else null) # (not waited for: the table has its own lines)
 	if _table.editor.part_id == pid:
 		await _table.editor.refresh_view()
 	if failed != "":
