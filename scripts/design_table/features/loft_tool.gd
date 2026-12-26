@@ -122,8 +122,13 @@ func load_from_row(ed, row: Dictionary) -> void:
 	for guide in row.get("guide_curves", []):
 		var chain: Array = []
 		for ref in guide:
-			var r: Dictionary = ref
-			chain.append({"kind": "curve", "sketch_feature_id": "", "sketch_id": str(r.get("sketch_id", "")), "entity_type": str(r.get("entity_type", "")), "entity_id": str(r.get("entity_id", "")), "key": "curve:%s:%s" % [r.get("sketch_id", ""), r.get("entity_id", "")]})
+			var r: Dictionary = PartFeatures.compact_ref(ref)
+			var line_3d := AsPicks3D.line_of(r, ed.table.build.features)
+			if not line_3d.is_empty():
+				chain.append(line_3d)
+				continue
+			# (`ref` is sent back as it came: a guide the flat app made may be a body edge or a curve feature)
+			chain.append({"kind": "curve", "ref": r, "sketch_feature_id": "", "sketch_id": str(r.get("sketch_id", "")), "entity_type": str(r.get("entity_type", "")), "entity_id": str(r.get("entity_id", "")), "key": "curve:%s:%s" % [r.get("sketch_id", ""), r.get("entity_id", JSON.stringify(r))]})
 		ed.guides.append(chain)
 
 

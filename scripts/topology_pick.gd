@@ -78,7 +78,7 @@ static func pick(part: Node3D, face_index: int, world_point: Vector3, world_reac
 	var scale: float = maxf(part.global_transform.basis.get_scale().x, 0.000001)
 	var local: Vector3 = part.global_transform.affine_inverse() * world_point
 	var reach := world_reach / scale
-	var cut: CutBox = part.get_meta(CutBox.META).seen_from(part.global_transform) if part.has_meta(CutBox.META) else null # (what is cut off can not be picked)
+	var cut: CutBox = CutBox.on(part) # (what is cut off can not be picked)
 
 	var edges: Dictionary = body["edges"]
 	var best_edge := -1

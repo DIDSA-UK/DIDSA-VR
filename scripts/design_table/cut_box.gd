@@ -16,6 +16,11 @@ static func make(frame: Transform3D, half_size: Vector3) -> RefCounted:
 	return b
 
 
+static func on(part: Node3D) -> RefCounted:
+	## The box that a part is cut off at now, for places in its own frame; null while it is whole.
+	return part.get_meta(META).seen_from(part.global_transform) if part.has_meta(META) else null
+
+
 func seen_from(frame: Transform3D) -> RefCounted:
 	## The same box for places given in `frame`.
 	var b: RefCounted = new()
