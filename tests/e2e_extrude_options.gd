@@ -335,7 +335,9 @@ func _initialize() -> void:
 	# --- A direction along a body edge: a wedge's 3-4-5 slope (40 along, 30 up), so 20 mm along it rises 12 mm: 10 x 10 x 12 = 1200 mm3
 	asked.clear()
 	await new_sketch(ed, "XZ")
-	if ed.server_has("extrude.restore"):
+	if ed.server_has("glb.sketches"):
+		print("SMOKE New part puts a part whose only Extrude is left out back without a question: it stands in the world as its sketch: ", asked.is_empty())
+	elif ed.server_has("extrude.restore"):
 		print("SMOKE New part asks before it discards a part whose only Extrude is left out: ", asked == [table.ONLY_SKETCHES], " ", asked)
 	await draw(ed, "line", [Vector2(0, 0), Vector2(40, 0), Vector2(0, 30), Vector2(0, 0)])
 	await extrude(ed)
