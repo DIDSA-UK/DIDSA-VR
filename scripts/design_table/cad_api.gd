@@ -197,6 +197,8 @@ static func error_text(parsed) -> String:
 			for why in ["reason", "with"]: # (which way a thin wall or an end failed)
 				if detail.has(why):
 					named += " (%s)" % str(detail[why])
+			if named == "missing_reference" and detail.has("entity_type"): # (a line or a point of a 3D sketch)
+				named += " (%s)" % str(detail["entity_type"])
 			if named == "reference_not_upstream" and detail.has("field"): # (an Extrude's end or its direction)
 				named += " (%s)" % str(detail["field"])
 			return named

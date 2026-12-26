@@ -562,6 +562,12 @@ func update_feature(owner_part_id: String, feature_type: String, feature_id: Str
 	return _result(await api.call(HTTPClient.METHOD_PATCH, "/document/parts/%s/%s/%s" % [owner_part_id, route, feature_id], payload))
 
 
+func would_go(owner_part_id: String, feature_id: String) -> Variant:
+	## The ids of the features that delete_cascade would delete, this one too, in the list's order. null when the backend does not say.
+	var r: Dictionary = await api.call(HTTPClient.METHOD_GET, "/document/parts/%s/features/%s/cascade-preview" % [owner_part_id, feature_id], null)
+	return r["json"]["feature_ids"] if r["ok"] and r["json"] is Dictionary and r["json"].get("feature_ids") is Array else null
+
+
 func delete_cascade(owner_part_id: String, feature_id: String) -> Dictionary:
 	## Deletes the feature and everything built on it (and the sketches they owned). {ok, deleted: Array of feature ids, error}.
 	var r: Dictionary = await api.call(HTTPClient.METHOD_DELETE, "/document/parts/%s/features/%s/cascade" % [owner_part_id, feature_id], null)
@@ -592,6 +598,11 @@ static func _plain(error: String) -> String:
 		"invalid_bore": "The bore can't be negative.",
 		"delete_face_failed": "That face can't be deleted: there is nothing to heal the gap into. Delete Face removes fillets, chamfers, holes and bosses, not a plain wall.",
 	}
+	for what in ["line", "point"]:
+		if error.contains("missing_reference (%s)" % what):
+			return "A %s of a 3D sketch it needs isn't there any more." % what
+	if error.contains("axis_not_in_sketch_plane"):
+		return "The axis must lie in the plane of the sketch. Pick another one."
 	# Extrude and thin Sweep (DIDSA-CAD extrude plan): the type, and for some its reason in brackets
 	if error.contains("thin_extrude_failed") or error.contains("thin_sweep_failed"):
 		if error.contains("too_thick"):

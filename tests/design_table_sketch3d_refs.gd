@@ -1,11 +1,12 @@
 extends "res://tests/design_table_sketch3d.gd"
 ## The lines and points of a closed 3D sketch in the design table's other tools, picked with the laser, with the fake backend: the path of Sweep, a guide of Loft, the
 ## axis of Revolve, Pattern and Move Body, the direction of Extrude, Pattern and Move Face, and the points of Plane. What each sends, what an edit shows and keeps, what is
-## refused in words, and the used sketch that hides. godot --headless --path . --script res://tests/design_table_sketch3d_refs.gd
+## refused in words, the used sketch that hides, and what is said when it is deleted or changed. godot --headless --path . --script res://tests/design_table_sketch3d_refs.gd
 
 const Visibility := preload("res://scripts/design_table/visibility.gd")
 const AsPicks := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 const PartFeatures := preload("res://scripts/design_table/part_features.gd")
+const CadApi := preload("res://scripts/design_table/cad_api.gd")
 const TUBE := "tube"
 const LAST := "/document/parts/PART_BOX/"
 
@@ -135,6 +136,8 @@ func _init() -> void:
 	await extrude()
 	await plane()
 	await not_taken()
+	await deleted()
+	await changed()
 	quit()
 
 
@@ -371,3 +374,73 @@ func not_taken() -> void:
 	rig.table.set_status("")
 	await pull_no()
 	say("with no tool nothing is said", not rig.table.status().contains("3D sketch here"))
+
+
+# --- A sketch that is used, deleted or changed.
+
+func users() -> void:
+	## A sweep, a revolve and a pattern that use it.
+	await show_all()
+	rows().append_array([{"id": "sw", "type": "sweep", "sketch_feature_id": sketch, "mode": "boss", "path_refs": [as_path("ab"), as_path("bc")], "target_body_ids": [], "warnings": []},
+		{"id": "re", "type": "revolve", "sketch_feature_id": sketch, "mode": "boss", "angle": 90.0, "axis": as_axis("de"), "target_body_ids": []},
+		{"id": "pa", "type": "pattern", "pattern_type": "circular", "source_body_ids": ["body_box"], "axis": as_axis("ab"), "count_angular": 4, "angle_total": 360.0}])
+	await rig.table.build.reload()
+	await rig.frames(3)
+
+
+func deleted() -> void:
+	await users()
+	var b = rig.table.build
+	b.select(TUBE)
+	await b.delete_selected()
+	say("the first Delete of a used sketch names all that would go with it", rig.table.status() == "Sure? Deleting 3D Sketch 1 also removes Sweep 1, Revolve 1, Pattern 1. This can't be undone. Press Delete again.")
+	rig.table.manager.activate("extrude")
+	rig.table.manager.deactivate()
+	b.delete_armed_id = ""
+	b.select(sketch)
+	rig.fake.also_go = ["pa"]
+	await b.delete_selected()
+	say("...as the server knows it", rig.table.status().contains("also removes Sweep 1, Revolve 1, Pattern 1."))
+	b.delete_armed_id = ""
+	rig.fake.also_go = []
+	rig.fake.cascade_preview = false
+	b.select(TUBE)
+	await b.delete_selected()
+	say("...and with a server that can not say, as the table knows it", rig.table.status().contains("also removes Sweep 1, Revolve 1, Pattern 1.") and b.armed(TUBE))
+	rig.fake.cascade_preview = true
+	await b.delete_selected()
+	await rig.frames(4)
+	say("the second deletes them", rows().map(func(r: Dictionary) -> String: return r["id"]) == [sketch])
+	rows().append({"id": TUBE, "type": "sketch_3d", "state": tube().to_json(), "warnings": []})
+	await b.reload()
+
+
+func detail_of(id: String) -> String:
+	## What the BUILD tree's bar says of it.
+	var tree = rig.table.tree
+	var i: int = rig.table.build.index_of(id)
+	return tree._build_detail({"kind": "feature", "key": "#feature:" + id, "state": "lost_reference", "hidden": false, "label": rig.table.build.names[i]})
+
+
+func changed() -> void:
+	await users()
+	# the line `bc` was deleted from the sketch: what the server says of the two that used it, and of a plane on a point that went
+	var state := tube()
+	row_of(TUBE)["state"] = state.with({"lines": state.lines.filter(func(l: Dictionary) -> bool: return l["id"] != "bc")}).to_json()
+	row_of("sw").merge({"has_lost_reference": true, "lost_references": ["path_refs[1].sketch_3d_ref"], "warnings": ["missing_reference: The face, plane or edge it uses is lost, so this Sweep is left out."]}, true)
+	await rig.table.build.reload()
+	await rig.frames(3)
+	say("a used line that went is said at once, with the way out", rig.table.status() == "Build tree: Sweep 1: lost reference. Edit it to re-select.")
+	say("...the row says that the Sweep is left out, and why", detail_of("sw").begins_with("Left out: ") and detail_of("sw").ends_with("lost reference: edit it to re-select"))
+	row_of("re").merge({"has_lost_reference": true, "lost_references": ["axis.sketch_3d_ref"]}, true)
+	await rig.table.build.reload()
+	say("...one whose tool does not open here says where it can be", detail_of("re").ends_with("lost reference: re-select it in the flat app, or delete it"))
+	await rig.ed.begin_tool_edit("sw")
+	await rig.frames(5)
+	say("Edit says that the line is gone and keeps the other", rig.table.status().contains("A line it used is not in the 3D sketch any more. Pick another one in its place") and rig.ed.curve_picks.size() == 2 and lit() == 1)
+	await pull_line("de")
+	say("...the next one picked takes its place", request()["body"]["path_refs"] == [{"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": "ab"}, {"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": "de"}] and lit() == 2)
+	var answer := {"detail": {"type": "missing_reference", "feature_id": TUBE, "entity_type": "line", "entity_id": "bc"}}
+	say("a server that refuses it is put in words", PartFeatures._plain(CadApi.error_text(answer)) == "A line of a 3D sketch it needs isn't there any more.")
+	answer = {"detail": {"type": "invalid_axis_ref", "reason": "axis_not_in_sketch_plane"}}
+	say("...and an axis that is not in the plane", PartFeatures._plain(CadApi.error_text(answer)) == "The axis must lie in the plane of the sketch. Pick another one.")

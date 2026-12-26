@@ -3298,6 +3298,11 @@ func _load_sketch_picks() -> void:
 	_update_options()
 
 
+static func _is_gone(picked: Dictionary) -> bool:
+	## A line that its 3D sketch does not have any more (as_picks.gd line_of).
+	return picked.has("in_3d") and not picked.has("points")
+
+
 func _toggle_curve() -> void:
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "curve":
 		return
@@ -3314,7 +3319,12 @@ func _toggle_curve() -> void:
 			_update_options()
 			schedule_preview()
 			return
-	curve_picks.append(_hover_face.duplicate())
+	var gone := curve_picks.find_custom(_is_gone)
+	if gone >= 0:
+		curve_picks.remove_at(gone) # (its line is not in the 3D sketch any more: this one takes its place)
+		curve_picks.insert(gone, _hover_face.duplicate())
+	else:
+		curve_picks.append(_hover_face.duplicate())
 	if curve_limit > 0 and curve_picks.size() > curve_limit:
 		curve_picks.pop_front()
 	_refresh_lit()
@@ -3597,6 +3607,8 @@ func begin_tool_edit(feature_id: String) -> void:
 	_update_options()
 	schedule_preview()
 	var how := "Pull on sketch lines to change what is picked, or change the options, then Apply." if state == "pick_curves" else "Change what you want, then Apply."
+	if (curve_picks + guides.reduce(func(all: Array, g: Array) -> Array: return all + g, []) + [AsPicks3D.line_of(feature_tool.held_line(self), table.build.features)]).any(_is_gone):
+		how = "A line it used is not in the 3D sketch any more. Pick another one in its place, then Apply."
 	table.set_status("Editing %s. %s" % [table.build.names[table.build.index_of(feature_id)], how])
 	if feature_tool.id in ["extrude", "sweep"]:
 		await load_server_features()
