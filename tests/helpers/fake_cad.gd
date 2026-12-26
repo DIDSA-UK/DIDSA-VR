@@ -6,7 +6,9 @@ extends RefCounted
 ## table's api object. The real thing is tests/e2e_design_table.gd.
 ##
 ## Knobs: `fail` (a path fragment whose POSTs fail with a 422), `converge`, `occurrences` (owner id -> rows for GET
-## .../occurrences), `plane_for` (Callable(body) -> the plane a create-plane call answers with), `mesh_bytes`.
+## .../occurrences), `sketches_3d` / `trouble_3d` (3D sketches, fake_sketch3d.gd), `plane_for` (Callable(body) -> the plane a create-plane call answers with), `mesh_bytes`.
+
+const FakeSketch3D := preload("res://tests/helpers/fake_sketch3d.gd")
 
 var calls: Array = [] ## ["POST /path", body]
 var points := {}
@@ -30,6 +32,8 @@ var configured := true
 var created_parts: Array = [] ## {id, name} for each POST /document/parts
 var feature_warnings: Array = [] ## the non-blocking notes a feature POST / PATCH answers with (the real backend: a loft guide bent to meet a section)
 var track_rows := false ## opt-in: a POST of a feature adds its row to feature_rows (the request body merged in) and a DELETE of it takes the row away, like the real backend
+var sketches_3d := {} ## feature id -> fake_sketch3d.gd: what POST .../sketch-3d-features made, or a test put there
+var trouble_3d := Callable() ## (call: "create", "get", "edit" or "state") -> null for the usual, or {"answer": an answer in place of the server's, "done": whether it did it all the same}
 var slow_frames := 0 ## how many frames each answer takes (a load that is left half-way)
 var api_features: Array = [] ## what /health lists (Extrude / Sweep offer only what is here)
 var profile_answer := {} ## the GET .../profile answer ({} = no closed shape, one open chain only if `profile_open_chain`)
@@ -142,6 +146,10 @@ func handle(method: int, path: String, body) -> Dictionary:
 	if _axis_locked(verb, path):
 		locked_attempts.append(verb + " " + path)
 		return {"ok": false, "code": 422, "json": {"detail": {"type": "origin_geometry_locked", "message": "The axis is part of the sketch's origin.", "ids": [path.get_file()]}}, "error": "origin_geometry_locked"}
+	if path.contains("/sketch-3d-features"):
+		return _sketch_3d(verb, path, body)
+	if verb == "DELETE" and sketches_3d.erase(path.get_file()):
+		return {"ok": true, "code": 204, "json": null, "error": ""}
 	if verb == "POST" and path.ends_with("/points/merge"):
 		return _merge_points(body["point_ids"])
 	if verb == "PUT" and path.ends_with("/state"):
@@ -753,6 +761,30 @@ func _prune_reference_helpers() -> void:
 				points.erase(id)
 				reference_ids.erase(id)
 				changed = true
+
+
+func _sketch_3d(verb: String, path: String, body) -> Dictionary:
+	var rest := path.get_slice("/sketch-3d-features", 1).split("/", false)
+	var id: String = "" if rest.is_empty() else rest[0]
+	var call := "create" if id == "" else ("get" if rest.size() == 1 else rest[1])
+	assert(verb == {"create": "POST", "get": "GET", "edit": "POST", "state": "PUT"}[call])
+	var trouble: Variant = trouble_3d.call(call) if trouble_3d.is_valid() else null
+	if trouble != null and not trouble.get("done", false):
+		return trouble["answer"]
+	if call == "create":
+		id = next_id("sketch3d")
+		sketches_3d[id] = FakeSketch3D.new()
+	if not sketches_3d.has(id):
+		return {"ok": false, "code": 404, "json": {"detail": "Unknown feature"}, "error": "Unknown feature"}
+	var sketch: FakeSketch3D = sketches_3d[id]
+	var made := {}
+	if call == "edit":
+		made = sketch.edit(body["steps"])
+		if made.has("type"):
+			return {"ok": false, "code": 422, "json": {"detail": made}, "error": str(made["type"])}
+	elif call == "state":
+		sketch.state = FakeSketch3D.State.from_json(JSON.parse_string(JSON.stringify(body["state"], "", false, true)))
+	return trouble["answer"] if trouble != null else _ok(sketch.answer(id, made))
 
 
 func _ok(json) -> Dictionary:

@@ -545,3 +545,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Built:** the direction pick (`scripts/design_table/extrude_picks.gd`) takes a straight body edge too (`direction_ref.edge_ref`), numbered on the part without this Extrude: an Edit rolls back (no edges
   if the backend can't), a new Extrude's preview is put away for the pick. Where `extrude.direction` is listed.
 - **Verified:** headless (`design_table_extrude_options.gd`) and a local backend (`e2e_extrude_options.gd`). **Not verified:** aiming at an edge on a headset.
+
+## 2026-12-26: 3D sketch, the rules and the session (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G1)
+
+- **Built,** in `scripts/design_table/sketch3d/`, no scene: what the trigger does next for a laser or a controller tip, runs, walk, planes, typed numbers, Pull, Mirror, Box frame, Split, Bend, and a session with the server (one call at a time, refusals, Undo, Redo, Save, Cancel). **Nothing in the app opens it yet** (G2, G3).
+- **Tested:** DIDSA-CAD's 75 cases, four frames, the tools, the session with a failing server (`sketch3d_*`, 48 SMOKE lines) and `e2e_sketch3d` on a local backend (46).
+- **Different from the flat app:** a second Undo while the first is on its way is not lost, and a new sketch that is cancelled is deleted.
+- **Not verified:** the reach of a tip and how still a hand has to be (`aim.gd`) are guesses until tried on a headset; nor the time a look takes there (1.3 ms with 1,000 lines on a desktop CPU).
