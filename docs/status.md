@@ -560,3 +560,11 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
   and 0.01 ms with a still one, 6 ms once after an edit, on this container's CPU (`design_table_sketch3d_speed.gd`).
 - **Not verified:** a headset. The reach of the tip, how steady a hand is, widths and text sizes are guesses, all in `sketch3d/feel.gd`; so is the time on a Quest.
 - **Open:** G3: Pull, Mirror, Box frame, Split, Bend, and starting on the part's corners, edges and faces.
+
+## 2026-12-26: 3D sketch on the design table, the part and the copies (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G3, steps 1 to 3)
+
+- **Built:** a part with only sketches is not lost at the first To arena, Close or letting go; a sketch catches and follows the part's corners, middles, edges, round centres and flat faces, a face or a plane can be picked to draw on
+  (`sketch3d/on_part.gd`, `part_shapes.gd`, `part_offers.gd`); Pull, Mirror, Box frame, Split and Bend on the deck and in the panel. How it works: `design-table.md`, "The 3D sketch".
+- **Verified:** headless (`design_table_only_sketches`, `design_table_sketch3d_part`, `design_table_sketch3d_tools`), pictures under software GL, a local backend with a box with one corner rounded (`e2e_design_table_sketch3d_part`).
+- **Not verified:** a headset: how easily the tip and the laser catch an edge or a face, and whether the deck's four rows (70 px, were 78) are easy to press. A part of 100,000 triangles takes 0.24 s to read on this CPU, on another thread.
+- **Open:** steps 4 and 5: 3D lines and points in Sweep, Loft, Revolve, Pattern, Extrude, Move and Create Plane, and what deleting a used sketch says.

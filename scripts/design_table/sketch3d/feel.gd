@@ -25,6 +25,7 @@ const LINE_WIDTH := 0.00294
 const CONSTRUCTION_WIDTH := 0.0014
 const PREVIEW_WIDTH := 0.00245
 const THIN_WIDTH := 0.0011
+const PART_WIDTH := 0.0026 ## an edge of the part that the hand is on, and the borders of a face
 const GLOW_WIDTH := 0.0085 ## the light round what is selected, pointed at or to blame
 const EDGE := 0.0011 ## the dark edge on each side of a line, so that it reads on a white part and on the dark slab
 const POINT_RADIUS := 0.0036

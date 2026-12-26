@@ -178,7 +178,7 @@ func _initialize() -> void:
 	await user.click("right", "trigger_click")
 	print("SMOKE the laser on the plate's flat top is refused and nothing is picked: ", drive.part == null and drive.status_text().begins_with("Pick a round face to turn it"), " ", drive.status_text())
 	await user.shot("flat_refused")
-	var edge_point: Vector3 = plate.global_transform * Vector3(170.0, 45.0, 10.0) # the middle of the plate's right-hand top edge
+	var edge_point: Vector3 = plate.global_transform * Vector3(169.7, 45.0, 10.0) # the middle of the plate's right-hand top edge, a little inside: on the edge itself (170) rounding says whether the laser hits the plate at all
 	user.aim("right", edge_point + Vector3(0.0, 0.0, 0.35), edge_point)
 	await user.frames(3)
 	await user.click("right", "trigger_click")

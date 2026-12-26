@@ -267,6 +267,9 @@ func _relation(r: Dictionary) -> Array:
 		"beside":
 			var plane := _known(r["part"]["plane"])
 			return [{"of": lines[0], "is": func(at: Dictionary) -> float: return G.dot(_way(at, lines[0]), plane[1])}]
+		"square_to":
+			var plane := _known(r["part"]["plane"])
+			return _three(lines[0], func(at: Dictionary) -> PackedFloat64Array: return G.mul(G.cross(G.unit(_way(at, lines[0])), plane[1]), 1000.0))
 		"on_edge":
 			var e := _known(r["part"]["edge"])
 			return _three(p, func(at: Dictionary) -> PackedFloat64Array: return G.cross(G.sub(at[p[0]], e[0]), G.unit(G.sub(e[1], e[0]))))
@@ -293,6 +296,10 @@ func _size(z: Dictionary) -> Array:
 			return [{"of": ends, "is": func(at: Dictionary) -> float:
 				var d := _way(at, ends)
 				return (atan2(absf(d[axes[1]]), absf(d[axes[0]])) - deg_to_rad(value)) * 1000.0}]
+		"to_plane":
+			var plane := _known(z["part"]["plane"])
+			var side := signf(G.dot(G.sub(state.place_of(p[0]), plane[0]), plane[1]))
+			return [{"of": p, "is": func(at: Dictionary) -> float: return G.dot(G.sub(at[p[0]], plane[0]), plane[1]) - side * value}]
 	_refuse("invalid_step", {"reason": "kind %s" % z["kind"]})
 	return []
 

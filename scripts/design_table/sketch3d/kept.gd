@@ -68,6 +68,11 @@ func _full(kind: String, said: String, lines: Array = [], part: Variant = null) 
 	_first_words.append(said)
 
 
+static func part_of_point(p: Dictionary) -> Dictionary:
+	## The `part` of a "follow", for one of Targets.Part's points.
+	return {{"corner": "vertex", "centre": "circle_centre", "middle": "edge_middle"}[p["kind"]]: p["ref"]}
+
+
 func _on_line(l: Dictionary) -> void:
 	_first.append(Steps.relation("on_line", [NEW_POINT], [l["id"]], "", null, true))
 	var ends := _state.ends_of(l)
@@ -93,8 +98,7 @@ func caught(c: Targets.Caught) -> void:
 			if absf(ends[0][k] - ends[1][k]) <= G.SAME_PLACE or _state.fixed().known(k, l["a"], l["b"]):
 				_through[k] = l["a"]
 	elif c != null and c.part_point != null:
-		var key: String = {"corner": "vertex", "centre": "circle_centre", "middle": "edge_middle"}[c.part_point["kind"]]
-		_full("follow", ON_PART[c.part_point["kind"]], [], {key: c.part_point["ref"]})
+		_full("follow", ON_PART[c.part_point["kind"]], [], part_of_point(c.part_point))
 		_through.fill(State.ORIGIN)
 	elif c != null and c.piece != null and c.piece.line != null:
 		_on_line(c.piece.line)

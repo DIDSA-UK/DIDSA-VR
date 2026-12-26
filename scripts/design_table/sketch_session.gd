@@ -3835,6 +3835,11 @@ func has_geometry() -> bool:
 	return not (lines.is_empty() and circles.is_empty() and arcs.is_empty() and ellipses.is_empty() and ellipse_arcs.is_empty() and splines.is_empty() and texts.is_empty())
 
 
+func has_drawn() -> bool:
+	## As `has_geometry`, and single points count too (hole centres): whether the user would lose something with the sketch.
+	return has_geometry() or points.keys().any(func(id: String) -> bool: return not is_origin(id) and not is_reference(id))
+
+
 func note_freedom(free_ids: Array, known_ids: Array) -> void:
 	## Takes the backend's freedom answer: `free_ids` can still move, `known_ids` are the points that solve listed (its response's points; a known point not in `free_ids` is pinned).
 	## A point in neither is free. Every solve that carries a set comes through here (`_ingest_state`).

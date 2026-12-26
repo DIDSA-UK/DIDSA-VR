@@ -21,6 +21,7 @@ const SketchPlane := preload("res://scripts/design_table/sketch3d/sketch_plane.g
 const Preview := preload("res://scripts/design_table/sketch3d/preview.gd")
 const Words := preload("res://scripts/design_table/sketch3d/words.gd")
 const Drawing := preload("res://scripts/design_table/sketch3d/drawing.gd")
+const PartShapes := preload("res://scripts/design_table/sketch3d/part_shapes.gd")
 const UNREACHABLE := "The server can not be reached"
 
 
@@ -56,6 +57,11 @@ var is_new := false ## made for this session: Cancel deletes it, and so does sav
 var drawing: Drawing
 var answer := {} ## the last one that still holds, as the server sent it: `free_point_ids`, `freedoms`, `shared`, `warnings`
 var aim: Aim = null
+var shapes: PartShapes = null: ## the bodies that can be drawn on and to. Then `drawing.part` is filled from it for each look; without it that is the caller's
+	set(to):
+		shapes = to
+		drawing.part = Drawing.Targets.Part.new()
+		_looked = null
 var selecting := false ## what is selected is the user's own choice and not the last run. Set it with `set_selecting`
 var refusal := {} ## the last thing the server refused, until the user goes on: its `detail`; with `instead` (a relation) when that means the same: see `relate`
 var notice_ms := 8000
@@ -164,22 +170,36 @@ func _look() -> Look:
 	if selecting or aim == null:
 		l.says = drawing.note
 		return l
-	l.proposal = drawing.proposal(aim, _still)
+	l.proposal = _proposal()
 	l.says = drawing.say(l.proposal, aim)
 	l.keeps = drawing.keeps(l.proposal) if drawing.is_drawing() else drawing.makes(l.proposal)
 	l.preview = drawing.preview_of(l.proposal)
 	return l
 
 
+func _proposal() -> RefCounted:
+	if shapes == null:
+		return drawing.proposal(aim, _still)
+	# Asked twice: what is near where the line would end without the part can be some way from the hand.
+	drawing.part = Drawing.Targets.Part.new()
+	var first := drawing.proposal(aim, _still)
+	if shapes.is_empty():
+		return first
+	drawing.part = shapes.near(drawing.aim_meant(aim), drawing.base(), first.end if first is Drawing.Rules.Proposal else null)
+	return drawing.proposal(aim, _still)
+
+
 func trigger() -> void:
 	## The trigger, or OK on the deck: does what `look` says.
 	if not selecting and aim != null:
+		look() # (with what of the part is near the hand now)
 		_do(func() -> Drawing.Edit: return drawing.trigger(aim, _still))
 
 
 func walk() -> void:
 	## Goes where the trigger would draw to, without a line.
 	if not selecting and aim != null:
+		look()
 		_do(func() -> Drawing.Edit:
 			drawing.walk(aim, _still)
 			return null)
@@ -198,6 +218,7 @@ func finish_run() -> void:
 func key(k: String) -> void:
 	## "0" to "9", ".", or "<" to take the last one off.
 	if not selecting and aim != null:
+		look()
 		drawing.key(k, aim, _still)
 		_rest_here()
 		_changed()
@@ -332,6 +353,12 @@ func blamed() -> Array:
 		if w.get("type") == "lost_reference" and w.get("id") != null:
 			ids.append(w["id"])
 	return ids.filter(drawing.state.has)
+
+
+func lost() -> Array:
+	## The relations and sizes whose thing of the part is gone.
+	return Words.list(answer, "warnings").filter(func(w: Dictionary) -> bool: return w.get("type") == "lost_reference" and w.get("id") != null) \
+			.map(func(w: Dictionary) -> String: return w["id"]).filter(drawing.state.has)
 
 
 func _tell(words: String, stays := false) -> void:

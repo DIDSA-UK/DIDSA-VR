@@ -11,12 +11,15 @@ const Words := preload("res://scripts/design_table/sketch3d/words.gd")
 const Things := preload("res://scripts/design_table/sketch3d/things.gd")
 const Bends := preload("res://scripts/design_table/sketch3d/bends.gd")
 const Session := preload("res://scripts/design_table/sketch3d/session.gd")
+const Targets := preload("res://scripts/design_table/sketch3d/targets.gd")
+const PartOffers := preload("res://scripts/design_table/sketch3d/part_offers.gd")
 const NO_MORE_THAN := 9 ## digits in a size
 const BUSY := "The last change is still being worked out: press Set again in a moment" ## (the app's words)
 
 var session: Session
 var sizing := {} ## the size that is open for typing: {size, is_new, digits}; {} when none is
 var said := "" ## what this has to say itself, until the user goes on
+var to_part: Targets.Caught = null ## what of the part was pulled on, for the point or line that is selected: then it is that they can be put on. It goes with them
 var _offers := {} ## option id -> the size or relation it adds
 
 
@@ -61,16 +64,41 @@ func choose(id: String) -> void:
 			now.erase(id)
 		else:
 			now.append(id)
+		if now.is_empty():
+			to_part = null
 		session.select(now)
 		return
+	to_part = null
 	if z != null and not had:
 		sizing = {"size": z, "is_new": false, "digits": ""}
 	session.select([] if had else [id])
 
 
+func choose_part(to: Targets.Caught) -> void:
+	## A pull on something of the part, with something selected.
+	said = ""
+	sizing = {}
+	session.select(selection()) # (what was refused before is over)
+	to_part = to
+
+
+func leave_part() -> void:
+	said = ""
+	sizing = {}
+	to_part = null
+
+
+func part_changed() -> void:
+	## The bodies were read again: what was pulled on may be another thing now. A size to it that is open goes too, for it would no longer know what it takes the place of.
+	to_part = null
+	if not sizing.is_empty() and sizing["is_new"] and sizing["size"].get("part") is Dictionary:
+		sizing = {}
+
+
 func clear() -> void:
 	said = ""
 	sizing = {}
+	to_part = null
 	session.select([])
 
 
@@ -80,6 +108,8 @@ func has_any() -> bool:
 
 func refresh() -> void:
 	## The sketch changed: a size that is open goes when what it is about is gone, and follows what it is now.
+	if selection().is_empty():
+		to_part = null
 	if sizing.is_empty():
 		return
 	var z: Dictionary = sizing["size"]
@@ -88,6 +118,8 @@ func refresh() -> void:
 			sizing = {}
 			return
 		var now := Words.measured(_state(), z)
+		if to_part != null and z["kind"] == "to_plane" and _replaced().is_empty(): # (one that takes the place of another keeps that one's value)
+			now = PartOffers.distance(_state(), z["points"][0], to_part)
 		sizing["size"] = z if is_nan(now) else z.merged({"value": now}, true)
 	else:
 		var there: Variant = _state().size(z["id"])
@@ -128,14 +160,35 @@ func toggle_construction() -> void:
 func relate(relation: Dictionary) -> void:
 	said = ""
 	sizing = {}
-	session.relate(relation)
+	var old := _replaced()
+	to_part = null
+	if old.is_empty() or is_same(relation, session.refusal.get("instead")):
+		session.relate(relation)
+	else:
+		# The new one comes first: a point that nothing holds or uses is taken away with the old one.
+		session.change([Steps.add_relation(Steps.named(relation, session.drawing.new_id(), {})), old])
+
+
+func _replaced() -> Dictionary:
+	## The step that takes away what a new relation or size to the part takes the place of, or {}.
+	var old := PartOffers.to_replace(_state(), selection()) if to_part != null else {}
+	return {} if old.is_empty() else Steps.delete([old["id"]])
+
+
+func _offered_to_part() -> Dictionary:
+	var old := PartOffers.to_replace(_state(), selection())
+	var p := parts()
+	return PartOffers.offered(_state(), old.get("points", p["points"]), old.get("lines", p["lines"].map(func(l: Dictionary) -> String: return l["id"])), to_part,
+			Callable() if not old.is_empty() or not session.is_settled() else Words.list(session.answer, "free_point_ids").has, old.get("value", NAN))
 
 
 func sizes_to_add() -> Array:
-	return Things.offered_sizes(_state(), selection())
+	return _offered_to_part()["sizes"] if to_part != null else Things.offered_sizes(_state(), selection())
 
 
 func relations_to_add() -> Array:
+	if to_part != null:
+		return _offered_to_part()["relations"]
 	return Things.offered_relations(_state(), selection(), func(id: String) -> bool:
 		return not session.is_settled() or Words.list(session.answer, "free_point_ids").has(id))
 
@@ -147,7 +200,7 @@ func size_to_type() -> Dictionary:
 	if not sizing.is_empty():
 		return sizing["size"]
 	var p := parts()
-	if p["points"].is_empty() and p["lines"].size() == 1:
+	if to_part == null and p["points"].is_empty() and p["lines"].size() == 1:
 		for z in _state().sizes:
 			if z["kind"] == "length" and z["lines"] == [p["lines"][0]["id"]]:
 				return z
@@ -195,9 +248,11 @@ func set_size() -> void:
 		return
 	var value: float = z["value"] if typed == "" else typed.to_float()
 	var is_new: bool = sizing["is_new"]
+	var old := _replaced() if is_new else {}
 	sizing = {}
+	to_part = null
 	if is_new:
-		session.change([Steps.add_size(z.merged({"id": session.drawing.new_id(), "value": value}, true))])
+		session.change([Steps.add_size(z.merged({"id": session.drawing.new_id(), "value": value}, true))] + ([] if old.is_empty() else [old]))
 	else:
 		session.set_size(z["id"], value)
 
@@ -230,6 +285,11 @@ func selected() -> String:
 	var chosen := selection()
 	if chosen.is_empty():
 		return "Pull the trigger on a line or a point to select it"
+	if to_part != null:
+		var offered := _offered_to_part()
+		return "With %s%s" % [PartOffers.words(to_part), ": nothing to add" if offered["sizes"].is_empty() and offered["relations"].is_empty() else ""]
+	if session.lost().has(chosen[0]):
+		return "What this follows of the part is gone. Pull on something else of the part, or delete it"
 	if state.relation(chosen[0]) != null:
 		return Words.relation(state, state.relation(chosen[0]))
 	if state.size(chosen[0]) != null:
@@ -294,15 +354,16 @@ func options() -> Array:
 				shown[id] = true
 				show.call(id, "Sizes" if key == "sizes" else "Kept")
 	var n := 0
+	var instead_of_it := not _replaced().is_empty()
 	for z in sizes_to_add():
 		_offers["s3_size:%d" % n] = z
 		var is_open: bool = not sizing.is_empty() and sizing["is_new"] and Things.same_size(state.with({"sizes": [sizing["size"]]}), z) != null
-		list.append({"id": "s3_size:%d" % n, "text": Words.size(z), "toggle": true, "per_row": 1, "group": "Add a size", "pressed": is_open})
+		list.append({"id": "s3_size:%d" % n, "text": Words.size(z), "toggle": true, "per_row": 1, "group": "Put it there instead" if instead_of_it else "Add a size", "pressed": is_open})
 		n += 1
 	n = 0
 	for r in relations_to_add():
 		_offers["s3_rel:%d" % n] = r
-		list.append({"id": "s3_rel:%d" % n, "text": Words.relation(state, r), "group": "Add a relation"})
+		list.append({"id": "s3_rel:%d" % n, "text": Words.relation(state, r), "group": "Put it there instead" if instead_of_it else "Add a relation"})
 		n += 1
 	if construction() != null:
 		list.append({"id": "s3_construction", "text": "Construction", "toggle": true, "per_row": 1, "group": "Change", "pressed": construction()})

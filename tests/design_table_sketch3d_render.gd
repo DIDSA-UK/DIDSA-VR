@@ -1,6 +1,7 @@
 extends "res://tests/design_table_sketch3d.gd"
 ## Pictures of a 3D sketch on the design table, for a person to look at, and a few pixels of each to check that the lines are really drawn (their shader only runs
-## with a renderer): drawing, a plane, Select with a size open, and the closed sketch on the part. Under Xvfb:
+## with a renderer): drawing, a plane, Select with a size open, the closed sketch on the part, a Pull before it
+## is made, a sketch on the part's corners and on a picked face. Under Xvfb:
 ##   xvfb-run -a godot --path . --script res://tests/design_table_sketch3d_render.gd -- <folder>     (default user://shots)
 
 const Shot := Vector2i(1500, 1000)
@@ -106,4 +107,64 @@ func _init() -> void:
 	var s := await shot("select", eye, pivot + Vector3(0.05, 0.0, 0))
 	say("what is selected is lit", near(s, [80, 160, 0], Color(1.0, 0.8, 0.4), 9))
 	await shot("select_console", pivot + Vector3(0.25, 0.42, 1.05), pivot + Vector3(0.18, -0.2, 0.1), 66.0)
+	await copies(eye, pivot)
+	await on_the_part(eye, pivot)
 	quit()
+
+
+func copies(eye: Vector3, pivot: Vector3) -> void:
+	## A portal pulled twice, before the trigger; then a box frame's numbers.
+	ts.choosing.cancel_size()
+	ts.choosing.clear()
+	for l in state().lines:
+		ts.choosing.choose(l["id"])
+	await pad("tool:1")
+	var from: PackedFloat64Array = ts.session.drawing.base()
+	await tip_to([from[0], from[1], from[2] - 60])
+	await pad("z")
+	await tip_to([from[0], from[1], from[2] - 61])
+	await type("70")
+	await pad("box:1")
+	await type("2")
+	await tip_to([from[0], from[1], from[2] - 61])
+	var p := await shot("pull", pivot + Vector3(-0.62, 0.5, 0.45), pivot + Vector3(0.0, 0.06, -0.1))
+	var to: PackedFloat64Array = ts.session.look().preview.lines[0][0]
+	say("a pull is seen before it is made", near(p, to, Color.WHITE, 12) or near(p, G.v(to[0], to[1], to[2]), Color(0.65, 0.95, 0.7), 12))
+	await pull()
+	await pad("exit")
+	await rig.frames(4)
+
+
+func on_the_part(eye: Vector3, pivot: Vector3) -> void:
+	## A new sketch that starts at the part's corners, with the hand on the next one; and a face picked to draw on.
+	rig.fake.feature_rows["PART_BOX"].clear()
+	rig.fake.sketches_3d.clear()
+	await rig.table.build.reload()
+	await ts.start()
+	for sketch in rig.fake.sketches_3d.values():
+		for q in ts.session.shapes.points:
+			sketch._part[FakeSketch._key(q["ref"])] = [q["at"]]
+		for f in ts.session.shapes.faces:
+			sketch.know_plane({"face_ref": f["ref"]}, f["at"], f["normal"])
+	await laser_to([0, 0, 100])
+	await pull()
+	await tip_to([0, 150, 100])
+	await pull()
+	await tip_to([100, 150, 100])
+	await pull()
+	await tip_to([101, 101, 101])
+	var c := await shot("part", eye, pivot + Vector3(0.05, 0.0, 0))
+	say("the corner that is caught has a ring", near(c, [100, 100, 100], Color(0.45, 1.0, 0.6), 14))
+	await pull()
+	await b()
+	await pad("plane")
+	await pad("pick")
+	rig.ed.markers.set_fixed_hidden(true)
+	await tip_to([40, 40, 101])
+	await shot("pick", eye, pivot + Vector3(0.05, 0.0, 0))
+	await pull()
+	await laser_to([20, 30, 100])
+	await pull()
+	await tip_to([70, 60, 101])
+	await shot("face", eye, pivot + Vector3(0.05, 0.0, 0))
+	await b()

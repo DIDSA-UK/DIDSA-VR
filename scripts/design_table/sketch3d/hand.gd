@@ -26,9 +26,9 @@ func forget() -> void:
 	_known = false
 
 
-func choose(hand: Transform3D, part: Transform3D, box: AABB, in_run: bool, held: bool) -> With:
+func choose(hand: Transform3D, part: Transform3D, box: AABB, in_run: bool, held: bool, beside: Array = []) -> With:
 	## Tip or laser. `box`: the sketch and the part, in mm. `held`: the trigger is down, and then nothing changes. The change from one to the other has two distances:
-	## a nearer one to go in and a farther one to go out.
+	## a nearer one to go in and a farther one to go out. `beside`: more boxes that the laser can point at, but that the tip does not count as being at the sketch.
 	tip_at = tip_of(hand)
 	if held and with != With.NOTHING:
 		return with
@@ -40,9 +40,10 @@ func choose(hand: Transform3D, part: Transform3D, box: AABB, in_run: bool, held:
 	if off <= (tip_out if with == With.TIP else Feel.TIP_IN):
 		with = With.TIP
 		return with
-	var round := box.grow((Feel.LASER_OUT if with == With.LASER else Feel.LASER_IN) / scale)
+	var past: float = (Feel.LASER_OUT if with == With.LASER else Feel.LASER_IN) / scale
 	var from: Vector3 = to_mm * hand.origin
-	with = With.LASER if round.has_point(from) or round.intersects_ray(from, -(to_mm.basis * hand.basis.z)) != null else With.NOTHING
+	var along := -(to_mm.basis * hand.basis.z)
+	with = With.LASER if ([box] + beside).any(func(b: AABB) -> bool: return b.grow(past).has_point(from) or b.grow(past).intersects_ray(from, along) != null) else With.NOTHING
 	return with
 
 

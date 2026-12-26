@@ -18,7 +18,8 @@ This page is what was decided and built, what the code turned out to say, and wh
      placed on the assembly (to your right and a little further off) the moment it is made, so when it comes off the table it is
      where it will stay. If the table already holds a part, that one goes back where it came from first; if no assembly is loaded,
      an empty one is started first. A part that never got a feature is **discarded** (its placement is removed) when it leaves the table or
-     the table closes, rather than left as an invisible empty part. Taking its first feature back (Undo) turns it blank again.
+     the table closes, rather than left as an invisible empty part. One that has **only sketches** is kept on the table the first time, and the table says so: do the same again, with nothing
+     done in between, to discard it. Taking its first feature back (Undo) turns it blank again.
    * **carry** a part (grip) over the slab and let go — the part in the arena stays where it was, hidden, and a copy appears on
      the table, scaled to fit and floating above the slab; or
    * in the **tree** at the table's left, press **Table** on a part's row (no carrying). **Bring** on a row moves that part to a
@@ -367,12 +368,19 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
   Auto, X, Y, Z lock the direction; Plane draws on XY, YZ or XZ as glass, with a length and an angle. The tick or **B** ends the run.
 - **Select.** Pull on a line, a point, a size or a mark; more pulls add. The Properties panel has the sizes and relations that can be made, what is kept, and Delete. Hold the trigger on a point to
   drag it: one drag is one Undo. A refusal says why, and what is to blame lights up.
-- **B** takes one thing back at a time and never leaves the sketch: a drag, the run, typed digits, the plane, the lock; in Select an open size, then what is selected, then back to Draw.
+- **B** takes one thing back at a time and never leaves the sketch: a drag, a tool's numbers and the tool, the run, typed digits, the plane, the lock; in Select an open size, then what is selected, then back to Draw.
 - **The right stick** steps through the locks (or the planes) while the hand is on the sketch.
+- **Pull, Mirror, Box frame, Split, Bend** (G3) have a row of buttons on the deck, on when they fit: Pull and Mirror with lines selected (the run just drawn is), Split with one line, Bend with a corner of two
+  lines, Box frame when a run has a start and no line yet. Each has its number boxes, shows what it will make as a dashed preview and how many lines that is, and makes it with the trigger or its own
+  button; the hand then goes back to what it did before. B takes back what was typed last, then the lock, then leaves the tool.
 - **Exit sketch** keeps it. **Cancel** puts it back as it was, and asks for a second press when something would be lost. If the backend does not do it, the sketch stays open and says why.
 - **Closed,** it is drawn on the part, follows its eye in the Build tree, and opens again with Edit. Kinds this app does not know are left out of the drawing and said so.
-- **A new part with only sketches in it** is still discarded when it leaves the table, 2D or 3D: the arena has nothing to show for it. Exit sketch says so beforehand.
-- **On a part** a first point starts at the origin, on a plane, or on what is drawn; the corners and edges of the part come with G3, with Pull, Mirror, Box frame, Split and Bend.
+- **A new part with only sketches in it** (2D or 3D) can not stand in the arena, which has nothing to show for it. The first To arena, Close or letting go beyond the slab keeps it on the table ("This part has only sketches. Do it again to discard it."); the second, with nothing done in between, discards it. Another model being opened, or a session that takes the table away, does not ask.
+- **On a part** (G3) a point goes to a corner, the middle of an edge, the centre of a round edge, an edge or a flat face, and is kept there when the part changes; what it goes to lights green. A new sketch
+  does not start at the origin by itself. The shapes come with the part's mesh (`part_shapes.gd`) and are read again when the bodies change (`on_part.gd`). Hidden bodies are not caught, nor is a body
+  made after the sketch: the backend numbers what a sketch follows on the part as it was before it, so then the part is fetched as it was. In **Select**, with a point or a line selected, pull on
+  something of the part: the panel offers what they can be put on. With such a relation selected the new one takes its place.
+- **Pick** (deck: Plane, then Pick) takes a flat face or a plane to draw on. Numbers on a face go from its corner nearest to the pull. B, or a plane's own button, leaves the pick.
 
 ## The sketch sheet at the front (T4)
 

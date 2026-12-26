@@ -121,6 +121,7 @@ var rest_sketches: Node3D = null ## sketch_picks.gd, a second one: the finished 
 var _rest_signature := ""
 var _rest_version := 0 ## bumped when a sketch may have changed (the part was rebuilt, a sketch was left): the lines are read again
 var _rest_token := 0
+var _rest_read := "" ## the signature `rest_sketches` was read for
 var sketch_picks: Node3D = null ## sketch_picks.gd while curves are being picked: the lines and curves of the finished sketches, on the copy
 var preview := FeaturePreview.new() ## the translucent result before Apply
 var preview_enabled := true ## off: nothing is created or drawn until Apply
@@ -437,7 +438,7 @@ func _process(_delta: float) -> void:
 		origin_axes.set_picking(origin_pick_wanted()) # O5b: the Origin shows (unless the user hid it on purpose) while a feature wants one of its axes
 		if not origin_pick_wanted() or str(_hover_face.get("origin_axis", "")) == "":
 			origin_axes.set_hover("")
-	if state != "pick_plane" and picks.kind != "end" and markers != null:
+	if state != "pick_plane" and picks.kind != "end" and markers != null and not sketch3d.is_picking_plane():
 		markers.set_hover("")
 
 
@@ -1685,6 +1686,29 @@ func _relight_seed() -> void:
 	highlight.set_set(table.table_copy, rest_sketches.candidates().filter(func(c): return ids.has(str(c["sketch_feature_id"]))))
 
 
+func has_drawn() -> bool:
+	## Whether a sketch of the part, 2D or 3D, open or closed, has something in it. One that has not been read yet counts.
+	if session != null and session.has_drawn() or sketch3d.is_open() and not sketch3d.session.drawing.state.is_empty():
+		return true
+	var read: bool = rest_sketches != null and is_instance_valid(rest_sketches) and _rest_read == _rest_signature and _rest_read.begins_with("%s|%d|" % [part_id, _rest_version])
+	for row in table.build.features:
+		var id := str(row["id"])
+		if row.get("type") == "sketch" and (session == null or id != session.feature_id):
+			if not read or not rest_sketches.sketches.get(id, {}).get("empty", false):
+				return true
+		elif row.get("type") == TableSketch3D.TYPE and not (sketch3d.is_open() and id == sketch3d.session.feature_id) and row.get("state") is Dictionary:
+			if not TableSketch3D.State.from_json(row["state"]).is_empty():
+				return true
+	return false
+
+
+func work_key() -> Array:
+	## Changes with everything that is done to the part: the same twice means that nothing was done in between.
+	return [part_id, _rest_version, state, table.active_tool, feature_stack.duplicate(), redo_stack.size(), table.build.features.map(func(f: Dictionary) -> String: return str(f["id"])),
+			[session.feature_id, session.revision] if session != null else [],
+			[sketch3d.session.drawing.state, sketch3d.session.drawing.base()] if sketch3d.is_open() else []]
+
+
 func sync_rest_sketches() -> void:
 	## The finished sketches the Visibility model shows are drawn on the table's copy at rest (lines, circles and arcs, as plane picking
 	## and curve picking draw them). They are read from the backend when the part's sketches change (a signature of the sketch rows plus a
@@ -1721,6 +1745,7 @@ func sync_rest_sketches() -> void:
 		if rest_sketches != null and is_instance_valid(rest_sketches):
 			rest_sketches.queue_free()
 		rest_sketches = fresh
+		_rest_read = signature
 	rest_sketches.apply_hidden(table.build.hidden_ids())
 	rest_sketches.visible = not (state in ["sketch", "pick_curves"])
 	table.ghost.sync() # (a hidden sketch that is selected: its curves may only have been read now)

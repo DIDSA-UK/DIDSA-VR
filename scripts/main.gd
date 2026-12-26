@@ -3427,7 +3427,7 @@ func apply_session_role(role: String) -> void:
 	_two_hand.enabled = not watching
 	_tool_wheel.set_enabled(_settings.wheel_enabled and not watching)
 	if watching and design_table.is_open():
-		design_table.close()
+		design_table.close(true)
 	_tablet.registry.set_allowed(OBSERVER_CATEGORIES if watching else [], OBSERVER_TOOLS if watching else {})
 	_apply_backend()
 	if landing != null:

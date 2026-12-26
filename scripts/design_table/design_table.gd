@@ -103,6 +103,8 @@ const COPIED_METAS := ["occurrence_id", "owner_part_id", "face_ids", "body_ids",
 @export var grab_action: String = "grip_click"
 @export var open_settle_seconds: float = 0.4
 
+const ONLY_SKETCHES := "This part has only sketches. Do it again to discard it."
+
 var tokens: Resource
 var registry
 var manager
@@ -173,6 +175,7 @@ var _new_part_busy := false
 var drawer: Node3D ## selection_drawer.gd: the selection drawer at the front of the slab (T6)
 var start_buttons: Node3D ## start_buttons.gd: "New part" / "Open part..." floating over an empty table (T2); null until the table is set up
 var _view_empty := false ## the Build tree has hidden / rolled back everything: the copy shows nothing
+var _discard_asked: Array = [] ## what was drawn on the part (the editor's `work_key`) when it was last kept from being discarded
 
 
 func setup(left: XRController3D, right: XRController3D, camera: XRCamera3D, main: Node, mates_tool: Node = null) -> void:
@@ -300,8 +303,9 @@ func open() -> void:
 	sync_start_buttons()
 
 
-func close() -> void:
-	if not _open:
+func close(anyway := false) -> void:
+	## `anyway`: the table can not stay (a session took it away), so a part with only sketches goes at once.
+	if not _open or not anyway and _keeps_sketches():
 		return
 	return_part() # the real node comes back exactly where it was
 	if drawer != null:
@@ -956,7 +960,10 @@ func send_to_arena(world_centre: Vector3) -> void:
 	if seated == null:
 		return
 	if is_blank():
-		_discard_blank()
+		if _keeps_sketches():
+			pivot.position = TablePose.clamp_to_zone(pivot.position, slab_size, TableManip.MIN_HEIGHT, drop_ceiling) # back over the slab, as it was turned
+		else:
+			_discard_blank()
 		return
 	var node := seated
 	if _mates_tool != null and (_mates_tool.is_constrained(node) or _mates_tool.is_locked(node)):
@@ -984,7 +991,7 @@ func send_to_arena(world_centre: Vector3) -> void:
 
 func return_to_arena() -> void:
 	## The Return button: the real part goes back exactly where it came from. The table is free for the next one.
-	if seated == null:
+	if seated == null or _keeps_sketches():
 		return
 	var name_text := seated.name
 	var was_blank := is_blank()
@@ -1010,6 +1017,20 @@ func return_part() -> void:
 	_clear_seat()
 	if is_instance_valid(node):
 		part_put_down(node) # edited and handed back: its mates need redoing
+
+
+func _keeps_sketches() -> bool:
+	## Whether the part has to stay on the table for now: it has no body, so it would be discarded, and what is drawn in its sketches with it. That takes the same
+	## thing twice, with nothing done in between.
+	if not is_blank() or not editor.has_drawn():
+		return false
+	var work: Array = editor.work_key()
+	if work == _discard_asked:
+		return false
+	_discard_asked = work
+	set_status(ONLY_SKETCHES)
+	UiFeedback.haptic(_right, "error")
+	return true
 
 
 func _discard_blank() -> void:
@@ -1088,6 +1109,8 @@ func _new_part_impl() -> void:
 	if not _open:
 		open()
 	if seated != null:
+		if _keeps_sketches():
+			return
 		var leaving := seated.name
 		return_part()
 		set_status("%s went back where it came from." % leaving)
@@ -1193,6 +1216,7 @@ func on_model_replaced() -> void:
 
 
 func _clear_seat() -> void:
+	_discard_asked = []
 	if world_preview != null:
 		world_preview.on_cleared()
 	if manip != null:

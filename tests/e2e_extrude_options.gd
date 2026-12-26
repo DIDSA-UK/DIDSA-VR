@@ -15,6 +15,7 @@ const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
 
 var main
 var table
+var asked: Array = [] ## what the table said when it kept a part instead of starting a new one
 
 
 func wait_for(pred: Callable, frames := 900) -> bool:
@@ -59,6 +60,9 @@ func new_sketch(ed, plane := "XY", fresh := true) -> void:
 	if fresh:
 		var before = table.seated
 		await table.new_part()
+		if table.seated == before and before != null:
+			asked.append(table.status()) # (a part with sketches and no body: it is discarded the second time)
+			await table.new_part()
 		await wait_for(func() -> bool: return ed.state == "pick_plane" and table.seated != null and table.seated != before)
 	await ed.begin_sketch({"fixed": plane})
 
@@ -329,7 +333,10 @@ func _initialize() -> void:
 		print("SMOKE Undo after the sketch was opened puts the old depth back, which a plain PATCH can't, and says the Extrude is left out: ", not plain["ok"] and is_equal_approx(float(b.features[1].get("end_distance", 0.0)), 10.0) and undone.begins_with("Put the old value back. ") and BuildTree.summary(b.features, 1).begins_with("Left out: "), " ", undone, " ", BuildTree.summary(b.features, 1))
 
 	# --- A direction along a body edge: a wedge's 3-4-5 slope (40 along, 30 up), so 20 mm along it rises 12 mm: 10 x 10 x 12 = 1200 mm3
+	asked.clear()
 	await new_sketch(ed, "XZ")
+	if ed.server_has("extrude.restore"):
+		print("SMOKE New part asks before it discards a part whose only Extrude is left out: ", asked == [table.ONLY_SKETCHES], " ", asked)
 	await draw(ed, "line", [Vector2(0, 0), Vector2(40, 0), Vector2(0, 30), Vector2(0, 0)])
 	await extrude(ed)
 	await ed.apply_feature()

@@ -8,6 +8,7 @@ const Aim := preload("res://scripts/design_table/sketch3d/aim.gd")
 const State := preload("res://scripts/design_table/sketch3d/state.gd")
 const Drawing := preload("res://scripts/design_table/sketch3d/drawing.gd")
 const Rules := preload("res://scripts/design_table/sketch3d/proposal.gd")
+const Targets := preload("res://scripts/design_table/sketch3d/targets.gd")
 const Kept := preload("res://scripts/design_table/sketch3d/kept.gd")
 const Bends := preload("res://scripts/design_table/sketch3d/bends.gd")
 const Notes := preload("res://scripts/design_table/sketch3d/notes.gd")
@@ -155,8 +156,9 @@ func show_sketch(state: State, held: Dictionary, without: Dictionary = {}) -> vo
 	built["sketch"] += 1
 
 
-func show_marks(state: State, selected: Array, pointed: String, blamed: Array) -> void:
-	## A light round what is selected, pointed at or to blame, and round what a relation or a size among them is about.
+func show_marks(state: State, selected: Array, pointed: String, blamed: Array, of_part: Array = []) -> void:
+	## A light round what is selected, pointed at or to blame, and round what a relation or a size among them is about. `of_part`: things of the part that are
+	## lit too, each as [Targets.Caught, colour].
 	var s := Strokes.new()
 	var lit := {} # id -> colour; the last one counts
 	for one in [[[pointed] if pointed != "" else [], tokens.accent, 0.35], [selected, tokens.warn, 0.55], [blamed, View2D.FAILED_COLOUR, 0.6]]:
@@ -169,8 +171,22 @@ func show_marks(state: State, selected: Array, pointed: String, blamed: Array) -
 			s.path(_way_of(state, l), lit[id], Feel.GLOW_WIDTH)
 		elif state.place_of(id) != null:
 			s.disc(G.vec(state.place_of(id)), lit[id], Feel.RING_RADIUS)
+	for one in of_part:
+		draw_of_part(s, one[0], one[1])
 	s.put_in(_marks)
 	built["marks"] += 1
+
+
+static func draw_of_part(s: Strokes, caught: Targets.Caught, colour: Color) -> void:
+	## What the hand is on of the part: a ring on a corner, a middle or a centre, a straight edge, or the borders of a flat face. Nothing for what is of the sketch.
+	if caught.part_point != null:
+		s.ring(G.vec(caught.at), colour, Feel.RING_RADIUS)
+	elif caught.piece != null and caught.piece.edge != null:
+		s.line(G.vec(caught.piece.a), G.vec(caught.piece.b), colour, Feel.PART_WIDTH)
+	elif caught.face != null and caught.face.has("borders"):
+		var borders: PackedVector3Array = caught.face["borders"]
+		for i in range(0, borders.size() - 1, 2):
+			s.line(borders[i], borders[i + 1], colour, Feel.PART_WIDTH)
 
 
 static func _about(state: State, id: String) -> Array:
@@ -215,6 +231,16 @@ func show_live(drawing: Drawing, look: RefCounted, aim: Aim, warned: Array = [])
 	built["live"] += 1
 
 
+func show_picked(face: Variant) -> void:
+	## While a plane to draw on is picked: the flat face the hand is on (as in part_shapes.gd), or null.
+	clear_live()
+	if face != null:
+		var s := Strokes.new()
+		draw_of_part(s, Targets.Caught.of(face["at"], "face", face), SNAP)
+		s.put_in(_live)
+	built["live"] += 1
+
+
 func show_drag(state: State, moving: Dictionary, held: Dictionary) -> void:
 	## The points that go with the hand, and their lines.
 	var s := Strokes.new()
@@ -253,6 +279,8 @@ func _draw_next(s: Strokes, drawing: Drawing, next: Rules.Proposal, base: Varian
 	var rings := {}
 	if next.end_id != "" or next.caught != null:
 		rings[end] = true
+	if next.caught != null:
+		draw_of_part(s, next.caught, Color(SNAP, 0.8))
 	if next.off_point != null:
 		rings[G.vec(next.off_point)] = true
 	for h in next.holds:

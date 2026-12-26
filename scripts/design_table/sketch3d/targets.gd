@@ -13,7 +13,8 @@ class Part:
 	var points: Array = [] ## [{at, ref, kind}], kind "corner", "middle" (of a straight edge) or "centre" (of a round one)
 	var _pieces: Array = [] ## of the edges, once they were asked for
 	var edges: Array = [] ## [{a, b, ref}], straight ones
-	var faces: Array = [] ## [{at, normal, ref, outline}], flat ones; outline: the outer edge, corner by corner, empty when it has no end
+	var faces: Array = [] ## [{at, normal, ref, outline}], flat ones; outline: the outer edge, corner by corner, empty when it has no end; or
+	## with `covers`, (place on its plane) -> whether it is on the face
 
 	func add_point(kind: String, at: Variant, ref: Dictionary) -> void:
 		points.append({"at": G.from(at), "ref": ref, "kind": kind})
@@ -181,6 +182,8 @@ func on_piece(allowed: Callable, typed := NAN) -> Caught:
 
 static func covers(face: Dictionary, p: PackedFloat64Array) -> bool:
 	## Whether `p`, which is on the plane of the face, is inside its outline.
+	if face.has("covers"):
+		return face["covers"].call(p)
 	var outline: Array = face["outline"]
 	if outline.size() < 3:
 		return true
