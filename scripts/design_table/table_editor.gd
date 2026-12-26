@@ -70,6 +70,9 @@ const ON_FACE := 0.05 ## mm: a line or axis this near the plane of the face the 
 const ORIGIN_DIRECTIONS := {"x": Vector3(1, 0, 0), "y": Vector3(0, 1, 0), "z": Vector3(0, 0, 1)}
 const SIGNED_OPTIONS := ["mb_dx", "mb_dy", "mb_dz", "mb_rot_angle", "text_rot", "g_helix", "g_shift"] ## settings that may be negative or zero (a move along an axis, a helix hand)
 const NONNEGATIVE_OPTIONS := ["g_bore", "g_fillet", "g_backlash", "r_backlash", "r_backing", "b_bore", "b_spiral"] ## settings that may be zero (none) but not negative
+const REFIT_AT := 0.08 ## how much larger or smaller (a natural logarithm) the part gets before lines of a set thickness are made again, when the zoom rests...
+const REFIT_REST_MS := 120
+const REFIT_FAR := 0.4 ## ...and while it goes on
 const PICK_RANGE := 4.0 ## metres: how far the laser reaches onto the table
 const SNAP_RADIUS := 0.012 ## world metres around the laser in which a snap is taken
 const FONTS := ["Open Sans", "Roboto", "Lato", "Fira Sans", "Barlow", "PT Sans", "IBM Plex Serif", "IBM Plex Mono", "Space Mono", "Rajdhani"] ## the backend's bundled fonts (app/sketch/text_fonts.py FONT_ALLOWLIST)
@@ -86,7 +89,10 @@ var tools: Dictionary = FeatureTools.make_all() ## tool id -> features/feature_t
 var view: Node3D = null ## sketch_view.gd, a child of the table's copy
 var repick_point := "" ## a flagged reference point the user is choosing a replacement corner for ("" = not re-picking)
 var _repick_queue: Array = [] ## the flagged points still to do, in order
-var clip := SketchClip.new() ## clips the copy to the sketch window while a sketch is open (sketch_clip.gd)
+var clip := SketchClip.new() ## clips the copy to the sketch window while a sketch is open, and a part larger than the table to the table (sketch_clip.gd)
+var _scale_seen := 0.0 ## metres per mm (see _fit_to_view)
+var _scale_msec := 0
+var _scale_fitted := 0.0
 var markers: Node3D = null ## plane_markers.gd, a child of the table's copy
 var origin_axes: Node3D = null ## origin_axes.gd, a child of the copy: the part's origin and axes, shown when the Visibility drawer has them on
 var pad_leader: MeshInstance3D = null ## B2: the line from a dropped dimension's number pad to its frozen label
@@ -252,6 +258,7 @@ func on_seated() -> void:
 	sync_plane_markers()
 	highlight = FaceHighlight.new()
 	highlight.name = "EditHighlight"
+	highlight.close_up = true
 	table.add_child(highlight)
 	if api == null or not api.is_configured():
 		set_state("idle")
@@ -408,6 +415,7 @@ func _process(_delta: float) -> void:
 	hovering = false
 	if not table.is_open() or table.table_copy == null:
 		return
+	_fit_to_view()
 	var origin: Vector3 = table._right.global_position
 	var dir: Vector3 = -table._right.global_transform.basis.z.normalized()
 	match state:
@@ -447,6 +455,41 @@ func _process(_delta: float) -> void:
 		markers.set_hover("")
 
 
+func lit_box() -> Variant:
+	## A box round what is selected, in the part's mm, or null.
+	return highlight.lit_box(table.table_copy) if highlight != null and is_instance_valid(highlight) else null
+
+
+func _fit_to_view() -> void:
+	## What is drawn on the part beside itself keeps its size in the world however large the part is shown, and can only be pointed at where it is not cut off.
+	var scale: float = table.effective_scale()
+	if scale <= 0.0:
+		return
+	var cut = clip.box.seen_from(table.table_copy.global_transform) if clip.active and clip.box != null else null
+	if markers != null and is_instance_valid(markers):
+		markers.fit(scale, table.part_box().get_center() if cut == null else cut.middle())
+		markers.cut = cut
+	if origin_axes != null and is_instance_valid(origin_axes):
+		origin_axes.fit(scale)
+		origin_axes.cut = cut
+	var curves := [rest_sketches, sketch_picks, picks.profile_node].filter(func(n) -> bool: return is_instance_valid(n))
+	preview.fit(scale)
+	# Lines that are tubes are made again, so not in every frame of a zoom: when it rests, or has come far.
+	if scale != _scale_seen:
+		_scale_seen = scale
+		_scale_msec = Time.get_ticks_msec()
+	if _scale_fitted <= 0.0:
+		_scale_fitted = scale
+	var far := absf(log(scale / _scale_fitted))
+	if far > REFIT_FAR or (far > REFIT_AT and Time.get_ticks_msec() - _scale_msec > REFIT_REST_MS):
+		_scale_fitted = scale
+		for node in curves:
+			node.refit()
+		highlight.refit(table.table_copy)
+		table.ghost.refit()
+		clip.reconcile() # (what was made new is cut before it is drawn)
+
+
 func _claim(distance: float) -> bool:
 	## Takes the laser for the part / sheet, unless something else (the deck, a window) already has this frame.
 	var right: XRController3D = table._right
@@ -458,6 +501,8 @@ func _claim(distance: float) -> bool:
 
 
 func _copy_ray(origin: Vector3, dir: Vector3) -> Dictionary:
+	if clip.active and clip.box != null:
+		return LaserPick.ray_in(table.get_world_3d(), clip.box, origin, dir, PICK_RANGE, table.TABLE_LAYER)
 	return LaserPick.ray(table.get_world_3d(), origin, dir, PICK_RANGE, func(part: Node3D) -> int:
 		return LaserPick.HIT if part == table.table_copy else LaserPick.BLOCK, table.TABLE_LAYER)
 
@@ -1137,7 +1182,7 @@ func _entity_point(entity: Dictionary) -> Variant:
 	## Roughly where an entity is, in the world, for the leader line: the middle of its face / the part's centre for others (never fatal if unknown).
 	if table.table_copy == null:
 		return null
-	return table.table_copy.global_transform * table.part_box().get_center()
+	return table.sight.in_view(table.table_copy.global_transform * table.part_box().get_center())
 
 
 func _say_selection() -> void:
@@ -2067,6 +2112,7 @@ func _build_view() -> void:
 	var centre := SketchMath.to_sheet(aabb.get_center(), plane)
 	view = SketchView.new()
 	view.name = "SketchView"
+	view.set_meta(SketchClip.OWN, true)
 	copy.add_child(view)
 	view.setup(plane, table.sheet_window_m, centre, table.effective_scale(), table.tokens)
 	view.input_source = input_source
@@ -4121,6 +4167,7 @@ func end_sketch() -> void:
 	if view != null and is_instance_valid(view):
 		view.queue_free()
 	view = null
+	table.sight.sync() # (a part larger than the table goes from one cut to the other without a frame in between)
 	chosen_face = {}
 	chosen_plane = ""
 	_sheet_vertices.clear()

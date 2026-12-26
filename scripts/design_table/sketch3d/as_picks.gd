@@ -2,6 +2,7 @@ extends RefCounted
 ## The lines and points of a closed 3D sketch as the other tools of the table pick them: read from its row in the BUILD tree (which has the whole sketch in it), shaped
 ## like the curves of sketch_picks.gd and the corners of topology_pick.gd, each with the reference the server wants for it.
 
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
 const G := preload("res://scripts/design_table/sketch3d/geometry.gd")
 const State := preload("res://scripts/design_table/sketch3d/state.gd")
 const Bends := preload("res://scripts/design_table/sketch3d/bends.gd")
@@ -82,7 +83,10 @@ static func nearest_point(points: Array, part: Node3D, world_origin: Vector3, wo
 	## The one of `points` (points_of) nearest to the laser, within `reach` (world metres), with its `distance` along it, or {}.
 	var best := {}
 	var gap := reach
+	var cut: CutBox = CutBox.on(part)
 	for one in points:
+		if cut != null and not cut.contains(one["at"]):
+			continue
 		var at: Vector3 = part.global_transform * (one["at"] as Vector3)
 		var along := (at - world_origin).dot(world_dir)
 		var off := at.distance_to(world_origin + world_dir * along)

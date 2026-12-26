@@ -70,9 +70,9 @@ This page is what was decided and built, what the code turned out to say, and wh
      lost first: point at the corner of the part (or the hole's centre) it should follow and pull the trigger; the point is re-attached and keeps everything built on it.
      Then Done rebuilds the part.
    * **The part is clipped to the sketch window** while a sketch is open (`sketch_clip.gd`): the part's copy, its edge lines and its overlays are cut to a box, the
-     window's rectangle in the sketch plane and `SketchClip.DEPTH_M` (25 cm) either side of it, so zooming in to 200x does not fill the room. It is the section tool's
+     window's rectangle in the sketch plane and `SketchClip.DEPTH_M` (25 cm) either side of it, so zooming right in does not fill the room. It is the section tool's
      shader and global-uniform scheme (`shaders/clip_common.gdshaderinc`) with a per-material switch, so the arena's parts are never clipped; colours, view modes and
-     overlays work as before.
+     overlays work as before. With no 2D sketch open, a part larger than the table is cut the same way, at a box over the slab: see "Any size" below.
    * **The origin** is the backend's real origin point (read when the sketch opens; the backend makes it lazily). It is drawn as a bigger
      yellow marker and **snaps** like any point (kind "origin"): a line can start on it, a circle can be centred on it, a point can be made
      coincident to it, and a dimension can start or end at it. It can be selected and constrained but never deleted.
@@ -140,19 +140,28 @@ This page is what was decided and built, what the code turned out to say, and wh
    the arena's scale are never touched):
    * **Grip** the part (one hand) to **move** it; it follows your hand 1:1 (through the same steadiness filter as an arena part).
    * **Grip it with both hands** to **turn and scale** it: it moves with the midpoint between your hands, turns as the line between
-     them swings, and grows or shrinks as you spread or close them (0.4x to 3x its fitted size, or the Settings limit 2 / 3 / 5 / 8x). The second hand may grip anywhere
+     them swings, and grows or shrinks as you spread or close them, to any size ("Any size" below). The second hand may grip anywhere
      over the table. Letting go of one hand carries on one-handed without a jump.
    * **One hand can turn it too, behind a modifier:** grip with the **left** hand and press the left stick: the part turns with your wrist, about your
      hand. (The right stick click is the world-scale pad, so the right hand has no such modifier.)
    * **With a sketch open** the sketch **window** stays where it is and the grips slide the part under it (**Part: Locked** on the deck, the default): one
-     hand on the sheet **slides** the part (and its sketch) along the sketch plane, two hands **zoom** it about the point between them, from 1/50 to 200x. The part
-     keeps its tilt, the stick does not spin or tip it, letting go beyond the slab holds the part back over the slab (that would end the sketch), and a grip
+     hand on the sheet **slides** the part (and its sketch) along the sketch plane, two hands **zoom** it about the point between them, to any size. The part
+     keeps its tilt, the stick does not spin or tip it, letting go beyond the slab does not send the part away (that would end the sketch), and a grip
      anywhere on the sheet, not only near the part, takes it. The drawing is clipped to the window. **Fit** slides and zooms the part so the sketch fills most
-     of the window. **Part: Free** gives the grips and the stick their ordinary part handling (move, turn, scale anywhere).
+     of the window; without a 2D sketch the open 3D sketch, else what is selected, else the whole part fills most of the room over the slab. **Part: Free** gives the grips and the stick their ordinary part handling (move, turn, scale anywhere).
    * The **right stick** spins it about the slab's up axis (left/right) and tips it (up/down); **A** pulls it nearer to your hand
      and **B** pushes it farther, never off the slab or through it.
    * **Reset** (deck) puts it back in the middle of the slab at its fitted size, with the sketch plane flat (or the way it went on, before
      a plane is chosen).
+   * **Any size** (`table_sight.gd`, `cut_box.gd`, `part_lines.gd`): from the whole part 3 cm long (with a sketch open smaller still, for a sketch of metres) to 25 cm for one mm. A part that
+     does not fit is **cut off at the table's edges** and at `view_height` (50 cm) above the slab, with everything that is drawn on it: edge lines, highlights, planes, axes, sketches at rest and an
+     open 3D sketch. It is the sketch window's mechanism with another box; a cut has a soft blue edge. What is cut off can not be pointed at, picked or snapped to, and the laser goes through it.
+     A part that fits is not cut. The **stick**, **A** and **B** go by the part's middle while that is over the slab, else by the spot of the part (or of the open sketch) nearest to the middle of
+     what is in view; it stays the same for as long as the stick or the button is held. **While it is larger than the table it only slides:** it leaves by **To arena**, and when you let go with nothing of
+     it in view it comes back just far enough (so does a part that fits, when a sketch or a zoom left its middle off the slab: only a part that was over the slab is carried off). A feature that changes the part's size leaves it where and as large as it is, and a 2D sketch opens at what you were looking at (or at its own
+     drawing). Planes' squares, axes, names and lit edges keep their size in the world.
+     **How far numbers go:** single precision makes the end of a part of 10 m shake by at most 0.04 mm at 1 cm for one mm, 0.2 mm at 5 cm, 0.3 mm at 10 cm (about a pixel of the headset at half a
+     metre, so from there on it may be seen) and 0.8 mm at 25 cm; in proportion for a shorter part (`tests/table_sight_logic.gd` measures it).
    The sketch, plane squares and drawing are children of the part, so they move, turn and scale with it (the sketch window alone stays put).
    **How you know the table has the controls:** it is automatic, with no button. The table is **engaged** while a hand grips the part or
    the right laser is on the part or its sketch sheet (not on the deck). Then the slab's frame **glows brighter**, a **TABLE ACTIVE** chip
@@ -161,7 +170,7 @@ This page is what was decided and built, what the code turned out to say, and wh
    or spin a selected arena part. It is the same rule that makes the stick scroll a window while the laser is on it.
 8. **Leave the table:**
    * **Let go over the slab:** it stays on the table.
-   * **Carry it off the slab and let go:** the real part goes back to the arena **where you let go**, at the arena's scale and in the
+   * **Carry it off the slab and let go** (a part that fits on the table)**:** the real part goes back to the arena **where you let go**, at the arena's scale and in the
      orientation it had when it went on, or, with the tablet's Table page set to **As turned**, in the turn you gave it on the table (a normal move: undoable, saved). While you carry it past the slab the frame turns **amber**
      and the status line says letting go will send it back. A part held by enforced mates goes back where it came from instead.
    * **To arena** (deck): the real part goes back **exactly where it came from**, nothing moved.

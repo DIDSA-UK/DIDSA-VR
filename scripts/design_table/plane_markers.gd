@@ -7,20 +7,28 @@ extends Node3D
 
 const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
 
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
+
+const SIDE := Vector2(0.20, 0.60) ## world metres a square is at least and at most (at the fitted size it is about 0.4)
 const COLOURS := {"XY": Color(0.35, 0.55, 1.0), "XZ": Color(0.40, 0.90, 0.50), "YZ": Color(1.0, 0.45, 0.45)}
 const IDLE_ALPHA := 0.13
 const HOT_ALPHA := 0.42
 
-var extent := 100.0 ## mm, each square's side
+var extent := 100.0 ## mm, each square's side: when the part has its fitted size, and as long as that is within SIDE
+var side := 100.0 ## mm, as it is now
+var cut: CutBox = null ## what the part is cut off at (in its mm), or null: a square can not be pointed at beyond it
 var hovered := ""
 var chosen := ""
 var ghost := "" ## see set_ghost
 
 var _quads := {}
 var _materials := {}
-var _centres := {} ## plane name -> the square's middle in the part's frame
+var _homes := {} ## plane name -> the square's middle in the part's frame, for the whole part
+var _centres := {} ## the same as it is now: a square that is smaller than its `extent` goes along to where the part is looked at
 var _scale_m_per_mm := 0.003
 var _part_centre := Vector3.ZERO
+var _looked_at := Vector3.INF
+const LABEL_PIXEL := 0.0004 ## metres
 var _custom := {} ## key ("plane:<feature id>") -> basis: the planes the user made with Create Plane, offered like the three fixed ones
 const GHOST_COLOUR := Color(1.0, 0.62, 0.22, 0.2) ## face_highlight.gd's second pick colour, as see-through as table_ghost.gd's faces
 const CUSTOM_COLOUR := Color(1.0, 0.82, 0.30)
@@ -35,6 +43,7 @@ var _fixed_hidden := false ## the user switched the reference planes off: not ev
 
 func setup(p_extent: float, part_centre: Vector3, scale_m_per_mm: float) -> void:
 	extent = p_extent
+	side = p_extent
 	_part_centre = part_centre
 	_scale_m_per_mm = maxf(scale_m_per_mm, 0.000001)
 	for name in SketchMath.FIXED:
@@ -42,6 +51,7 @@ func setup(p_extent: float, part_centre: Vector3, scale_m_per_mm: float) -> void
 		# Centre each square on the part: its middle projected onto the plane.
 		var centre: Vector3 = part_centre - (b["n"] as Vector3) * (part_centre - (b["origin"] as Vector3)).dot(b["n"])
 		_centres[name] = centre
+		_homes[name] = centre
 		var node := MeshInstance3D.new()
 		node.name = "Plane" + name
 		var quad := QuadMesh.new()
@@ -58,7 +68,7 @@ func setup(p_extent: float, part_centre: Vector3, scale_m_per_mm: float) -> void
 		var label := Label3D.new()
 		label.text = name
 		label.font_size = 40
-		label.pixel_size = 0.0004 / _scale_m_per_mm
+		label.pixel_size = LABEL_PIXEL / _scale_m_per_mm
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		label.no_depth_test = true
 		label.outline_size = 8
@@ -70,12 +80,34 @@ func setup(p_extent: float, part_centre: Vector3, scale_m_per_mm: float) -> void
 	_restyle()
 
 
+func fit(scale_m_per_mm: float, looked_at: Vector3) -> void:
+	## The part is this large now, and `looked_at` (in its frame) is the middle of what is seen of it. The squares and their names keep to a size one can use.
+	var now := clampf(extent, SIDE.x / scale_m_per_mm, SIDE.y / scale_m_per_mm)
+	if is_equal_approx(now, side) and is_equal_approx(scale_m_per_mm, _scale_m_per_mm) and (now >= extent or looked_at.distance_to(_looked_at) < 0.01 * now):
+		return
+	_scale_m_per_mm = scale_m_per_mm
+	_looked_at = looked_at
+	side = now
+	for name in _quads:
+		var b := _basis_of(name)
+		var home: Vector3 = _homes[name]
+		var room := maxf(extent - side, 0.0) * 0.5 # it stays on the square it was
+		var off: Vector3 = looked_at - home
+		_centres[name] = home + (b["x"] as Vector3) * clampf(off.dot(b["x"]), -room, room) + (b["y"] as Vector3) * clampf(off.dot(b["y"]), -room, room)
+		var node: MeshInstance3D = _quads[name]
+		(node.mesh as QuadMesh).size = Vector2(side, side)
+		node.position = _centres[name]
+		var label: Label3D = node.get_child(0)
+		label.pixel_size = LABEL_PIXEL / scale_m_per_mm
+		label.position = Vector3(side * 0.42, side * 0.42, 0.0)
+
+
 func intersect(origin_local: Vector3, dir_local: Vector3) -> Dictionary:
 	## The nearest plane square the ray meets, in the part's frame: {plane, t, point} or {} (t in part-mm along dir_local,
 	## so only comparable between planes of this ray).
 	var best := {}
 	var best_t := INF
-	var half := extent * 0.5
+	var half := side * 0.5
 	for name in _plane_names():
 		if not shows(name):
 			continue # a square the user hid cannot be pointed at either
@@ -88,7 +120,7 @@ func intersect(origin_local: Vector3, dir_local: Vector3) -> Dictionary:
 			continue
 		var point: Vector3 = origin_local + dir_local * t
 		var rel: Vector3 = point - (_centres[name] as Vector3)
-		if absf(rel.dot(b["x"])) <= half and absf(rel.dot(b["y"])) <= half:
+		if absf(rel.dot(b["x"])) <= half and absf(rel.dot(b["y"])) <= half and (cut == null or cut.contains(point)):
 			best_t = t
 			best = {"plane": name, "t": t, "point": point}
 	return best
@@ -97,14 +129,14 @@ func intersect(origin_local: Vector3, dir_local: Vector3) -> Dictionary:
 func nearest(point_local: Vector3, within: float) -> Dictionary:
 	## The nearest plane square within `within` mm of a place in the part's frame, as `intersect` gives it: for the tip of the controller.
 	var best := {}
-	var half := extent * 0.5
+	var half := side * 0.5
 	for name in _plane_names():
 		if not shows(name):
 			continue
 		var b: Dictionary = _basis_of(name)
 		var off: float = (point_local - (b["origin"] as Vector3)).dot(b["n"])
 		var rel: Vector3 = point_local - (_centres[name] as Vector3)
-		if absf(off) < within and absf(rel.dot(b["x"])) <= half and absf(rel.dot(b["y"])) <= half:
+		if absf(off) < within and absf(rel.dot(b["x"])) <= half and absf(rel.dot(b["y"])) <= half and (cut == null or cut.contains(point_local - (b["n"] as Vector3) * off)):
 			within = absf(off)
 			best = {"plane": name, "t": within, "point": point_local - (b["n"] as Vector3) * off}
 	return best
@@ -112,7 +144,7 @@ func nearest(point_local: Vector3, within: float) -> Dictionary:
 
 func shown_boxes() -> Array:
 	## An AABB, in the part's frame, around each square that can be pointed at.
-	var half := extent * 0.5
+	var half := side * 0.5
 	return _plane_names().filter(shows).map(func(name: String) -> AABB:
 		var b: Dictionary = _basis_of(name)
 		var across: Vector3 = (b["x"] as Vector3).abs() * half + (b["y"] as Vector3).abs() * half
@@ -140,6 +172,7 @@ func clear_custom() -> void:
 			_quads.erase(key)
 			_materials.erase(key)
 			_centres.erase(key)
+			_homes.erase(key)
 	_custom.clear()
 	_rest_custom.clear()
 	if hovered.begins_with("plane:"):
@@ -155,6 +188,7 @@ func add_plane(key: String, basis: Dictionary, label_text: String) -> void:
 	_custom[key] = basis
 	var centre: Vector3 = _part_centre - (basis["n"] as Vector3) * (_part_centre - (basis["origin"] as Vector3)).dot(basis["n"])
 	_centres[key] = centre
+	_homes[key] = centre
 	var node := MeshInstance3D.new()
 	node.name = "Plane_" + key.replace(":", "_")
 	var quad := QuadMesh.new()
@@ -170,7 +204,7 @@ func add_plane(key: String, basis: Dictionary, label_text: String) -> void:
 	var label := Label3D.new()
 	label.text = label_text
 	label.font_size = 40
-	label.pixel_size = 0.0004 / _scale_m_per_mm
+	label.pixel_size = LABEL_PIXEL / _scale_m_per_mm
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.outline_size = 8
@@ -179,6 +213,8 @@ func add_plane(key: String, basis: Dictionary, label_text: String) -> void:
 	node.add_child(label)
 	_quads[key] = node
 	_materials[key] = mat
+	_looked_at = Vector3.INF # (the next `fit` gives it its size)
+	side = 0.0 if side != extent else side
 	_restyle()
 	_apply_visibility()
 

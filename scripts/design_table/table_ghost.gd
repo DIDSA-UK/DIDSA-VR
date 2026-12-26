@@ -19,6 +19,7 @@ const STATES := ["pick_plane", "idle"] ## a tool that picks on the part, or an o
 
 var _table
 var _nodes: Array = []
+var _lines := PackedVector3Array() ## what the see-through lines go along, as pairs of ends
 var _signature := ""
 var _rolled := {} ## the rolled-back part with nothing hidden, as _source() gives it (empty until it is here)
 var _rolled_path := "" ## what _rolled is (being) read for
@@ -186,9 +187,21 @@ func _add_bodies(copy: MeshInstance3D, source: Dictionary, feature_id: String, o
 		_add_lines(copy, points)
 
 
-func _add_lines(copy: MeshInstance3D, points: PackedVector3Array) -> void:
+func refit() -> void:
+	## The part was scaled: the lines are made again as thick as they were.
+	for n in nodes():
+		if str(n.name).begins_with("HiddenLines"):
+			n.mesh = _tubes(_table.table_copy, _lines)
+
+
+static func _tubes(copy: MeshInstance3D, points: PackedVector3Array) -> ArrayMesh:
 	var scale_x: float = maxf(copy.global_transform.basis.get_scale().x, 0.000001)
-	var mesh := FaceHighlight.tube_mesh(points, FaceHighlight.EDGE_RADIUS * 0.6 / scale_x) # (thinner than a picked edge: a whole outline is a lot of them)
+	return FaceHighlight.tube_mesh(points, FaceHighlight.EDGE_RADIUS * 0.6 / scale_x) # (thinner than a picked edge: a whole outline is a lot of them)
+
+
+func _add_lines(copy: MeshInstance3D, points: PackedVector3Array) -> void:
+	_lines = points
+	var mesh := _tubes(copy, points)
 	if mesh != null:
 		_attach(copy, "HiddenLines", mesh, _line_material)
 

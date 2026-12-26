@@ -34,7 +34,6 @@ var view_render_mode: int = 0 ## 0 shaded, 1 shaded + edges, 2 wireframe (view_m
 var table_keep_turn: bool = false ## a part sent back to the arena keeps the turn it has on the design table (false: its original orientation)
 var table_sheet_front: bool = true ## the sketch sheet hinged at the slab's front edge, tilted back (false: floating at the slab's middle at 60 degrees, as before T4)
 var table_sheet_lean: int = 15 ## degrees the front-hinged sheet leans back from vertical: 10, 15 or 25
-var table_max_scale: float = 3.0 ## the biggest the part may be scaled to on the table (8x while a sketch is open regardless)
 var table_slab_size: Vector2 = Vector2.ZERO ## the design table's slab as the user last dragged it (zero = never changed)
 var wheel_enabled: bool = true ## the tool wheel (right trigger + grip)
 var wheel_size: int = 1 ## index into tool_wheel.gd's SIZE_SCALES (Small / Normal / Large)
@@ -93,7 +92,6 @@ func load_from_disk() -> void:
 	world_sketches = clampi(int(config.get_value("appearance", "world_sketches", world_sketches)), 0, 2)
 	fx_enabled = bool(config.get_value("appearance", "effects", fx_enabled))
 	table_keep_turn = bool(config.get_value("table", "keep_turn", table_keep_turn))
-	table_max_scale = clampf(float(config.get_value("table", "max_scale", table_max_scale)), 1.5, 8.0)
 	table_sheet_front = bool(config.get_value("table", "sheet_front", table_sheet_front))
 	table_sheet_lean = clampi(int(config.get_value("table", "sheet_lean", table_sheet_lean)), 5, 45)
 	table_slab_size = Vector2(float(config.get_value("table", "slab_w", 0.0)), float(config.get_value("table", "slab_d", 0.0)))
@@ -134,7 +132,6 @@ func save_to_disk() -> void:
 	config.set_value("appearance", "world_sketches", world_sketches)
 	config.set_value("appearance", "effects", fx_enabled)
 	config.set_value("table", "keep_turn", table_keep_turn)
-	config.set_value("table", "max_scale", table_max_scale)
 	config.set_value("table", "sheet_front", table_sheet_front)
 	config.set_value("table", "sheet_lean", table_sheet_lean)
 	config.set_value("table", "slab_w", table_slab_size.x)
@@ -200,11 +197,6 @@ func set_table_keep_turn(on: bool) -> void:
 func set_table_sheet(front: bool, lean: int) -> void:
 	table_sheet_front = front
 	table_sheet_lean = clampi(lean, 5, 45)
-	save_to_disk()
-
-
-func set_table_max_scale(value: float) -> void:
-	table_max_scale = clampf(value, 1.5, 8.0)
 	save_to_disk()
 
 

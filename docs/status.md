@@ -576,6 +576,14 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Not verified:** a headset: how easily the laser takes a thin line in front of a body.
 - **Open:** a 3D point as a 2D sketch's origin (the table picks no origin); a Plane's points and a Revolve's axis can't be changed after they are made, as in 2D.
 
+## 2026-12-26: any size on the design table (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G5)
+
+- **Built:** the part can be made as large or small as wanted; what does not fit is cut off at the table's edges, and turning, moving and letting go go by what is in view (`table_sight.gd`; "Any size" in `design-table.md`). **Fit** works
+  without a sketch. The setting for the largest zoom is gone.
+- **Verified:** headless (`table_sight_logic`, `table_zoom`), pictures under software GL (`table_zoom_render`: 62 ms for a picture of 1500 x 1000 of a whole beam, 74 ms large and cut). A cut part of 100,000 triangles costs 0.1 ms of script
+  a frame and 24 ms once, on this container's CPU.
+- **Not verified:** a headset: whether 50 cm above the slab suits a standing user, the soft edge of a cut, the shake of a part of 10 m above 10 cm for one mm, and the time on a Quest.
+
 ## 2026-12-26: Parts with only sketches in the world (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G4)
 
 - **Built:** `scripts/world_sketches.gd` and its shader: a part without a body stands in the world as its lines and is gripped by them; a switch for which sketches show, and Show / Hide sketches for one part; the table gives such a part back without a question. How it works: `design-table.md`, "Sketches in the world". Needs DIDSA-CAD PR 582 (`glb.sketches`); with an older server all is as before.

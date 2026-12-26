@@ -435,7 +435,7 @@ class _Rules:
 					if q <= G.SAME_PLACE:
 						continue
 					var off := absf(q - by) * seen / aim.reach_at(G.along(b, unit, q))
-					if off < near - 1e-9:
+					if off < near - 1e-9 and aim.sees(p):
 						near = off
 						to = q
 						levels.fill(null)
@@ -459,7 +459,7 @@ class _Rules:
 			for id in places:
 				var q: float = (places[id][k] - b[k]) * unit[k]
 				var off := absf(q - by) * seen / reach
-				if off < near - 1e-9:
+				if off < near - 1e-9 and aim.sees(places[id]):
 					near = off
 					to = q
 					levels[k] = Kept.hold(id)

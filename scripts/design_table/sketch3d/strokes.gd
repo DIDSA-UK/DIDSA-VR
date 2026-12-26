@@ -4,6 +4,7 @@ extends RefCounted
 
 const SHADER := preload("res://shaders/sketch3d_strokes.gdshader")
 const Feel := preload("res://scripts/design_table/sketch3d/feel.gd")
+const ClipGlobals := preload("res://scripts/clip_globals.gd")
 const FORMAT := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
 
@@ -17,6 +18,7 @@ var _indices := PackedInt32Array()
 
 static func material(behind := true, priority := 2, lift := 0.0) -> ShaderMaterial:
 	## `behind`: what is behind the part shows through it, fainter. `lift`: metres towards the eye, for what lies over something else at the same place.
+	ClipGlobals.ensure()
 	var m := ShaderMaterial.new()
 	m.shader = SHADER
 	m.render_priority = priority

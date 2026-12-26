@@ -386,6 +386,7 @@ func hover() -> void:
 	var holds: bool = right.get_meta("table_part_held", false)
 	var before := _pointing
 	_pointing = false
+	hand.cut = editor.clip.box if editor.clip.active else null
 	if not on_panel and not busy:
 		var at := right.global_transform
 		if holds:
@@ -473,6 +474,14 @@ func _reach_box() -> AABB:
 		if base != null:
 			_box = _box.expand(G.vec(base))
 	return _box
+
+
+func drawn_box() -> Variant:
+	## A box round what is drawn, in mm, or null while there is nothing.
+	var box: Variant = null
+	for at in session.drawing.state.drawn_places():
+		box = AABB(at, Vector3.ZERO) if box == null else box.expand(at)
+	return box
 
 
 func _squares() -> Array:
@@ -590,7 +599,8 @@ func _draw_live() -> void:
 func _distance_to(at: Variant) -> float:
 	## How long the laser is drawn, in the world: to what it is on, else to the depth of the sketch's middle.
 	var aim := session.aim
-	return maxf(aim.depth_of(G.from(_box.get_center()) if at == null else at), 0.0) * view.mm
+	var middle := _box.get_center() if aim.cut == null else aim.cut.middle()
+	return maxf(aim.depth_of(G.from(middle) if at == null else at), 0.0) * view.mm
 
 
 func _say() -> void:

@@ -4,6 +4,7 @@ extends Node3D
 ## What to draw is told by table_sketch.gd; the look of it is the 2D sketch's (sketch_view.gd), with the axes' own colours for the lines that run along them.
 
 const G := preload("res://scripts/design_table/sketch3d/geometry.gd")
+const SketchClip := preload("res://scripts/design_table/sketch_clip.gd")
 const Aim := preload("res://scripts/design_table/sketch3d/aim.gd")
 const State := preload("res://scripts/design_table/sketch3d/state.gd")
 const Drawing := preload("res://scripts/design_table/sketch3d/drawing.gd")
@@ -68,6 +69,8 @@ func setup(with_tokens: Resource) -> void:
 	_off = _label("OffPlane", Feel.MARK_FONT, SNAP)
 	_says = _label("Says", Feel.SAYS_FONT, INK)
 	_keeps = _label("Keeps", Feel.KEEPS_FONT, View2D.CONSTRAINT_GLYPH_COLOUR)
+	for words in [_says, _keeps]:
+		words.set_meta(SketchClip.WHOLE, true) # (the words at the hand)
 	for k in 3:
 		_axes.append(_label("Axis" + G.AXIS_NAMES[k], Feel.MARK_FONT, axis_colour(k)))
 		_axes[k].text = G.AXIS_NAMES[k]
@@ -456,6 +459,8 @@ func note_at(aim: Aim, slack: float) -> String:
 			continue
 		var centre := G.along(n.at, aim.up, _above(n) / mm)
 		var d := aim.from_point(centre)
+		if not aim.sees(centre):
+			continue
 		if aim.is_tip and absf(G.dot(d, aim.direction)) > 2.0 * aim.at0:
 			continue
 		var x := absf(G.dot(d, aim.right)) * mm

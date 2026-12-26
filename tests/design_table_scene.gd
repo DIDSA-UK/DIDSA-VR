@@ -230,7 +230,7 @@ func _initialize() -> void:
 	r.global_position = table.to_global(c + Vector3(3.0, 0.0, 0.0)) # far beyond any sane spread
 	await process_frame
 	await process_frame
-	print("SMOKE scale is clamped (at most 3x fitted): ", table.user_scale <= 3.0 + 0.0001)
+	print("SMOKE hands far apart make the part far larger than the table: it goes past three times its fitted size, up to a quarter of a metre for one mm: ", table.user_scale > 3.5 and table.effective_scale() <= 0.25 * 1.0001 and table.sight.large)
 	l.global_position = table.to_global(c + Vector3(-0.10, 0.0, 0.0)) # hands back over the slab
 	r.global_position = table.to_global(c + Vector3(0.10, 0.0, 0.0))
 	await process_frame

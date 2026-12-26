@@ -25,5 +25,5 @@ void fragment() {
 	if (clipped(world_pos)) {
 		discard;
 	}
-	ALBEDO = line_color.rgb;
+	ALBEDO = mix(line_color.rgb, CUT_COLOUR, cut_glow(world_pos));
 }

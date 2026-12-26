@@ -29,6 +29,14 @@ static func segments_of(row: Dictionary) -> PackedVector3Array:
 	return out
 
 
+func places() -> PackedVector3Array:
+	## The lines that are drawn, as pairs of ends.
+	var out := PackedVector3Array()
+	for one in lines:
+		out.append_array(one["points"])
+	return out
+
+
 func show_rows(features: Array, hidden: Array, open_id: String) -> void:
 	var rows := features.filter(func(f: Dictionary) -> bool: return f.get("type") == AsPicks.TYPE and str(f["id"]) != open_id and not hidden.has(str(f["id"])))
 	# (the rows are read again as a whole, so the same sketch comes as another dictionary: they are compared by what is in them)

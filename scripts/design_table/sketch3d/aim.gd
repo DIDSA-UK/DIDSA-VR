@@ -7,6 +7,7 @@ extends RefCounted
 ##
 ## Everything is in the sketch's own mm, so the caller scales the hand by how large the part is shown.
 
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
 const G := preload("res://scripts/design_table/sketch3d/geometry.gd")
 
 ## How near is near enough, as shares of a reach (16 pixels in the app).
@@ -29,6 +30,7 @@ var right: PackedFloat64Array ## the user's right and up, made square to `direct
 var up: PackedFloat64Array
 var at0 := 1.0 ## the reach at the origin, in mm, and how much it grows for each mm of depth
 var per_mm := 0.0
+var cut: CutBox = null ## what is outside it is cut off, and can not be caught (VR only: the app shows everything). In the sketch's mm; null for no box
 
 var _o: Vector3
 var _d: Vector3
@@ -64,7 +66,13 @@ static func _make(tipped: bool, from: Variant, towards: Variant, to_right: Varia
 
 func moved_by(by: PackedFloat64Array) -> RefCounted:
 	## The same aim from somewhere else.
-	return _make(is_tip, G.add(origin, by), direction, right, up, at0, per_mm)
+	var a := _make(is_tip, G.add(origin, by), direction, right, up, at0, per_mm)
+	a.cut = cut
+	return a
+
+
+func sees(p: PackedFloat64Array) -> bool:
+	return cut == null or cut.contains(G.vec(p))
 
 
 func depth_of(p: PackedFloat64Array) -> float:

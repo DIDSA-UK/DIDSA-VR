@@ -98,6 +98,7 @@ const COPIED_METAS := ["occurrence_id", "owner_part_id", "face_ids", "body_ids",
 @export var lift_reach: float = 0.06 ## metres beyond the seated part's sphere that a grip still catches it
 @export var drop_floor: float = -0.05 ## drop zone, metres above the slab
 @export var drop_ceiling: float = 0.60
+@export var view_height: float = 0.50 ## metres above the slab up to which a part larger than the table is shown: about at the eyes of whoever stands at it
 @export var max_point_distance: float = 2.0
 @export var click_action: String = "trigger_click"
 @export var grab_action: String = "grip_click"
@@ -126,7 +127,6 @@ var mate_drift: Dictionary = {} ## mate id -> [references] whose face is no long
 
 var active_tool := ""
 var keep_turn_on_return := false ## a part sent back to the arena keeps the turn it has on the table (default: its original orientation)
-var max_scale_setting := 3.0 ## the biggest everyday scale of the part on the table (Settings; a sketch always allows more)
 const DECK_MIN_WIDTH := 0.60 ## metres: the tool deck is as wide as the slab, between these two
 const DECK_MAX_WIDTH := 1.00
 var part_locked := true ## while a sketch is open: the part keeps the sketch tilt (two hands move and scale only, the stick leaves it alone); false = free to turn
@@ -139,6 +139,7 @@ var window_anchor := Vector3.ZERO ## console frame: the spot on the sketch plane
 var user_scale := 1.0 ## how much bigger / smaller than fitted the part has been made with two hands (the pivot carries it; fit_scale does not change)
 var ghost := preload("res://scripts/design_table/table_ghost.gd").new() ## what is selected on the Build tab and hidden, drawn see-through
 var build ## table_build.gd: the Build tree of the part on the table (the tree window's Build tab is its view)
+var sight = preload("res://scripts/design_table/table_sight.gd").new() ## what of the part is in view: a part larger than the table is cut off at its edges
 var manip ## table_manip.gd: gripping, turning, scaling and nudging the part, and whether the table is engaged
 var world_preview ## table_preview.gd: the seated part's place in the world shown as a ghost or a preview while it is on the table
 
@@ -171,6 +172,7 @@ var _leave_cue := false ## drawn: the frame turns amber because letting go here 
 var _seat_pivot_basis := Basis.IDENTITY ## the part's orientation on the table when it was put there (what Reset goes back to before a sketch plane is chosen)
 var _last_suppressed := 0 ## mates the last Enforce suppressed because the edit changed their face
 var _orient_tween: Tween = null
+var _pose_to := {} ## the pose it goes to
 var _new_part_busy := false
 var drawer: Node3D ## selection_drawer.gd: the selection drawer at the front of the slab (T6)
 var start_buttons: Node3D ## start_buttons.gd: "New part" / "Open part..." floating over an empty table (T2); null until the table is set up
@@ -263,6 +265,7 @@ func setup(left: XRController3D, right: XRController3D, camera: XRCamera3D, main
 	resizer.setup(self)
 	manip = TableManip.new()
 	manip.setup(self)
+	sight.setup(self)
 	world_preview = TablePreview.new()
 	add_child(world_preview)
 	world_preview.setup(self)
@@ -509,7 +512,6 @@ func _apply_deck_width() -> void:
 func apply_settings(settings) -> void:
 	## main.gd, once everything exists: what the user chose last time.
 	keep_turn_on_return = settings.table_keep_turn
-	max_scale_setting = settings.table_max_scale
 	sketch_sheet_front = settings.table_sheet_front
 	sketch_lean_back_degrees = float(settings.table_sheet_lean)
 	var saved: Vector2 = settings.table_slab_size
@@ -653,6 +655,7 @@ func _process(delta: float) -> void:
 	resizer.process()
 	_update_drop_ring()
 	manip.process(delta)
+	sight.sync()
 	_gate_rendering(delta)
 
 
@@ -823,6 +826,7 @@ func _give_copy_collider() -> void:
 		if child is StaticBody3D:
 			(child as StaticBody3D).collision_layer = TABLE_LAYER
 			(child as StaticBody3D).collision_mask = 0
+			((child.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D).backface_collision = true # (a part that is cut open shows its inside)
 
 
 func apply_view_mode() -> void:
@@ -867,29 +871,55 @@ func sketch_locked() -> bool:
 	return part_locked and editing_sketch()
 
 
-func max_user_scale() -> float:
-	## The biggest the part may be scaled to: much higher while sketching (zooming right in on the sketch under the window).
-	return maxf(TablePose.SKETCH_MAX_SCALE, max_scale_setting) if sketch_open() else max_scale_setting
-
-
-func min_user_scale() -> float:
-	## The smallest: much lower while sketching (panning out to a huge sketch).
-	return TablePose.SKETCH_MIN_SCALE if sketch_open() else TablePose.MIN_SCALE
+func scale_limits() -> Vector2:
+	## The smallest and the largest the part may be scaled to, as multiples of its fitted size.
+	return TablePose.scale_limits(fit_scale, sight.content_box().size.length(), sketch_open() or is_blank())
 
 
 func fit_sketch() -> void:
-	## The Fit button: the part goes back to the sketch tilt and is scaled and slid so the sketch (or, with nothing drawn yet, the part)
-	## fills most of the sketch window.
-	if pivot == null or not editing_sketch() or editor.view == null:
+	## The Fit button. A 2D sketch: the part goes back to the sketch tilt and is scaled and slid so the sketch (or, with nothing drawn yet, the part)
+	## fills most of the sketch window. A 3D sketch, else what is selected, else the part: that fills most of the box over the slab, as the part is turned.
+	if pivot == null:
+		return
+	if not editing_sketch():
+		_fit_in_box()
+		return
+	if editor.view == null:
 		return
 	var bounds: Rect2 = editor.sketch_bounds()
-	var scale: float = TablePose.fit_scale(bounds.size, sheet_window_m, 0.8, fit_scale, max_user_scale(), min_user_scale())
+	var limits := scale_limits()
+	var scale: float = TablePose.fit_scale(bounds.size, sheet_window_m, 0.8, fit_scale, limits.y, limits.x)
 	var rotation := sketch_rotation(editor.session.plane)
 	var basis := rotation.orthonormalized() * scale
 	var centre_in_pivot: Vector3 = table_copy.transform * SketchMath.from_sheet(bounds.get_center(), editor.session.plane)
 	_animate_pose(rotation, window_anchor - basis * centre_in_pivot, scale)
 	set_status("Sketch fitted to the window.")
 	UiFeedback.haptic(_right, "confirm")
+
+
+func _fit_in_box() -> void:
+	var around: AABB = sight.content_box()
+	var said := "The part fitted to the table."
+	if editor.sketch3d.is_open():
+		var drawn: Variant = editor.sketch3d.drawn_box()
+		if drawn != null:
+			around = drawn
+			said = "Sketch fitted to the table."
+	else:
+		var lit: Variant = editor.lit_box()
+		if lit != null:
+			around = lit
+			said = "The selection fitted to the table."
+	var pose: Dictionary = sight.fit_pose(around)
+	_animate_pose(pose["rotation"], pose["centre"], pose["scale"])
+	set_status(said)
+	UiFeedback.haptic(_right, "confirm")
+
+
+func move_by(shift: Vector3) -> void:
+	## The part slides by this much (console frame), as it is turned and as large as it is.
+	if pivot != null and shift.length() > 1e-5:
+		_animate_pose(pivot.basis.orthonormalized(), pivot.position + shift, user_scale)
 
 
 func pin_sketch_plane() -> void:
@@ -1340,6 +1370,13 @@ func orient_to_plane(plane: Dictionary) -> void:
 		return
 	var at := pivot.position
 	at.y = maxf(at.y, sketch_hover_height)
+	if sight.large: # its middle may be metres away: what was looked at comes to the middle of the window
+		at = sheet_centre() if sketch_sheet_front else Vector3(0.0, sketch_hover_height, 0.0)
+		window_anchor_normal = (sketch_rotation(plane).orthonormalized() * (table_copy.basis * (plane["n"] as Vector3))).normalized()
+		window_anchor = at
+		at = TablePose.centre_about(at, table_copy.transform * sight.opening_spot(), sketch_rotation(plane).orthonormalized(), user_scale)
+		_animate_pose(sketch_rotation(plane), at, user_scale)
+		return
 	if sketch_sheet_front:
 		at = _slide_plane_to_sheet(sketch_rotation(plane), at, user_scale, plane)
 	_set_window_anchor(sketch_rotation(plane), at, user_scale, plane)
@@ -1395,6 +1432,26 @@ func apply_pose(centre: Vector3, rotation: Basis, scale: float) -> void:
 	pivot.basis = rotation.orthonormalized() * scale
 
 
+func _keep_in_place(was: Dictionary) -> void:
+	## The copy was fitted and centred anew (`was`: the fitted scale and where its origin was): the part goes back to where it was and as large, and if it was on its
+	## way to another pose it goes on to that.
+	var kept := func(pose: Dictionary) -> Dictionary:
+		var scale: float = pose["scale"] * was["fit"] / fit_scale
+		var at: Vector3 = pose["centre"] + pose["rotation"] * (was["origin"] as Vector3) * pose["scale"]
+		return {"centre": TablePose.centre_about(at, table_copy.position, pose["rotation"], scale), "rotation": pose["rotation"], "scale": scale}
+	var on_its_way := _orient_tween != null and _orient_tween.is_running()
+	stop_pose_tween()
+	var now: Dictionary = kept.call({"centre": pivot.position, "rotation": pivot.basis.orthonormalized(), "scale": user_scale})
+	apply_pose(now["centre"], now["rotation"], now["scale"])
+	manip.pose_changed()
+	if on_its_way:
+		var to: Dictionary = _pose_to if is_equal_approx(_pose_to["scale"], 1.0) else kept.call(_pose_to) # (Reset goes to the fitted size, whatever that is now)
+		_animate_pose(to["rotation"], to["centre"], to["scale"])
+	elif not manip.is_gripping():
+		sight.sync()
+		sight.bring_back() # (what was in view may be gone with the edit)
+
+
 func stop_pose_tween() -> void:
 	if _orient_tween and _orient_tween.is_valid():
 		_orient_tween.kill()
@@ -1406,21 +1463,35 @@ func _animate_pose(target_rotation: Basis, target_position: Vector3, target_scal
 	if duration <= 0.0:
 		apply_pose(target_position, target_rotation, target_scale)
 		return
-	var from := pivot.basis.orthonormalized().get_rotation_quaternion()
-	var to := target_rotation.orthonormalized().get_rotation_quaternion()
-	var from_position := pivot.position
-	var from_scale := user_scale
+	_pose_to = {"centre": target_position, "rotation": target_rotation.orthonormalized(), "scale": target_scale}
+	var from := {"centre": pivot.position, "rotation": pivot.basis.orthonormalized(), "scale": user_scale}
+	var to := _pose_to
+	var offset := _steady_spot(from, to)
 	var target_pivot := pivot
 	_orient_tween = create_tween()
 	_orient_tween.tween_method(func(t: float) -> void:
 		if is_instance_valid(target_pivot) and pivot == target_pivot:
-			apply_pose(from_position.lerp(target_position, t), Basis(from.slerp(to, t)), lerpf(from_scale, target_scale, t)), 0.0, 1.0, duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			var now := TablePose.between(from, to, offset, t)
+			apply_pose(now["centre"], now["rotation"], now["scale"]), 0.0, 1.0, duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _steady_spot(from: Dictionary, to: Dictionary) -> Vector3:
+	## The spot of the part (from its middle, as in TablePose) that goes in a straight line while the pose changes: its middle, or when that is not over the slab at
+	## both ends, what is in the middle of the view where the part is shown larger.
+	var over := AABB(Vector3(-slab_size.x * 0.5, 0.0, -slab_size.y * 0.5), Vector3(slab_size.x, view_height, slab_size.y))
+	if over.has_point(from["centre"]) and over.has_point(to["centre"]):
+		return Vector3.ZERO
+	var larger := from if from["scale"] > to["scale"] else to
+	var at := window_anchor if editing_sketch() else Vector3(0.0, hover_height, 0.0)
+	return TablePose.offset_of(at, larger["centre"], larger["rotation"], larger["scale"])
 
 
 func sync_copy_from_seated() -> void:
-	## The arena node's mesh was replaced after an edit: show the same on the table copy and re-centre it.
+	## The arena node's mesh was replaced after an edit: show the same on the table copy and re-centre it. A part larger than the table stays as large as it is, and
+	## where it is: its middle may have moved by more than the table is wide.
 	if seated == null or table_copy == null:
 		return
+	var was := {"fit": fit_scale, "origin": table_copy.position}
 	for key in COPIED_METAS:
 		if seated.has_meta(key):
 			table_copy.set_meta(key, seated.get_meta(key))
@@ -1437,6 +1508,8 @@ func sync_copy_from_seated() -> void:
 		fit_scale = refit
 		table_copy.scale = Vector3.ONE * fit_scale
 		table_copy.position = TableSeat.copy_offset(aabb, fit_scale, Basis.IDENTITY)
+		if pivot != null and sight.large and not (is_equal_approx(fit_scale, was["fit"]) and table_copy.position.is_equal_approx(was["origin"])):
+			_keep_in_place(was)
 	poke_render()
 
 
