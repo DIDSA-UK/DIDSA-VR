@@ -517,7 +517,10 @@ func _begin_latch(target: Node3D) -> void:
 	## each trigger click widens that one level. Moving the hand out of the sphere takes it.
 	var levels := GroupIndex.levels(target, _scope_nodes())
 	if levels.size() <= 1:
-		_begin_part_hold(target) # nothing wider to choose
+		if int(levels[0]["depth"]) > 0:
+			_begin_group_hold(target, levels[0]) # (a sub-assembly by its own lines)
+		else:
+			_begin_part_hold(target) # nothing wider to choose
 		return
 	_latch = {"target": target, "levels": levels, "level": 0, "at": global_position, "nodes": [], "cues": []}
 	set_meta("grip_latched", true) # (V-2: the world gesture in two_hand_model.gd must not drag the model while the dead zone is waited out)
@@ -1359,7 +1362,15 @@ func _try_select() -> void:
 
 	if target != null:
 		var pivot_point: Vector3 = hit.get("point", target.global_position)
-		_set_selection(target, pivot_point)
+		_select_part(target, pivot_point)
+
+
+func _select_part(node: Node3D, point: Vector3) -> void:
+	## The part, or the whole sub-assembly whose own lines these are.
+	if GroupIndex.is_head(node):
+		select_group_level(node, GroupIndex.levels(node, _scope_nodes())[0], point)
+	else:
+		_set_selection(node, point)
 
 
 func select_external(node: Node3D, point: Vector3) -> void:
@@ -1376,7 +1387,7 @@ func select_external(node: Node3D, point: Vector3) -> void:
 		return
 	if selected_node != null:
 		_clear_selection()
-	_set_selection(node, point)
+	_select_part(node, point)
 
 
 func _raycast_part(origin: Vector3, direction: Vector3, max_distance: float) -> Dictionary:

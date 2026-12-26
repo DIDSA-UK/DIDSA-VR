@@ -981,7 +981,7 @@ func select_tree_members(path: Array, members: Array, label: String = "") -> Dic
 		hand._clear_selection()
 		return {"ok": true, "kind": "cleared", "count": members.size()}
 	var exact: Array = members.filter(func(n: Node) -> bool: return GroupIndex.path_of(n) == path)
-	if members.size() == 1 or (exact.size() == 1 and not path.is_empty()):
+	if members.size() == 1 or (exact.size() == 1 and not path.is_empty() and not GroupIndex.is_head(exact[0])):
 		var node: Node3D = exact[0] if not exact.is_empty() else members[0]
 		if hand.selected_node == node and selected_prefix == null:
 			hand._clear_selection()
@@ -3280,17 +3280,25 @@ func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray) -> int:
 		return 0
 	MeshIdentity.tag_scene(gltf_state, scene)
 	var found := {}
+	for json_node in gltf_state.json.get("nodes", []):
+		var extras: Dictionary = json_node.get("extras", {})
+		if extras.has("occurrence_id") and not json_node.has("mesh"):
+			found[_place_in_owner(extras)] = null # there, with nothing to show
 	for source in _all_descendants(scene):
 		if source is MeshInstance3D and source.has_meta("occurrence_id"):
-			found["%s|%s" % [source.get_meta("owner_part_id", ""), source.get_meta("occurrence_id")]] = source
+			found[_place_in_owner({"owner_part_id": source.get_meta("owner_part_id", ""), "occurrence_id": source.get_meta("occurrence_id"), "instance_path": source.get_meta("instance_path", "")})] = source
 	var changed: Array = []
 	for node in nodes:
 		if not is_instance_valid(node) or not (node is MeshInstance3D):
 			continue
-		var source: MeshInstance3D = found.get("%s|%s" % [node.get_meta("owner_part_id", ""), node.get_meta("occurrence_id", "")])
-		if source == null:
+		var place := _place_in_owner({"owner_part_id": node.get_meta("owner_part_id", ""), "occurrence_id": node.get_meta("occurrence_id", ""), "instance_path": node.get_meta("instance_path", "")})
+		if not found.has(place):
 			continue
-		if not WorldSketches.has_faces(source) and WorldSketches.only_sketches(source):
+		var source: MeshInstance3D = found[place]
+		if source == null:
+			_blank_out([node])
+			stand_in_lines(node)
+		elif not WorldSketches.has_faces(source) and WorldSketches.only_sketches(source):
 			_blank_out([node], WorldSketches.of_part(source))
 		else:
 			var metas := {}
@@ -3306,6 +3314,12 @@ func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray) -> int:
 		_appearance_tool.forget()
 		_part_meshes_changed(changed)
 	return changed.size()
+
+
+static func _place_in_owner(tags: Dictionary) -> String:
+	## Which of the parts placed in its owner a node is, in any glb that has it: a pattern's copies have no occurrence id, but each its own last piece of the path.
+	var path := str(tags.get("instance_path", ""))
+	return "%s|%s" % [tags.get("owner_part_id", ""), path.get_slice("/", path.get_slice_count("/") - 1) if path != "" else str(tags.get("occurrence_id", ""))]
 
 
 func hide_bodies_of(nodes: Array, feature_ids: Array, shown: Array = []) -> void:
@@ -3435,7 +3449,8 @@ func _blank_out(nodes: Array, sketches: RefCounted = null) -> int:
 		if sketches != null:
 			stand_in_lines(part)
 		elif part.mesh.get_surface_count() == 0:
-			part.mesh = blank_mesh() # (its last sketch went)
+			if part.has_meta("on_table"):
+				part.mesh = blank_mesh() # (its last sketch went; a copy in the world stays empty, not a box)
 			view_modes.apply_to(part)
 		updated += 1
 	return updated

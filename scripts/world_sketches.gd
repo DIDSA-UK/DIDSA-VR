@@ -288,6 +288,8 @@ static func under_laser(parts: Array, origin: Vector3, direction: Vector3, most:
 		var scale: float = part.global_transform.basis.get_scale().x
 		var from := to_local * origin
 		var to := to_local * (origin + direction * most)
+		var ahead := (to - from).normalized()
+		var end := from.distance_to(to)
 		var room := LASER_REACH_MOST / scale
 		var of: Dictionary = of_part(part)._of(false)
 		if (of["box"] as AABB).grow(room).intersects_segment(from, to) == null:
@@ -298,6 +300,8 @@ static func under_laser(parts: Array, origin: Vector3, direction: Vector3, most:
 			var line: PackedVector3Array = of["lines"][i]
 			for k in range(1, line.size()):
 				var pair := Geometry3D.get_closest_points_between_segments(from, to, line[k - 1], line[k])
+				if (pair[1] - from).dot(ahead) > end:
+					continue # (past the end: behind the body the laser stops at)
 				var along := pair[0].distance_to(from) * scale
 				var off := pair[0].distance_to(pair[1]) * scale
 				var share := off / laser_reach(along)

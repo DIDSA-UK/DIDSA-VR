@@ -5,6 +5,7 @@ extends SceneTree
 
 const Rig := preload("res://tests/helpers/table_rig.gd")
 const Glb := preload("res://tests/helpers/sketch_glb.gd")
+const GroupIndex := preload("res://scripts/group_index.gd")
 const WorldSketches := preload("res://scripts/world_sketches.gd")
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const Room := preload("res://scripts/room/room.gd")
@@ -160,6 +161,9 @@ func _initialize() -> void:
 	rail.global_position = at.call(box, Vector3(50, 50, -600))
 	await rig.aim(at.call(box, Vector3(50, 50, 100)) + away, at.call(box, Vector3(50, 50, 100)))
 	say("a body in front of a line wins", hand._aim_at_part().get("part") == box)
+	rail.global_transform = Transform3D(rail.global_transform.basis * Basis(Vector3.UP, PI / 2), at.call(box, Vector3(-150, 50, 98))) # (along X, 2 mm under the face)
+	say("...also one just behind its face", hand._aim_at_part().get("part") == box, hand._aim_at_part())
+	rail.global_transform = Transform3D(box.global_transform.basis, rail.global_position)
 	rail.global_position = at.call(box, Vector3(50, 50, 300))
 	say("a line in front of a body is taken", hand._aim_at_part().get("part") == rail)
 	hand._try_shoot_hide()
@@ -206,7 +210,11 @@ func _initialize() -> void:
 	holder.content_root = main.assembly_root
 	holder.parts = [frame, box]
 	var copy := Thumbnail.build_copy(holder)
-	say("a thumbnail has its lines, and is as big as they are", copy.get_child_count() == 3 and Room.content_bounds(copy).end.x > 999.0, Room.content_bounds(copy))
+	say("a thumbnail has its lines, and is as big as they are", copy.get_child_count() == 2 and Room.content_bounds(copy).end.x > 999.0, Room.content_bounds(copy))
+	copy.free()
+	holder.parts = [frame]
+	copy = Thumbnail.build_copy(holder)
+	say("...with no box round it that is not there", near(Room.content_bounds(copy).size, Vector3(400, 300, 0)), Room.content_bounds(copy))
 	copy.free()
 	var room := Room.new()
 	root.add_child(room)
@@ -217,7 +225,44 @@ func _initialize() -> void:
 	room.queue_free()
 	var bodies: int = main.swap_placed_parts([frame, box, part("occ_cyl")], file())
 	say("an observer's parts each take their own shape", bodies == 3 and box.mesh != part("occ_cyl").mesh and box.mesh.get_surface_count() > 0 and frame.mesh.get_surface_count() == 0 and lines_of(frame) != null)
+	var copies := Glb.json_of(file())
+	for i in 2: # two copies a pattern made: neither has an occurrence id
+		copies["nodes"][i]["extras"]["occurrence_id"] = ""
+		copies["nodes"][i]["extras"]["instance_path"] = "seed%d#pattern:p:1" % i
+	var own := [box.get_meta("occurrence_id"), box.get_meta("instance_path", "")]
+	box.set_meta("occurrence_id", "")
+	box.set_meta("instance_path", "seed0#pattern:p:1")
+	var shape: AABB = box.mesh.get_aabb()
+	main.swap_placed_parts([box], Glb.with_json(file(), copies))
+	say("...a pattern's copies too", box.mesh.get_aabb().is_equal_approx(shape))
+	box.set_meta("occurrence_id", own[0])
+	box.set_meta("instance_path", own[1])
+	var bare := Glb.json_of(file())
+	bare["extras"] = {}
+	main.swap_placed_parts([frame], Glb.with_json(file(), bare))
+	say("...and one whose last sketch went or was hidden shows nothing", lines_of(frame) == null and frame.mesh.get_surface_count() == 0)
+	main.swap_placed_parts([frame], file())
 	hand.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1.4, 1.0))
+
+	# --- a sub-assembly with a sketch of its own
+	for one in [[frame, ["occ_frame"]], [box, ["occ_frame", "occ_box"]]]:
+		one[0].set_meta("group_path", one[1])
+		one[0].set_meta("group_parts", one[1])
+		one[0].set_meta("group_names", one[1])
+		one[0].set_meta("group_root", "root")
+	GroupIndex._mark_heads([frame, box, rail])
+	hand._clear_selection()
+	hand._select_part(frame, frame.global_position)
+	say("a sub-assembly is selected whole by a line of its own", hand.selected_parts().size() == 2 and hand.selected_parts().has(box))
+	main.select_tree_members(["occ_frame"], [frame, box], "Sub")
+	main.select_tree_members(["occ_frame"], [frame, box], "Sub")
+	say("...and from its row", hand.selected_parts().size() == 2)
+	hand._clear_selection()
+	hand._begin_latch(frame)
+	say("...and gripped whole", hand._held_group != null and hand._held_group.members.size() == 2)
+	hand._try_release()
+	for node in [frame, box]:
+		GroupIndex._clear(node)
 
 	await on_the_table()
 	quit()
@@ -273,6 +318,13 @@ func on_the_table() -> void:
 	await rig.settle(func() -> bool: return lines_of(node) != null)
 	say("...and its lines come", lines_of(node) != null and HiddenBodies.place_of(node).size.is_equal_approx(Vector3(400, 300, 0)))
 	twin = main.add_blank_part("root", "occ_new2", Transform3D.IDENTITY)
+	fake.mesh_bytes = Glb.alone("PART_NEW", [])
+	await rig.ed.show_sketches_in_world("PART_NEW", node)
+	say("only points or construction lines: it is kept, and the table says that nothing shows", is_instance_valid(node) and lines_of(node) == null and table.status().contains("nothing of it shows"), table.status())
+	rig.ed.sketch_changed()
+	say("a sketch that was left is read again for the world, rebuilt or not", rig.ed._rest_version != rig.ed._world_version)
+	fake.mesh_bytes = Glb.alone("PART_NEW", drawn)
+	await rig.ed.show_sketches_in_world("PART_NEW", node)
 
 	# --- the first body, and the last one gone
 	var with_body := Glb.json_of(FileAccess.get_file_as_bytes("res://tests/fixtures/topology_box_cylinder.glb"))
@@ -297,6 +349,7 @@ func on_the_table() -> void:
 	fake.mesh_bytes = Glb.alone("PART_NEW", [])
 	await rig.ed.refresh_geometry()
 	await table.build.reload()
+	say("its last sketch deleted: a copy in the world does not become a box", twin.mesh.get_surface_count() == 0 and node.mesh.get_surface_count() > 0)
 	table.return_to_arena()
 	await rig.frames(2)
 	say("its last sketch deleted: nothing is drawn, so it is discarded", not is_instance_valid(node) and table.status().contains("discarded"), table.status())

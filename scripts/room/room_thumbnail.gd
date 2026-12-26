@@ -52,10 +52,14 @@ static func build_copy(room) -> Node3D: # (a Room, or the small ModelParts holde
 			mat = p.get_meta(RoomClip.PRIOR, null) # the room's clip shader would cut the copy away in this other world: the colour under it
 		m.material_override = mat
 		m.transform = inverse * p.global_transform if p.is_inside_tree() else p.transform
-		copy.add_child(m)
+		var at := m.transform
+		if HiddenBodies.WorldSketches.has_faces(p):
+			copy.add_child(m)
+		else:
+			m.free() # (only lines: an empty mesh would be counted as the placeholder box)
 		var lines := HiddenBodies.WorldSketches.picture(p, HiddenBodies.WorldSketches.material_in(HiddenBodies.WorldSketches.LINE_COLOUR, LINE_SHARE))
 		if lines != null:
-			lines.transform = m.transform
+			lines.transform = at
 			copy.add_child(lines)
 	if copy.get_child_count() == 0:
 		copy.free()

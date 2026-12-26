@@ -40,6 +40,7 @@ const PlaneMarkers := preload("res://scripts/design_table/plane_markers.gd")
 const OriginAxes := preload("res://scripts/design_table/origin_axes.gd")
 const Visibility := preload("res://scripts/design_table/visibility.gd")
 const PartFeatures := preload("res://scripts/design_table/part_features.gd")
+const WorldSketches := preload("res://scripts/world_sketches.gd")
 const TableSketch3D := preload("res://scripts/design_table/sketch3d/table_sketch.gd")
 const AtRest3D := preload("res://scripts/design_table/sketch3d/at_rest.gd")
 const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
@@ -3974,6 +3975,11 @@ func hide_in_world(pid: String, seated: MeshInstance3D, shown: Array) -> void:
 	table._main.hide_bodies_of(nodes, table._main.hidden_feature_ids(), shown)
 
 
+func sketch_changed() -> void:
+	## A sketch is not what the world shows any more, whether or not the part is rebuilt after it.
+	_rest_version += 1
+
+
 func part_with_new_sketches() -> String:
 	## The part on the table, if something was drawn on it that the parts in the world do not show yet; "" if not, or if the server does not give the lines.
 	var new_ones: bool = session != null or sketch3d.is_open() or _rest_version != _world_version
@@ -3994,6 +4000,8 @@ func show_sketches_in_world(pid: String, node: Variant = null) -> void:
 	if is_instance_valid(node) and not nodes.has(node):
 		nodes.append(node)
 	table._main.show_sketches(nodes, fetched["bytes"])
+	if is_instance_valid(node) and table.seated != node and node.get_meta("blank", false) and WorldSketches.of_part(node) == null:
+		table.set_status("%s is kept, but nothing of it shows in the arena: it has only points or construction lines. Its row is in the Assembly Tree." % node.name)
 
 
 func refresh_view() -> bool:

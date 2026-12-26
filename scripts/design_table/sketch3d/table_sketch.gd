@@ -221,6 +221,7 @@ func exit() -> bool:
 	if not changed:
 		table.set_status("3D sketch closed. Nothing was changed.")
 		return true
+	editor.sketch_changed()
 	table.set_status("Rebuilding the part...")
 	var on_table: Node3D = table.seated
 	var rebuilt: bool = await editor.refresh_geometry()
@@ -309,6 +310,7 @@ func _went_meanwhile(s: Session, done: bool, what: String) -> void:
 	if not is_instance_valid(table):
 		return
 	table._main.mark_dirty()
+	editor.show_sketches_in_world(s.part_id) # (what the part took to the world with it was read before this was done)
 	if not done:
 		_say_lost(s, what)
 

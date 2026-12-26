@@ -9,6 +9,7 @@ extends RefCounted
 ##   group_parts  Array[String]  the Part each of those resolves to (parallel to group_path)
 ##   group_names  Array[String]  a label for each (parallel)
 ##   group_root   String         the Part the scope is rooted at (the loaded root for the world, the room's Part for a room)
+##   group_head   bool           (only when true) there are nodes below it: it is what a sub-assembly itself has drawn or built
 ## A node that doesn't line up (a pattern-derived copy, a hidden occurrence the mesh left out, a stale tree) simply has no group_path and behaves as a
 ## plain part. The walk mirrors router._walk_assembly_glb_instances: suppressed occurrences and unresolved ones are skipped, as is a Part already on the
 ## path (a cycle); Component patterns are not replayed (their copies carry no occurrence id): a copy is placed by the `instance_path` a newer backend
@@ -82,7 +83,19 @@ static func assign(nodes: Array, entries: Array, root_part_id: String, include_h
 		node.set_meta("group_names", (entry["names"] as Array).duplicate())
 		node.set_meta("group_root", root_part_id)
 		tagged += 1
+	_mark_heads(nodes)
 	return tagged
+
+
+static func _mark_heads(nodes: Array) -> void:
+	var above := {}
+	for node in nodes:
+		var path := path_of(node)
+		for d in range(1, path.size()):
+			above["/".join(PackedStringArray(path.slice(0, d)))] = true
+	for node in nodes:
+		if above.has("/".join(PackedStringArray(path_of(node)))):
+			node.set_meta("group_head", true)
 
 
 static func _tag_pattern_copy(node: Node, by_path: Dictionary, root_part_id: String, patterns_by_part: Dictionary = {}) -> bool:
@@ -145,7 +158,7 @@ static func base_segment(segment: String) -> String:
 
 
 static func _clear(node: Node) -> void:
-	for key in ["group_path", "group_parts", "group_names", "group_root"]:
+	for key in ["group_path", "group_parts", "group_names", "group_root", "group_head"]:
 		if node.has_meta(key):
 			node.remove_meta(key)
 
@@ -183,8 +196,13 @@ static func path_of(node: Node) -> Array:
 
 
 static func has_groups(node: Node) -> bool:
-	## True if this part sits inside at least one sub-assembly of its scope (a top-level part has none: it grabs as it always has).
-	return path_of(node).size() >= 2
+	## True if this part sits inside at least one sub-assembly of its scope (a top-level part has none: it grabs as it always has), or is the lines of one.
+	return path_of(node).size() >= 2 or is_head(node)
+
+
+static func is_head(node: Node) -> bool:
+	## The lines a sub-assembly itself has drawn: they are never taken without the parts below it, whose place is the same occurrence's.
+	return is_instance_valid(node) and node.get_meta("group_head", false) and HiddenBodies.WorldSketches.only_sketches(node)
 
 
 static func members_of(nodes: Array, root: String, prefix: Array, room_id: int = 0) -> Array:
@@ -222,6 +240,8 @@ static func levels(node: Node, scope_nodes: Array) -> Array:
 		if members.size() <= (out[out.size() - 1]["members"] as Array).size():
 			continue
 		out.append({"depth": d, "prefix": prefix, "members": members, "label": _label(node, d)})
+	if out.size() > 1 and is_head(node):
+		out.pop_front()
 	return out
 
 
