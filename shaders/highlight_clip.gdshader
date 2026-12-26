@@ -19,5 +19,5 @@ void fragment() {
 		discard;
 	}
 	ALBEDO = colour.rgb;
-	ALPHA = colour.a;
+	ALPHA = colour.a * (1.0 - cut_glow(world_pos));
 }

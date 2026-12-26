@@ -7,6 +7,9 @@ uniform vec3 edge_colour : source_color = vec3(0.02, 0.05, 0.10);
 uniform float fade = 1.0;
 uniform float lift = 0.0; // metres towards the eye: which of two things at the same place is in front
 
+#include "res://shaders/clip_common.gdshaderinc" // (the design table's box only: neither the section plane nor the rooms cut a sketch)
+
+varying vec3 world_pos;
 varying vec2 across;   // -1 to 1
 varying float along;   // metres
 varying flat vec3 what; // dash, kind, the share of the half width that is not edge
@@ -31,15 +34,19 @@ void vertex() {
 		along = 0.0;
 		what.z = size / radius;
 	}
+	world_pos = at;
 	at += to_eye * lift;
 	VERTEX = (VIEW_MATRIX * vec4(at, 1.0)).xyz;
 }
 
 void fragment() {
+	if (window_clipped(world_pos)) {
+		discard;
+	}
 	float r = what.y < 0.5 ? abs(across.x) : length(across);
 	if (r > 1.0 || (what.x > 0.0 && fract(along / (2.0 * what.x)) > 0.5) || (what.y > 1.5 && r < 0.76)) {
 		discard;
 	}
 	ALBEDO = r > what.z ? edge_colour : COLOR.rgb;
-	ALPHA = COLOR.a * fade;
+	ALPHA = COLOR.a * fade * (1.0 - cut_glow(world_pos));
 }

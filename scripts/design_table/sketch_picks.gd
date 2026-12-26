@@ -12,6 +12,8 @@ const SketchView := preload("res://scripts/design_table/sketch_view.gd")
 const FaceHighlight := preload("res://scripts/face_highlight.gd")
 const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
+
 const ARC_SEGMENTS := 24
 const CIRCLE_SEGMENTS := 48
 const TUBE_RADIUS := 0.0010 ## world metres
@@ -22,6 +24,7 @@ var sketches: Dictionary = {} ## sketch feature id -> {sketch_id, plane, count, 
 var tints: Dictionary = {} ## sketch feature id -> PackedVector3Array of triangles filling its closed loops (a cue for a sketch used as a seed, not a pick)
 var tint_on := false
 var with_3d := false
+var built := 0 ## how often the lines were made: what is offered changes with it
 
 var _tint_node: MeshInstance3D = null
 var _tint_material: StandardMaterial3D
@@ -330,6 +333,14 @@ func candidates() -> Array:
 	return curves.filter(func(c): return bool(sketches.get(str(c["sketch_feature_id"]), {}).get("included", false)))
 
 
+func places() -> PackedVector3Array:
+	## What is drawn, as pairs of ends in the part's space.
+	var out := PackedVector3Array()
+	for c in candidates():
+		out.append_array(c["points"])
+	return out
+
+
 func entity_ref(entity: Dictionary) -> Dictionary:
 	## The backend's SketchEntityRef for a picked curve.
 	return {"sketch_id": str(entity["sketch_id"]), "entity_type": str(entity["entity_type"]), "entity_id": str(entity["entity_id"])}
@@ -351,10 +362,19 @@ static func nearest_of(among: Array, part: Node3D, world_origin: Vector3, world_
 	var reach := reach_world / scale_x
 	var best := {}
 	var best_d := reach
+	var cut: CutBox = CutBox.on(part) # (what is cut off is not offered)
 	for c in among:
 		var pts: PackedVector3Array = c["points"]
 		for i in range(0, pts.size() - 1, 2):
-			var pair := Geometry3D.get_closest_points_between_segments(o, far, pts[i], pts[i + 1])
+			var a := pts[i]
+			var b := pts[i + 1]
+			if cut != null:
+				var t: Vector2 = cut.span(a, b - a)
+				if t.x > minf(t.y, 1.0):
+					continue
+				b = a + (pts[i + 1] - a) * minf(t.y, 1.0)
+				a = a + (pts[i + 1] - a) * t.x
+			var pair := Geometry3D.get_closest_points_between_segments(o, far, a, b)
 			var d: float = pair[0].distance_to(pair[1])
 			if d < best_d:
 				best_d = d
@@ -364,7 +384,14 @@ static func nearest_of(among: Array, part: Node3D, world_origin: Vector3, world_
 	return best
 
 
+func refit() -> void:
+	## The part was scaled: the lines are made again as thick as they were.
+	if _node != null and is_instance_valid(_node):
+		_redraw()
+
+
 func _redraw() -> void:
+	built += 1
 	_redraw_tint()
 	if _node != null and is_instance_valid(_node):
 		remove_child(_node) # out of the tree now, so the new node keeps the name

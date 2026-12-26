@@ -343,17 +343,19 @@ func _initialize() -> void:
 	table.ui.lock_button().button_pressed = false
 	print("SMOKE Orbit lock Off unlocks it: ", not table.part_locked and not table.sketch_locked() and table.ui.lock_button().text == "Orbit lock: Off")
 	var c3: Vector3 = table.pivot.position
-	l.global_position = table.to_global(c3)
+	var grip_at: Vector3 = table.window_anchor # (the sketch fills the window, so the part's middle may be far out of view: a hand takes hold of what is in view)
+	l.global_position = table.to_global(grip_at)
 	await physics_frame
 	l.button_pressed.emit("grip_click")
 	await process_frame
-	l.global_position = table.to_global(c3 + Vector3(0.10, 0.2, 0.0))
+	l.global_position = table.to_global(grip_at + Vector3(0.10, 0.2, 0.0))
 	await frames(20)
 	print("SMOKE ...then one hand moves the part anywhere, off the plane too: ", table.pivot.position.distance_to(c3) > 0.05 and absf(table.window_anchor_normal.dot(table.pivot.position + table.pivot.basis * (table.table_copy.transform * (plane_g["origin"] as Vector3)) - table.window_anchor)) > 0.01)
 	table.pivot.position = Vector3(1.5, 0.3, 0.0) # carried far past the slab
+	var out_of_view: Vector3 = table.sight.shift_into_view()
 	l.button_released.emit("grip_click")
-	await process_frame
-	print("SMOKE letting go far beyond the slab does NOT send the real part away while a sketch is open; it is held back over the slab: ", table.seated != null and ed.session != null and absf(table.pivot.position.x) <= table.slab_size.x * 0.5 + 0.001)
+	await frames(60)
+	print("SMOKE letting go far beyond the slab does NOT send the real part away while a sketch is open; it comes back just far enough to be in view again: ", table.seated != null and ed.session != null and out_of_view.length() > 0.1 and table.pivot.position.distance_to(Vector3(1.5, 0.3, 0.0) + out_of_view) < 0.002 and table.sight.shift_into_view() == Vector3.ZERO)
 	var basis_now: Basis = table.pivot.basis.orthonormalized()
 	r.global_position = Vector3(5.0, 5.0, 5.0) # the laser off the sheet, so the stick is the table's
 	await frames(2)

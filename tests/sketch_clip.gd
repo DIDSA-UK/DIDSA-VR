@@ -63,6 +63,10 @@ func _initialize() -> void:
 	clip.update(o, u, v, n, Vector2(0.8, 0.4))
 	var adopted := overlay.material_override as ShaderMaterial
 	print("SMOKE an overlay already on the copy is clipped too, through its own material (the shared one is untouched): ", adopted != shared and (adopted.get_shader_parameter("window_clip") == true) and not (shared.get_shader_parameter("window_clip") == true))
+	clip.end()
+	clip.begin(copy, null)
+	clip.update(o, u, v, n, Vector2(0.8, 0.4))
+	print("SMOKE ...and is clipped again when the clip ends and begins again (a part that is zoomed out and in): ", (overlay.material_override as ShaderMaterial).get_shader_parameter("window_clip") == true)
 	var highlight := FaceHighlight.new()
 	var built := highlight._for_part(copy, shared)
 	var arena_built := highlight._for_part(plain, shared)

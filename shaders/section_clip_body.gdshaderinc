@@ -34,7 +34,9 @@ void fragment() {
 	ALBEDO = FRONT_FACING ? albedo_color.rgb : albedo_color.rgb * 0.6;
 	METALLIC = metallic;
 	ROUGHNESS = roughness;
-	EMISSION = emission_color.rgb * emission_energy;
+	float glow = cut_glow(world_pos);
+	ALBEDO *= 1.0 - 0.6 * glow;
+	EMISSION = emission_color.rgb * emission_energy + CUT_COLOUR * glow;
 #ifdef CLIP_ALPHA
 	ALPHA = albedo_color.a;
 #endif

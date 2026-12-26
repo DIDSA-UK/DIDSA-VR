@@ -80,6 +80,8 @@ func process() -> void:
 			if absf(local.x) > half.x or absf(local.z) > half.y:
 				corner = corner_at(Vector2(local.x, local.z), _table.slab_size)
 				distance = right.global_position.distance_to(hit)
+	if corner >= 0 and _table.sight.large and not _table.editing_sketch() and _table.sight.meets(right.global_position, -right.global_transform.basis.z):
+		corner = -1 # (a part larger than the table stands in front of its corners)
 	if corner >= 0 and not bool(right.get_meta("ui_hover", false)):
 		right.set_meta("ui_hover", true)
 		right.set_meta("ui_hit_distance", distance)

@@ -9,8 +9,10 @@ extends RefCounted
 const MAX_TRIANGLES := 150000 ## an extra translucent layer on top of the part: kept well inside what the headset draws per frame
 const QUALITY := 0.3 ## the backend's mesh quality for a preview (the part itself is fetched at 0.5)
 const GROW_MM := 0.25 ## in the part's own units (mm)
+const GROW_MOST := 0.002 ## world metres: it is no more than this however large the part is shown
 const TINT := Color(1.0, 0.62, 0.22, 0.42) ## the flat app's preview orange
 
+var _material: StandardMaterial3D ## (on a part that is cut off the node wears a twin of it: sketch_clip.gd)
 var node: MeshInstance3D = null
 var triangles := 0 ## of what is shown now
 var skipped_over_budget := false ## the last mesh was too heavy to draw
@@ -88,10 +90,16 @@ func show(parent: Node3D, mesh: Mesh) -> bool:
 		material.grow = true # the preview lies on the part's own surfaces: pushed out a hair along its normals so the two do not z-fight
 		material.grow_amount = GROW_MM
 		node.material_override = material
+		_material = material
 		parent.add_child(node)
 	node.mesh = mesh
 	triangles = count
 	return true
+
+
+func fit(scale_m_per_mm: float) -> void:
+	if is_showing():
+		_material.grow_amount = minf(GROW_MM, GROW_MOST / scale_m_per_mm)
 
 
 func is_showing() -> bool:

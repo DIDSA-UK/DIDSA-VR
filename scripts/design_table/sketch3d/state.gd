@@ -84,6 +84,11 @@ func quick_places() -> PackedVector3Array:
 	return _quick
 
 
+func drawn_places() -> PackedVector3Array:
+	## The same of what is drawn: without the origin (the first), unless a line ends there.
+	return quick_places() if uses_point(ORIGIN) else quick_places().slice(1)
+
+
 func place_of(point_id: String) -> Variant:
 	## Where a point is, or null.
 	return places().get(point_id)

@@ -19,6 +19,14 @@ uniform float minor_strength = 0.16;
 uniform float major_strength = 0.34;
 uniform float fade_mm = 40.0;                    // the band at the sheet's edge over which the lines fade
 
+#include "res://shaders/clip_common.gdshaderinc" // (the design table's box, for the sheet of a 3D sketch; a 2D sketch's sheet IS its window)
+
+varying vec3 world_pos;
+
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
 float grid_line(float coord, float step_mm) {
 	float f = coord / step_mm;
 	float d = abs(fract(f - 0.5) - 0.5);          // 0 on a line, in cells
@@ -27,6 +35,9 @@ float grid_line(float coord, float step_mm) {
 }
 
 void fragment() {
+	if (window_clipped(world_pos)) {
+		discard;
+	}
 	vec2 p = centre_mm + vec2(UV.x - 0.5, 0.5 - UV.y) * sheet_mm;
 	vec2 edge = (0.5 * sheet_mm - abs(p - centre_mm));
 	float fade = smoothstep(0.0, max(fade_mm, 0.001), min(edge.x, edge.y));
@@ -47,5 +58,5 @@ void fragment() {
 	float rim = 1.0 - smoothstep(0.0, max(fwidth(edge.x), 0.0001) * 1.5 + 0.0, min(edge.x, edge.y));
 	colour = mix(colour, line_color.rgb, rim);
 	ALBEDO = colour;
-	ALPHA = clamp(max(alpha, rim * 0.6), 0.0, 1.0);
+	ALPHA = clamp(max(alpha, rim * 0.6), 0.0, 1.0) * (1.0 - cut_glow(world_pos));
 }

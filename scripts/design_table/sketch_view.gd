@@ -531,6 +531,36 @@ static func slot_outline(a: Vector2, b: Vector2, radius: float, arc_segments: in
 	return out
 
 
+static func outlines(session) -> Array:
+	## Every line and curve of a sketch as it is drawn: ways of places on the sheet.
+	var out := []
+	for id in session.lines:
+		var l: Dictionary = session.lines[id]
+		if session.points.has(l["a"]) and session.points.has(l["b"]):
+			out.append([session.points[l["a"]], session.points[l["b"]]])
+	for id in session.circles:
+		var c: Dictionary = session.circles[id]
+		if session.points.has(c["c"]) and session.points.has(c["p"]):
+			out.append(_closed(circle_points(session.points[c["c"]], session.points[c["c"]].distance_to(session.points[c["p"]]), CIRCLE_SEGMENTS)))
+	for id in session.arcs:
+		var a: Dictionary = session.arcs[id]
+		if session.points.has(a["c"]) and session.points.has(a["s"]) and session.points.has(a["e"]):
+			out.append(arc_points(session.points[a["c"]], session.points[a["s"]], session.points[a["e"]], 32))
+	for id in session.ellipses:
+		out.append(_closed(session.outline_of("ellipse", id)))
+	for kind in ["ellipse_arc", "spline"]:
+		for id in _source_of(session, kind):
+			out.append(session.outline_of(kind, id))
+	for id in session.texts:
+		for glyph in session.text_outlines.get(id, []):
+			out.append(_closed(glyph))
+	return out
+
+
+static func _closed(way: Array) -> Array:
+	return way if way.is_empty() else way + [way[0]]
+
+
 static func arc_points(centre: Vector2, start: Vector2, end: Vector2, segments: int) -> Array:
 	## Counter-clockwise from start to end, on the circle through start (the backend's arcs).
 	var r := centre.distance_to(start)

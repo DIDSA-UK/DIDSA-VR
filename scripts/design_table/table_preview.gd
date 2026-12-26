@@ -126,7 +126,7 @@ func refresh() -> void:
 			mat.set_shader_parameter("tint", WorldPreview.CHANGED_TINT if cls == 1 else WorldPreview.PREVIEW_TINT)
 			mat.set_shader_parameter("alpha", 0.7 if cls == 1 else 0.55)
 	var centre: Vector3 = seated.global_transform * HiddenBodies.box_of(seated).get_center()
-	var from: Vector3 = (table.table_copy as Node3D).global_position if is_instance_valid(table.table_copy) else table.global_position
+	var from: Vector3 = table.sight.in_view((table.table_copy as Node3D).global_position) if is_instance_valid(table.table_copy) else table.global_position
 	var im := _tether.mesh as ImmediateMesh
 	im.clear_surfaces()
 	im.surface_begin(Mesh.PRIMITIVE_LINES)

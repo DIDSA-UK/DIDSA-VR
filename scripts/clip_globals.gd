@@ -13,6 +13,7 @@ const PARAMS := {
 	"window_clip_v": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3.UP],
 	"window_clip_n": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3.BACK],
 	"window_clip_half": [RenderingServer.GLOBAL_VAR_TYPE_VEC3, Vector3(1, 1, 1)],
+	"window_clip_soft": [RenderingServer.GLOBAL_VAR_TYPE_FLOAT, 0.0],
 	"room_clip_count": [RenderingServer.GLOBAL_VAR_TYPE_INT, 0],
 }
 
