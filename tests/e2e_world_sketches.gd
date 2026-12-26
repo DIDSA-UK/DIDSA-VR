@@ -61,7 +61,10 @@ func _init() -> void:
 	# --- a frame: a leg of 400, a beam of 600, a leg down
 	await ts.start()
 	await rig.settle(func() -> bool: return ts.is_open(), 900)
-	for step in [[[0, 20, 0], "400"], [[30, 400, 0], "600"], [[600, 380, 0], "400"]]:
+	table.apply_pose(table.pivot.position, table.pivot.basis.orthonormalized(), table.user_scale * 0.15) # (made small first: what is past the table's edge can not be pointed at)
+	table.manip.pose_changed()
+	await rig.frames(8)
+	for step in [[[0, 200, 0], "400"], [[300, 400, 0], "600"], [[600, 200, 0], "400"]]:
 		await tip_to(step[0])
 		await type(step[1])
 		await pull()

@@ -13,6 +13,7 @@ const Backend := preload("res://tests/fake_session_backend.gd")
 const Client := preload("res://scripts/session/session_client.gd")
 const Observer := preload("res://scripts/session/session_observer.gd")
 const P := preload("res://scripts/session/session_protocol.gd")
+const SketchGlb := preload("res://tests/helpers/sketch_glb.gd")
 const GLB := "res://tests/fixtures/session_assembly.glb"
 const DEMO := "res://demo/spacecraft/Pioneer_10.glb"
 const MISSING_DEMO := "res://demo/spacecraft/Nonexistent.glb"
@@ -208,6 +209,30 @@ func _initialize() -> void:
 	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "all": true})
 	await _wait(0.6)
 	_check(not _part("occ-nut").visible, "the hidden list survives a refetch")
+	# A part with only sketches (brief G4): a guest sees it by its lines, as the presenter does, as far as the guest's own Sketches switch allows.
+	var plain: PackedByteArray = backend.glb
+	backend.glb = SketchGlb.add(plain, {"part-frame": [SketchGlb.sketch("f1", [[Vector3(0, 0, 0), Vector3(400, 0, 0), Vector3(400, 300, 0)]])]}, {"occ-frame": "part-frame"}, [["occ-frame", "Frame", [0, 0, 200]]])
+	backend.bump()
+	var error_before: String = main.session.observer.last_error
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "all": true})
+	await _wait(0.6)
+	var frame := _part("occ-frame")
+	var last_get: Dictionary = backend.requests_to("part-root/assembly-mesh.glb").back()
+	_check(last_get["query"].contains("include_sketches=true") and frame != null and frame.visible and frame.has_node("SketchLines") and main.session.observer.last_error == error_before, "a guest sees a part with only sketches by its lines, without an error")
+	main.view_modes.set_sketch_choice(2)
+	var none: bool = not frame.has_node("SketchLines")
+	main.view_modes.set_sketch_choice(0)
+	_check(none and frame.has_node("SketchLines"), "...as the guest's own Sketches switch says")
+	presenter.send_state({"t": "visibility", "hidden": ["occ-nut", "occ-frame"]})
+	await _wait(0.2)
+	_check(not frame.visible, "...and hidden with the presenter's")
+	presenter.send_state({"t": "visibility", "hidden": ["occ-nut"]})
+	await _wait(0.2)
+	_check(frame.visible, "...and shown again")
+	backend.glb = plain
+	backend.bump()
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "all": true})
+	await _wait(0.6)
 	# queued behind a slow fetch: the newest revision wins and nothing is fetched twice for it
 	presenter.send_state({"t": "visibility", "hidden": []})
 	backend.delay_s = 0.3
