@@ -144,6 +144,12 @@ func _rebase() -> void:
 		_prev_basis[hand] = (_table.global_transform.basis.inverse() * (hand as Node3D).global_transform.basis).orthonormalized()
 
 
+func pose_changed() -> void:
+	## The part was put elsewhere under the hands that hold it (it was made again, larger): they go on from there.
+	_rebase()
+	_turning.erase("at")
+
+
 func _finish() -> void:
 	_set_carry_outside(false)
 	if _table.seated == null or _table.pivot == null:
@@ -179,6 +185,8 @@ func process(delta: float) -> void:
 			_follow_one(delta)
 		2:
 			_follow_two(delta)
+	if not _grips.is_empty():
+		_turning.erase("at") # (the hands moved it: the spot is turned about where it is now)
 	_set_carry_outside(not _grips.is_empty() and not _table.sketch_open() and not _table.sight.large and not TableSeat.in_drop_zone(_table.pivot.position, _table.slab_size, _table.drop_floor, _table.drop_ceiling))
 	_update_engaged(delta)
 	if engaged:
@@ -266,8 +274,8 @@ func drive_input(stick: Vector2, pull: bool, push: bool, delta: float) -> void:
 
 
 func _spot_now(held: Dictionary) -> Dictionary:
-	## Where the spot is that the stick or a button goes by: chosen when it starts, the same until it ends. It keeps the place it had to a hair, so that rounding
-	## does not walk a large part away.
+	## Where the spot is that the stick or a button goes by: chosen when it starts, the same until it ends. While only the stick turns the part it
+	## keeps the place it had to a hair, so that rounding does not walk a large part away; what moves the part on purpose moves or drops that place (`at`).
 	if held.is_empty():
 		held["spot"] = _table.sight.focus()
 	var at: Vector3 = _table.pivot.transform * (_table.table_copy.transform * (held["spot"] as Vector3))
@@ -285,6 +293,7 @@ func _turn_by_stick(stick: Vector2, delta: float) -> void:
 
 
 func _push(direction: float, delta: float) -> void:
+	_pushing.erase("at")
 	_pushing = _spot_now(_pushing)
 	var right: XRController3D = _table._right
 	var from: Vector3 = _pushing["at"]
@@ -296,8 +305,9 @@ func _push(direction: float, delta: float) -> void:
 		moved = TablePose.held_in_zone(moved, from, _table.slab_size, MIN_HEIGHT, _table.drop_ceiling) # a nudge never walks it off the table
 	var before: Vector3 = _table.pivot.position
 	_table.pivot.position += moved - from
-	_pushing["at"] = moved
 	_table.pin_sketch_plane()
+	if _turning.has("at"):
+		_turning["at"] += _table.pivot.position - before
 	_shift_holds(_table.pivot.position - before)
 
 

@@ -484,6 +484,7 @@ func _fit_to_view() -> void:
 			node.refit()
 		highlight.refit(table.table_copy)
 		table.ghost.refit()
+		clip.reconcile() # (what was made new is cut before it is drawn)
 
 
 func _claim(distance: float) -> bool:

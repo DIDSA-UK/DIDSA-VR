@@ -24,6 +24,7 @@ var sketches: Dictionary = {} ## sketch feature id -> {sketch_id, plane, count, 
 var tints: Dictionary = {} ## sketch feature id -> PackedVector3Array of triangles filling its closed loops (a cue for a sketch used as a seed, not a pick)
 var tint_on := false
 var with_3d := false
+var built := 0 ## how often the lines were made: what is offered changes with it
 
 var _tint_node: MeshInstance3D = null
 var _tint_material: StandardMaterial3D
@@ -390,6 +391,7 @@ func refit() -> void:
 
 
 func _redraw() -> void:
+	built += 1
 	_redraw_tint()
 	if _node != null and is_instance_valid(_node):
 		remove_child(_node) # out of the tree now, so the new node keeps the name

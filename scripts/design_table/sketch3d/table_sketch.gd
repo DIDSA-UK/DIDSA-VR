@@ -476,7 +476,7 @@ func _reach_box() -> AABB:
 func drawn_box() -> Variant:
 	## A box round what is drawn, in mm, or null while there is nothing.
 	var box: Variant = null
-	for at in (session.drawing.state.quick_places() as PackedVector3Array).slice(1): # (the first is the origin)
+	for at in session.drawing.state.drawn_places():
 		box = AABB(at, Vector3.ZERO) if box == null else box.expand(at)
 	return box
 

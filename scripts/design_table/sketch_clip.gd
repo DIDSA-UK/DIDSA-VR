@@ -96,6 +96,9 @@ func end() -> void:
 		_apply_edges()
 		for dupe in _overlay_dupes:
 			dupe.set_shader_parameter("window_clip", false)
+		for child in _copy.get_children():
+			if child is MeshInstance3D and child.material_override in _overlay_dupes:
+				child.set_meta("window_clip_adopted", false) # (it is adopted again when the part is cut again)
 	_overlay_dupes.clear()
 	_twins.clear()
 	for l in _labels:

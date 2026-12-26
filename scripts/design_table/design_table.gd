@@ -818,6 +818,7 @@ func _give_copy_collider() -> void:
 		if child is StaticBody3D:
 			(child as StaticBody3D).collision_layer = TABLE_LAYER
 			(child as StaticBody3D).collision_mask = 0
+			((child.get_child(0) as CollisionShape3D).shape as ConcavePolygonShape3D).backface_collision = true # (a part that is cut open shows its inside)
 
 
 func apply_view_mode() -> void:
@@ -1340,6 +1341,13 @@ func orient_to_plane(plane: Dictionary) -> void:
 		return
 	var at := pivot.position
 	at.y = maxf(at.y, sketch_hover_height)
+	if sight.large: # its middle may be metres away: what was looked at comes to the middle of the window
+		at = sheet_centre() if sketch_sheet_front else Vector3(0.0, sketch_hover_height, 0.0)
+		window_anchor_normal = (sketch_rotation(plane).orthonormalized() * (table_copy.basis * (plane["n"] as Vector3))).normalized()
+		window_anchor = at
+		at = TablePose.centre_about(at, table_copy.transform * sight.opening_spot(), sketch_rotation(plane).orthonormalized(), user_scale)
+		_animate_pose(sketch_rotation(plane), at, user_scale)
+		return
 	if sketch_sheet_front:
 		at = _slide_plane_to_sheet(sketch_rotation(plane), at, user_scale, plane)
 	_set_window_anchor(sketch_rotation(plane), at, user_scale, plane)
@@ -1429,9 +1437,12 @@ func _steady_spot(from: Dictionary, to: Dictionary) -> Vector3:
 
 
 func sync_copy_from_seated() -> void:
-	## The arena node's mesh was replaced after an edit: show the same on the table copy and re-centre it.
+	## The arena node's mesh was replaced after an edit: show the same on the table copy and re-centre it. A part larger than the table stays as large as it is, and
+	## where it is: its middle may have moved by more than the table is wide.
 	if seated == null or table_copy == null:
 		return
+	var scale_was := effective_scale()
+	var origin_was: Vector3 = pivot.transform * table_copy.position if pivot != null and sight.large else Vector3.ZERO
 	for key in COPIED_METAS:
 		if seated.has_meta(key):
 			table_copy.set_meta(key, seated.get_meta(key))
@@ -1448,6 +1459,11 @@ func sync_copy_from_seated() -> void:
 		fit_scale = refit
 		table_copy.scale = Vector3.ONE * fit_scale
 		table_copy.position = TableSeat.copy_offset(aabb, fit_scale, Basis.IDENTITY)
+		if pivot != null and sight.large:
+			stop_pose_tween()
+			var rotation := pivot.basis.orthonormalized()
+			apply_pose(TablePose.centre_about(origin_was, table_copy.position, rotation, scale_was / fit_scale), rotation, scale_was / fit_scale)
+			manip.pose_changed()
 	poke_render()
 
 

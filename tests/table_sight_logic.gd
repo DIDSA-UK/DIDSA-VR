@@ -6,6 +6,7 @@ const CutBox := preload("res://scripts/design_table/cut_box.gd")
 const PartLines := preload("res://scripts/design_table/part_lines.gd")
 const TablePose := preload("res://scripts/design_table/table_pose.gd")
 const Beam := preload("res://tests/helpers/beam.gd")
+const State := preload("res://scripts/design_table/sketch3d/state.gd")
 const Aim := preload("res://scripts/design_table/sketch3d/aim.gd")
 const Targets := preload("res://scripts/design_table/sketch3d/targets.gd")
 const Hand := preload("res://tests/helpers/sketch3d_hand.gd")
@@ -21,6 +22,9 @@ func _init() -> void:
 	poses()
 	shake()
 	aims()
+	var from_origin := State.from_json({"points": [{"id": "p", "x": 100.0, "y": 0.0, "z": 0.0}], "lines": [{"id": "l", "a": State.ORIGIN, "b": "p", "construction": false}]})
+	print("SMOKE what is drawn of a 3D sketch has the origin in it when a line starts there, and not otherwise: ", from_origin.drawn_places() == PackedVector3Array([Vector3.ZERO, Vector3(100, 0, 0)])
+			and State.from_json({"points": [{"id": "p", "x": 100.0, "y": 0.0, "z": 0.0}], "lines": []}).drawn_places() == PackedVector3Array([Vector3(100, 0, 0)]))
 	quit()
 
 

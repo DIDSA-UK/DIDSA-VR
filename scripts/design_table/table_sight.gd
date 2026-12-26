@@ -11,6 +11,9 @@ extends RefCounted
 const CutBox := preload("res://scripts/design_table/cut_box.gd")
 const PartLines := preload("res://scripts/design_table/part_lines.gd")
 const G := preload("res://scripts/design_table/sketch3d/geometry.gd")
+const SketchView := preload("res://scripts/design_table/sketch_view.gd")
+const TablePose := preload("res://scripts/design_table/table_pose.gd")
+const TableSeat := preload("res://scripts/design_table/table_seat.gd")
 const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
 
 const FITS_AGAIN := 0.95 ## a part that was cut is whole again when it is this much of the box: without the gap it would go to and fro at the limit
@@ -18,11 +21,13 @@ const SOFT := 0.03 ## metres before the walls of the box over which a cut lights
 const BACK_IN := 0.05 ## metres: a part that was let go out of view comes this far into the box
 const LASER_NEAR := 0.03 ## metres: the laser is on the part when it passes this near one of its edges
 const FULL := 0.8 ## how much of the box Fit fills
-const ROUND_A_POINT := 0.02 ## Fit on one point shows this much of the whole each way round it
+const ROUND_A_POINT := 0.02 ## Fit on one point shows this much of the whole each way round it...
+const ROUND_THE_ONLY := 10.0 ## ...and this many mm when there is nothing but the point
 
 var large := false
 
 var _table
+var _sketching := false ## a sketch was open in the last frame
 var _part: PartLines = null
 var _part_key := []
 var _drawn: PartLines = null ## the open 3D sketch's lines, or a bare part's sketches
@@ -52,9 +57,13 @@ func box() -> CutBox:
 func sync() -> void:
 	if _table.table_copy == null:
 		large = false
+		_sketching = false
 		return
 	if not _table.manip.carry_outside: # (a part that is on its way off the table is not cut in the hand)
 		large = _is_large()
+	if _sketching and not _table.sketch_open() and not large and not _table.manip.is_gripping():
+		_back_over_slab()
+	_sketching = _table.sketch_open()
 	var editor = _table.editor
 	if _table.editing_sketch():
 		return # (table_editor.gd keeps the window's box)
@@ -63,6 +72,13 @@ func sync() -> void:
 		editor.clip.update_box(slab_box(), SOFT)
 	else:
 		editor.clip.end()
+
+
+func _back_over_slab() -> void:
+	## A sketch was closed on a part that fits. With the sketch open it could be slid until its middle was off the slab, where the next grip would send it away.
+	var at: Vector3 = _table.pivot.position
+	if not TableSeat.in_drop_zone(at, _table.slab_size, _table.drop_floor, _table.drop_ceiling):
+		_table.move_by(TablePose.clamp_to_zone(at, _table.slab_size, _table.manip.MIN_HEIGHT, _table.drop_ceiling) - at)
 
 
 func _is_large() -> bool:
@@ -91,7 +107,7 @@ func content_box() -> AABB:
 		_box = key[0]
 		var more := AABB()
 		var any := false
-		for places in [PackedVector3Array() if state == null else (state.quick_places() as PackedVector3Array).slice(1),
+		for places in [PackedVector3Array() if state == null else (state.drawn_places() as PackedVector3Array),
 				PackedVector3Array() if rest == null else rest.places(), PackedVector3Array() if curves == null else curves.places()]:
 			for p in places:
 				more = more.expand(p) if any else AABB(p, Vector3.ZERO)
@@ -103,7 +119,7 @@ func content_box() -> AABB:
 
 func _content_key(state, rest, curves) -> Array:
 	## Changes when what is drawn besides an open 2D sketch does.
-	return [_table.part_box(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.candidates().size()]
+	return [_table.part_box(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.get_instance_id(), 0 if curves == null else curves.built]
 
 
 # What there is, in the part's mm.
@@ -142,11 +158,17 @@ static func _box_edge(of: AABB, i: int) -> PackedVector3Array:
 
 
 func _sketch_lines() -> PartLines:
-	if _table.editor.session != null: # (it changes in place while it is drawn)
-		return PartLines.of(_sketch_pairs())
-	content_box()
-	if _drawn == null or _drawn_key != _box_key:
-		_drawn_key = _box_key
+	var session = _table.editor.session
+	var key: Array = _box_key
+	if session == null:
+		content_box()
+		key = _box_key
+	else: # (it changes in place while it is drawn)
+		key = [session, session.text_outlines.size()]
+		for kind in ["points", "lines", "circles", "arcs", "ellipses", "ellipse_arcs", "splines", "texts"]:
+			key.append((session.get(kind) as Dictionary).hash())
+	if _drawn == null or _drawn_key != key:
+		_drawn_key = key.duplicate()
 		_drawn = PartLines.of(_sketch_pairs())
 	return _drawn
 
@@ -160,23 +182,29 @@ func _sketch_pairs() -> PackedVector3Array:
 		for id in editor.session.points:
 			var at := SketchMath.from_sheet(editor.session.points[id], plane)
 			out.append_array([at, at])
-		for id in editor.session.lines:
-			var l: Dictionary = editor.session.lines[id]
-			if editor.session.points.has(l["a"]) and editor.session.points.has(l["b"]):
-				out.append_array([SketchMath.from_sheet(editor.session.points[l["a"]], plane), SketchMath.from_sheet(editor.session.points[l["b"]], plane)])
+		out.append_array(_shape_pairs(editor.session))
 	elif editor.sketch3d.is_open():
 		var state = editor.sketch3d.session.drawing.state
 		for l in state.lines:
 			var ends: Array = state.ends_of(l)
 			if not ends.is_empty():
 				out.append_array([G.vec(ends[0]), G.vec(ends[1])])
-		for at in (state.quick_places() as PackedVector3Array).slice(1): # (the first is the origin)
+		for at in state.drawn_places():
 			out.append_array([at, at])
 	elif _table.is_blank():
 		if is_instance_valid(editor.rest_sketches_3d):
 			out.append_array(editor.rest_sketches_3d.places())
 		if is_instance_valid(editor.rest_sketches):
 			out.append_array(editor.rest_sketches.places())
+	return out
+
+
+static func _shape_pairs(session) -> PackedVector3Array:
+	## The lines and curves of an open 2D sketch.
+	var out := PackedVector3Array()
+	for way in SketchView.outlines(session):
+		for i in range(1, way.size()):
+			out.append_array([SketchMath.from_sheet(way[i - 1], session.plane), SketchMath.from_sheet(way[i], session.plane)])
 	return out
 
 
@@ -229,6 +257,20 @@ func focus() -> Vector3:
 	return best
 
 
+func opening_spot() -> Vector3:
+	## The spot that a 2D sketch is opened at while the part is larger than the table, on its plane: of what is in view, or of the sketch's own drawing when none of
+	## that is.
+	var session = _table.editor.session
+	var at := focus()
+	var drawn := PartLines.of(_shape_pairs(session))
+	if not drawn.is_empty():
+		var seen := box().seen_from(_table.table_copy.global_transform)
+		var near: Variant = drawn.nearest(seen.middle())
+		if near != null:
+			at = near
+	return _on_sheet(PackedVector3Array([at]))[0]
+
+
 func shift_into_view() -> Vector3:
 	## In the console's frame. Zero while anything of the part or its sketch is in view.
 	var copy: Transform3D = _table.table_copy.global_transform
@@ -279,7 +321,8 @@ func reaches(at: Vector3, by: float) -> bool:
 func fit_pose(around: AABB) -> Dictionary:
 	## The pose, as the part is turned now, in which a box of it (mm) fills most of the box over the slab, round the height a part floats at.
 	if around.get_longest_axis_size() < 0.01: # one point: with something round it
-		around = around.grow(content_box().size.length() * ROUND_A_POINT)
+		var whole := content_box().size.length()
+		around = around.grow(whole * ROUND_A_POINT if whole > 0.01 else ROUND_THE_ONLY)
 	var rotation: Basis = _table.pivot.basis.orthonormalized()
 	var size: Vector3 = _across(around.size) / _table.user_scale
 	var room := Vector3(_table.slab_size.x, 2.0 * minf(_table.hover_height, _table.view_height - _table.hover_height), _table.slab_size.y) * FULL

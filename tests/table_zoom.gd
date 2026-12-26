@@ -9,6 +9,7 @@ const CutBox := preload("res://scripts/design_table/cut_box.gd")
 const SketchClip := preload("res://scripts/design_table/sketch_clip.gd")
 const FakeSketch := preload("res://tests/helpers/fake_sketch3d.gd")
 const AsPicks := preload("res://scripts/design_table/sketch3d/as_picks.gd")
+const SketchPicks := preload("res://scripts/design_table/sketch_picks.gd")
 const State := preload("res://scripts/design_table/sketch3d/state.gd")
 const LaserPick := preload("res://scripts/laser_pick.gd")
 const END := Vector3(6000, 0, 0)
@@ -142,6 +143,8 @@ func _init() -> void:
 	await round_trip("no sketch", END)
 	await picking()
 	await sizes()
+	await turned_while_held()
+	await made_longer()
 
 	table.reset_pose()
 	await rig.frames(60)
@@ -159,14 +162,27 @@ func _init() -> void:
 	table.fit_sketch()
 	await rig.frames(60)
 	say("Fit fills the window with the 2D sketch", table.user_scale > 50.0 and seen(END))
+	await on_a_rim()
 	ed.end_sketch()
 	say("closing the 2D sketch leaves no frame uncut: the box over the slab takes over at once", ed.clip.active and ed.clip.box.half.is_equal_approx(table.sight.slab_box().half))
 	await rig.frames(3)
 	table.reset_pose()
 	await rig.frames(60)
 
+	# opened while the beam is large
+	await zoom_at(END, 50.0)
+	await away()
+	await ed.begin_sketch({"face": {"body_id": Beam.BODY, "index": Beam.END_FACE}})
+	await rig.frames(60)
+	say("a 2D sketch opened on the beam's end while it is large has that end in its window", table.sight.large and table.sight.shift_into_view() == Vector3.ZERO and table.sight.part_lines().shows_in(table.sight.box().seen_from(table.table_copy.global_transform)))
+	ed.end_sketch()
+	await rig.frames(3)
+	table.reset_pose()
+	await rig.frames(60)
+
 	# a 3D sketch at the beam's end
 	await sketch_3d()
+	await slid_while_sketching()
 
 	# To arena from a large size
 	await away()
@@ -207,6 +223,9 @@ func picking() -> void:
 	var whole: Dictionary = root.world_3d.direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, world(spot), table.TABLE_LAYER))
 	say("what is cut off does not stop the laser on its way to what is in view", seen(spot) and not hit.is_empty() and hit["point"].distance_to(world(spot)) < 0.002 and not box.contains(whole["position"]))
 
+	hit = LaserPick.ray_in(root.world_3d, box, world(END - Vector3(1500, 0, 0)), table.table_copy.global_basis.x.normalized(), 60.0, table.TABLE_LAYER)
+	say("the laser that looks into the cut end takes the inside of the far wall", not hit.is_empty() and hit["point"].distance_to(world(END)) < 0.002)
+
 	# The laser that picks in the world, with a part of the arena under the beam's far end, and then under what is in view.
 	var arena: MeshInstance3D
 	for p in get_nodes_in_group("grabbable_parts"):
@@ -220,6 +239,74 @@ func picking() -> void:
 		var found: Dictionary = pick.call(place[0])
 		say("the world's laser goes on through what is cut off to the part behind it" if place[1] else "...and stops at what is in view", (found.get("part") == arena) == place[1])
 	arena.global_transform = before
+
+
+func turned_while_held() -> void:
+	## The stick turns the beam while a hand moves it slowly: it does both.
+	var tracker := XRControllerTracker.new()
+	tracker.name = "right_hand"
+	XRServer.add_tracker(tracker)
+	l.global_position = table.sight.box().nearest(world(END))
+	await rig.frames(1)
+	await grip(l, true)
+	tracker.set_input("primary", Vector2(0.8, 0.0))
+	await rig.frames(2)
+	var from := world(table.manip._turning.get("spot", END))
+	var turned: Basis = table.pivot.basis.orthonormalized()
+	for i in 100:
+		l.global_position += table.global_transform.basis.x.normalized() * 0.0005
+		await rig.frames(1)
+	var by := (world(table.manip._turning.get("spot", END)) - from).dot(table.global_transform.basis.x.normalized())
+	say("a hand moves the beam slowly while the stick turns it", not table.manip._turning.is_empty() and by > 0.03 and by < 0.06 and not table.pivot.basis.orthonormalized().is_equal_approx(turned))
+	tracker.set_input("primary", Vector2.ZERO)
+	await grip(l, false)
+	await rig.frames(30)
+	XRServer.remove_tracker(tracker)
+	await away()
+	table.reset_pose()
+	await rig.frames(60)
+	await zoom_at(END, 50.0)
+	await away()
+
+
+func made_longer() -> void:
+	## A feature that makes the beam longer, while it is looked at closely.
+	var spot := END - Vector3(40, 0, 0)
+	var at := world(spot)
+	var mm: float = table.effective_scale()
+	Beam.dress(rig.box, 7000.0)
+	table.sync_copy_from_seated()
+	say("a feature that makes the beam 1 m longer moves nothing of it, and leaves it as large as it was", absf(table.part_box().size.x - 7000.0) < 1.0 and world(spot).distance_to(at) < 0.001 and absf(table.effective_scale() / mm - 1.0) < 1e-4)
+	Beam.dress(rig.box)
+	table.sync_copy_from_seated()
+	await rig.frames(3)
+
+
+func on_a_rim() -> void:
+	## Only the rim of a circle is in the window, between the sketch's points.
+	table.manager.activate("circle")
+	await ed.session.tap({"uv": Vector2(0, 300), "id": ""})
+	await ed.session.tap({"uv": Vector2(100, 300), "id": ""})
+	table.manager.deactivate()
+	await rig.frames(2)
+	var plane: Dictionary = ed.session.plane
+	var rim: Vector3 = plane["origin"] + plane["x"] * (100.0 * cos(1.0)) + plane["y"] * (300.0 + 100.0 * sin(1.0))
+	table.move_by(table.global_transform.basis.inverse() * (table.to_global(table.window_anchor) - world(rim)))
+	await rig.frames(60)
+	say("the rim of a circle in the window is something in view: letting go moves nothing", ed.session.circles.size() == 1 and seen(rim) and table.sight.shift_into_view() == Vector3.ZERO and not ed.session.points.values().any(func(uv: Vector2) -> bool: return seen(plane["origin"] + plane["x"] * uv.x + plane["y"] * uv.y)))
+
+
+func slid_while_sketching() -> void:
+	## A part that fits, slid half off the slab with a 3D sketch open.
+	table.reset_pose()
+	await rig.frames(60)
+	await ed.sketch3d.reopen("S")
+	table.move_by(Vector3(0.40, 0, 0))
+	await rig.frames(60)
+	var off: bool = absf(table.pivot.position.x) > 0.35
+	await ed.sketch3d.exit()
+	await rig.frames(60)
+	say("closing a sketch brings the middle of a part that fits back over the slab", off and not table.sight.large and absf(table.pivot.position.x) <= 0.3001 and table.seated != null)
 
 
 func sizes() -> void:
@@ -247,6 +334,21 @@ func sizes() -> void:
 	await rig.frames(60)
 	await zoom_at(END, 50.0)
 	await away()
+	var was = ed.rest_sketches
+	var closed := SketchPicks.new()
+	table.table_copy.add_child(closed)
+	ed.rest_sketches = closed
+	closed.curves = [{"sketch_feature_id": "A", "points": PackedVector3Array([Vector3.ZERO, END])}]
+	closed.sketches = {"A": {"included": true}}
+	closed._redraw()
+	await rig.frames(2)
+	var made: int = closed.built
+	ed._scale_fitted = table.effective_scale() / 2.0
+	ed._fit_to_view()
+	var tubes := closed.find_children("*", "MeshInstance3D", true, false).filter(func(n: Node) -> bool: return n.mesh != null and not n.is_queued_for_deletion())
+	say("a sketch's lines that are made again for a new size are cut before they are drawn", closed.built == made + 1 and not tubes.is_empty() and tubes.all(func(n: MeshInstance3D) -> bool: return n.material_override is ShaderMaterial))
+	ed.rest_sketches = was
+	closed.free()
 
 
 func sketch_3d() -> void:
