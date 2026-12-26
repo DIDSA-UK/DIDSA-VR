@@ -54,6 +54,9 @@ func _init() -> void:
 	await rig.settle(func() -> bool: return rig.ed.state == "pick_plane", 900)
 	await rig.ed.load_server_features()
 	tell("the server gives the lines of sketches", rig.ed.server_has("glb.sketches"))
+	if not rig.ed.server_has("glb.sketches"):
+		quit() # (nothing below can work)
+		return
 
 	# --- a frame: a leg of 400, a beam of 600, a leg down
 	await ts.start()
