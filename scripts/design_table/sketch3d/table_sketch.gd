@@ -564,7 +564,7 @@ func _draw_live() -> void:
 		if at != null:
 			warned.append(at)
 	# With the hand on the deck the line stays, since that is where its length is typed. With the hand nowhere near, there is none.
-	var look: Session.Look = session.look() if session.aim != null and (_pointing or table._right.get_meta("ui_hover", false)) else null
+	var look: Session.Look = session.look() if session.aim != null and (_pointing or in_tool() or table._right.get_meta("ui_hover", false)) else null
 	view.show_live(session.drawing, look, session.aim if _pointing else null, warned)
 	pad.refresh(session, choosing, busy, false)
 	table.poke_render()
@@ -584,11 +584,12 @@ func _say() -> void:
 	var keeps := ""
 	if on_part.picking:
 		says = session.drawing.note if session.drawing.note != "" else OnPart.PICK
-	elif not session.selecting and _pointing and session.aim != null:
+	elif not session.selecting and (_pointing or in_tool()) and session.aim != null: # (a tool's numbers are typed with the hand on the deck)
 		says = session.look().says
 		keeps = session.look().keeps
-	if says != "" and _notice == "" and not busy and says != table.status() and (_pointing or session.selecting or on_part.picking):
-		table.set_status(says)
+	var line := says + ("" if keeps == "" or not in_tool() else ". " + keeps)
+	if says != "" and _notice == "" and not busy and line != table.status() and (_pointing or session.selecting or on_part.picking or in_tool()):
+		table.set_status(line)
 	if _pointing:
 		view.show_says(Hand.tip_of(table._right.global_transform), says, keeps, _notice)
 	else:
@@ -599,7 +600,7 @@ func _refresh_panels() -> void:
 	if session == null:
 		return
 	pad.refresh(session, choosing, busy, on_part.picking)
-	table.props.set_tool("3D sketch: %s" % ("Select" if session.selecting else "Draw"), "", table.ui.tokens.accent)
+	table.props.set_tool("3D sketch: %s" % (Drawing.TOOL_WORDS[session.drawing.tool] if in_tool() else ("Select" if session.selecting else "Draw")), "", table.ui.tokens.accent)
 	editor._update_options()
 	editor.sync_undo_redo()
 	table.poke_render()
@@ -736,6 +737,11 @@ func back() -> bool:
 		else:
 			session.set_selecting(false)
 		_after_choice()
+	elif in_tool():
+		var stepped := [false]
+		session.adjust(func(of: Drawing) -> void: stepped[0] = of.step_back())
+		if not stepped[0]:
+			session.finish_run() # (that only ends the tool)
 	elif d.is_drawing():
 		session.finish_run()
 	elif d.has_digits():
@@ -761,7 +767,9 @@ func stick(at: Vector2) -> bool:
 		_flicked = true
 		var d := session.drawing
 		var step := 1 if at.x > 0.0 else -1
-		if d.plane != null:
+		if in_tool() and d.tool not in [Drawing.Tool.PULL, Drawing.Tool.MIRROR]:
+			return true
+		if d.plane != null and not in_tool():
 			var all := SketchPlane.main()
 			session.set_plane(all[posmod(all.find(d.plane) + step, 3)] if all.has(d.plane) else all[0])
 		else:
@@ -832,6 +840,20 @@ func on_pad(what: String) -> void:
 				_after_choice()
 			else:
 				session.key(parts[1])
+		"tool":
+			start_tool(parts[1].to_int())
+		"tool_cancel":
+			session.finish_run() # (with a tool on that only ends it)
+		"tool_do":
+			session.trigger()
+		"tool_join":
+			session.adjust(func(d: Drawing) -> void: d.toggle_join())
+		"tool_feet":
+			session.adjust(func(d: Drawing) -> void: d.toggle_feet())
+		"tool_unbend":
+			session.unbend()
+		"flip":
+			session.adjust(func(d: Drawing) -> void: d.flip_box(parts[1].to_int()))
 		"set":
 			choosing.set_size()
 			_after_choice()
@@ -841,6 +863,43 @@ func on_pad(what: String) -> void:
 		"delete":
 			choosing.delete()
 			_after_choice()
+
+
+func in_tool() -> bool:
+	return session.drawing.tool != Drawing.Tool.DRAW
+
+
+func start_tool(tool: int) -> void:
+	## Pull, Mirror, Box frame, Split or Bend for what is selected. Once more on the one that is on ends it.
+	if session.drawing.tool == tool:
+		session.finish_run()
+		return
+	if not session.can_start(tool):
+		return
+	choosing.leave_part()
+	pointed = ""
+	part_pointed = null
+	session.start_tool(tool)
+
+
+func _tool_options() -> Array:
+	## The same in the Properties panel.
+	var d := session.drawing
+	var list := []
+	if in_tool():
+		if d.tool == Drawing.Tool.PULL:
+			list.append({"id": "s3t_join", "text": "Join corners", "toggle": true, "pressed": d.join, "group": "Pull"})
+		elif d.tool == Drawing.Tool.BOX:
+			list.append({"id": "s3t_feet", "text": "Bottom lines", "toggle": true, "pressed": d.feet, "group": "Box frame"})
+		elif not is_nan(d.bend_there()):
+			list.append({"id": "s3t_unbend", "text": "Take the bend off", "group": "Bend"})
+		list.append({"id": "s3t_cancel", "text": "Cancel %s" % Drawing.TOOL_WORDS[d.tool], "group": Drawing.TOOL_WORDS[d.tool]})
+		return list
+	for i in range(1, Drawing.TOOL_WORDS.size()):
+		if session.can_start(i):
+			var radius: float = Drawing.Bends.bend_radius(session.drawing.state, session.drawing.selection[0]) if i == Drawing.Tool.BEND else NAN
+			list.append({"id": "s3t:%d" % i, "text": Drawing.TOOL_WORDS[i] if is_nan(radius) else "Bend, radius %s mm" % G.plain_number(radius, 2), "group": "Copy and shape"})
+	return list
 
 
 func _set_selecting(on: bool) -> void:
@@ -861,13 +920,16 @@ func _after_choice() -> void:
 
 
 func options() -> Array:
-	return choosing.options()
+	return _tool_options() if in_tool() else choosing.options() + _tool_options()
 
 
 func on_option(id: String) -> void:
 	if session == null or busy:
 		return
 	_drop_drag()
+	if id.begins_with("s3t"):
+		on_pad({"s3t_join": "tool_join", "s3t_feet": "tool_feet", "s3t_unbend": "tool_unbend", "s3t_cancel": "tool_cancel"}.get(id, "tool:" + id.get_slice(":", 1)))
+		return
 	if id.begins_with("s3:") and not session.selecting:
 		_set_selecting(true)
 	elif id.begins_with("s3_size:") and not session.selecting:

@@ -368,8 +368,11 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
   Auto, X, Y, Z lock the direction; Plane draws on XY, YZ or XZ as glass, with a length and an angle. The tick or **B** ends the run.
 - **Select.** Pull on a line, a point, a size or a mark; more pulls add. The Properties panel has the sizes and relations that can be made, what is kept, and Delete. Hold the trigger on a point to
   drag it: one drag is one Undo. A refusal says why, and what is to blame lights up.
-- **B** takes one thing back at a time and never leaves the sketch: a drag, the run, typed digits, the plane, the lock; in Select an open size, then what is selected, then back to Draw.
+- **B** takes one thing back at a time and never leaves the sketch: a drag, a tool's numbers and the tool, the run, typed digits, the plane, the lock; in Select an open size, then what is selected, then back to Draw.
 - **The right stick** steps through the locks (or the planes) while the hand is on the sketch.
+- **Pull, Mirror, Box frame, Split, Bend** (G3) have a row of buttons on the deck, on when they fit: Pull and Mirror with lines selected (the run just drawn is), Split with one line, Bend with a corner of two
+  lines, Box frame when a run has a start and no line yet. Each has its number boxes, shows what it will make as a dashed preview and how many lines that is, and makes it with the trigger or its own
+  button; the hand then goes back to what it did before. B takes back what was typed last, then the lock, then leaves the tool.
 - **Exit sketch** keeps it. **Cancel** puts it back as it was, and asks for a second press when something would be lost. If the backend does not do it, the sketch stays open and says why.
 - **Closed,** it is drawn on the part, follows its eye in the Build tree, and opens again with Edit. Kinds this app does not know are left out of the drawing and said so.
 - **A new part with only sketches in it** (2D or 3D) can not stand in the arena, which has nothing to show for it. The first To arena, Close or letting go beyond the slab keeps it on the table ("This part has only sketches. Do it again to discard it."); the second, with nothing done in between, discards it. Another model being opened, or a session that takes the table away, does not ask.

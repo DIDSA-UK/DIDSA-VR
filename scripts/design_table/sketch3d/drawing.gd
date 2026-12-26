@@ -941,6 +941,37 @@ func cancel_tool() -> void:
 	_clear()
 
 
+func step_back() -> bool:
+	## One step back in the tool that is on: what was typed last, the copies, the lock. False when there is nothing left to take back but the tool itself.
+	note = ""
+	if tool == Tool.PULL and field() == 1:
+		_field = 0
+		if copies != 1:
+			copies = 1
+			_fresh_copies = true
+			return true
+	for i in range(field(), -1, -1):
+		if _digits[i] != "":
+			_field = i
+			_digits[i] = ""
+			if not has_digits():
+				_unlatch()
+			return true
+	if has_digits(): # (typed in a box further on)
+		var kept := _field
+		_clear()
+		_field = kept
+		return true
+	if tool == Tool.PULL and copies != 1:
+		copies = 1
+		_fresh_copies = true
+		return true
+	if lock >= 0:
+		lock = -1
+		return true
+	return false
+
+
 func set_copies(n: int) -> void:
 	copies = clampi(n, 1, MOST_COPIES)
 

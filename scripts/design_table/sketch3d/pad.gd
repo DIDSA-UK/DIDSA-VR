@@ -14,22 +14,26 @@ const Drawing := preload("res://scripts/design_table/sketch3d/drawing.gd")
 const View := preload("res://scripts/design_table/sketch3d/view.gd")
 const UiIcons := preload("res://scripts/ui/ui_icons.gd")
 const DIGITS := [["1", "2", "3", "4", "5", "<"], ["6", "7", "8", "9", "0", "."]]
-const HEIGHT := 78.0
+const HEIGHT := 70.0 ## (four rows, and the line below that says the table is active, just fit on the deck)
 const KEY := Vector2(76, HEIGHT)
+const TOOL_ICONS := ["", "tool_pattern", "tool_mirror", "cat_sketch_3d", "tool_split", "tool_fillet"]
+const TOOL_TIPS := ["", "Copy the selected lines along an axis", "Copy the selected lines to the other side of a point", "A box frame from the start point, before a line is drawn from it",
+	"Evenly spaced points on one selected line", "Round the corner at a selected point where two lines meet"]
+const BOX_WIDTHS := [0.0, 500.0, 246.0, 161.0] ## with one, two and three of them
 const LEFT := 500.0 ## as wide as the two boxes and the switch: the digits stay where they are, and the deck's own buttons on the panel
 const PLUS_GUARD_MS := 600 ## the button that takes the plus's place is not for the second pull of a double one
 
 var tokens: Resource
 var _buttons := {} ## id -> Button
 var _ways: HBoxContainer
-var _box: Array = [] ## the two number boxes
+var _box: Array = [] ## the three number boxes
 var _plus_at := -PLUS_GUARD_MS
 
 
 func setup(with_tokens: Resource) -> void:
 	tokens = with_tokens
 	name = "Sketch3DPad"
-	add_theme_constant_override("separation", 10)
+	add_theme_constant_override("separation", 8)
 	var top := _row()
 	_add(top, "exit", "Exit sketch", Vector2(218, HEIGHT), "enforce").tooltip_text = "Keep the sketch and close it"
 	_add(top, "cancel", "Cancel", Vector2(130, HEIGHT)).tooltip_text = "Put the sketch back as it was"
@@ -39,7 +43,7 @@ func setup(with_tokens: Resource) -> void:
 	top.add_child(VSeparator.new())
 	_ways = HBoxContainer.new()
 	top.add_child(_ways)
-	for one in ["auto", "x", "y", "z", "plane", "axes", "XY", "YZ", "XZ", "pick"]:
+	for one in ["auto", "x", "y", "z", "plane", "axes", "XY", "YZ", "XZ", "pick", "flip:0", "flip:1", "flip:2"]:
 		_add(_ways, one, {"auto": "Auto", "plane": "Plane", "axes": "Axes", "pick": "Pick"}.get(one, one.to_upper()), Vector2(92 if one in ["auto", "plane", "axes", "pick"] else 74, HEIGHT), "", true)
 	_buttons["pick"].tooltip_text = "Draw on a flat face of the part, or on a plane"
 	var columns := HBoxContainer.new()
@@ -50,13 +54,18 @@ func setup(with_tokens: Resource) -> void:
 	left.custom_minimum_size.x = LEFT
 	columns.add_child(left)
 	var boxes := _row(left)
-	for i in 2:
+	for i in 3:
 		var box := _add(boxes, "box:%d" % i, "", Vector2(210, HEIGHT), "", true)
 		box.add_theme_font_size_override("font_size", 20) # (room for "Length  1234.5 mm")
 		_box.append(box)
 	_add(boxes, "swap", "", Vector2(64, HEIGHT), "swap")
 	_add(boxes, "plus", "", Vector2(64, HEIGHT), "plus").tooltip_text = "Add another distance before drawing"
 	var ends := _row(left)
+	_add(ends, "tool_cancel", "Cancel", Vector2(130, HEIGHT)).tooltip_text = "Leave the tool"
+	_add(ends, "tool_do", "", Vector2(140, HEIGHT)).theme_type_variation = &"ButtonAccent"
+	for one in [["tool_join", "Join corners", "Lines between the corners and their copies"], ["tool_feet", "Bottom lines", "With the four lines at the bottom"]]:
+		_add(ends, one[0], one[1], Vector2(214, HEIGHT), "", true).tooltip_text = one[2]
+	_add(ends, "tool_unbend", "Take the bend off", Vector2(214, HEIGHT))
 	_add(ends, "finish", "", Vector2(110, HEIGHT), "check").tooltip_text = "Complete this profile and start a new one"
 	_add(ends, "line", "Line", Vector2(150, HEIGHT))
 	_add(ends, "other", "", Vector2(224, HEIGHT))
@@ -72,6 +81,9 @@ func setup(with_tokens: Resource) -> void:
 		for k in line:
 			_add(row, "key:" + k, "" if k == "<" else k, KEY, "backspace" if k == "<" else "")
 	_buttons["key:<"].tooltip_text = "Take the last digit off"
+	var tools := _row()
+	for i in range(1, Drawing.TOOL_WORDS.size()):
+		_add(tools, "tool:%d" % i, Drawing.TOOL_WORDS[i], Vector2(200, HEIGHT), TOOL_ICONS[i], true).tooltip_text = TOOL_TIPS[i]
 
 
 func _row(into: Node = self) -> HBoxContainer:
@@ -94,6 +106,8 @@ func _add(into: Node, id: String, text: String, size_px: Vector2, icon := "", to
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT if text != "" else HORIZONTAL_ALIGNMENT_CENTER
 	b.add_theme_font_size_override("font_size", tokens.font_body)
 	var axis := G.AXIS_KEYS.find(id)
+	if id.begins_with("flip:"):
+		axis = id.get_slice(":", 1).to_int()
 	if SketchPlane.named(id) != null:
 		axis = SketchPlane.named(id).axis
 	if axis >= 0:
@@ -139,23 +153,73 @@ func refresh(session: Session, choosing: Choosing, busy: bool, picking := false)
 	var d := session.drawing
 	var draw := not session.selecting
 	var aimed := session.aim != null
+	var tool := d.tool
+	var aims: bool = tool in [Drawing.Tool.PULL, Drawing.Tool.MIRROR]
 	_show("exit", true, not busy)
-	_show("cancel", true, not busy)
+	_show("cancel", true, not busy and d.tool == Drawing.Tool.DRAW) # (a tool has a Cancel of its own: this one is for the whole sketch)
 	_show("draw", true, not busy, draw)
 	_show("select", true, not busy, not draw)
-	var on_plane := d.plane != null
+	var in_tool := tool != Drawing.Tool.DRAW
+	var on_plane := d.plane != null and not in_tool
 	for id in ["auto", "x", "y", "z", "plane"]:
-		_show(id, draw and not on_plane, not busy and (id != "plane" or aimed), id == "auto" and d.lock < 0 or d.lock >= 0 and id == G.AXIS_KEYS[d.lock])
+		_show(id, draw and not on_plane and (not in_tool or aims and id != "plane"), not busy and (id != "plane" or aimed), id == "auto" and d.lock < 0 or d.lock >= 0 and id == G.AXIS_KEYS[d.lock])
 	_show("axes", draw and on_plane, not busy)
 	for p in SketchPlane.main():
 		_show(p.name, draw and on_plane, not busy, d.plane == p and not picking)
 	var picked: Variant = d.plane.ref if on_plane else null
 	_show("pick", draw and on_plane, not busy, picking or picked != null)
 	_buttons["pick"].text = "Pick" if picking or picked == null else ("Face" if picked.has("face_ref") else "Plane")
-	if draw:
+	for k in 3:
+		_show("flip:%d" % k, tool == Drawing.Tool.BOX, not busy)
+		_buttons["flip:%d" % k].text = ("" if d.box_signs()[k] > 0 else "−") + G.AXIS_NAMES[k]
+	for i in range(1, Drawing.TOOL_WORDS.size()):
+		_show("tool:%d" % i, true, not busy and not picking and (tool == i or session.can_start(i)), tool == i)
+	for id in ["tool_cancel", "tool_do"]:
+		_show(id, in_tool, not busy)
+	_show("tool_join", tool == Drawing.Tool.PULL, not busy, d.join)
+	_show("tool_feet", tool == Drawing.Tool.BOX, not busy, d.feet)
+	_show("tool_unbend", tool == Drawing.Tool.BEND and not is_nan(d.bend_there()), not busy)
+	if in_tool:
+		_refresh_tool(session, busy, aimed)
+	elif draw:
 		_refresh_draw(session, busy, aimed and not picking)
 	else:
 		_refresh_select(choosing, busy)
+
+
+func _size_boxes(n: int) -> void:
+	for i in 3:
+		_box[i].custom_minimum_size.x = 210.0 if n == 0 else BOX_WIDTHS[n]
+
+
+func _refresh_tool(session: Session, busy: bool, aimed: bool) -> void:
+	## Pull, Mirror, Box frame, Split and Bend: their numbers, how they go, and what makes them.
+	var d := session.drawing
+	var next: Variant = session.look().proposal if aimed else null
+	var rows := [] # [title, typed, seen, unit]
+	match d.tool:
+		Drawing.Tool.PULL:
+			rows = [["Apart", d.digits()[0], G.plain_number(next.length, 1) if next is Rules.Proposal else "", " mm"], ["Copies", str(d.copies), "", ""]]
+		Drawing.Tool.MIRROR:
+			rows = [["Mirror along", "", G.AXIS_NAMES[next.axis] if next is Rules.Mirror else "", ""]]
+		Drawing.Tool.BOX:
+			for i in 3:
+				rows.append([Drawing.BOX_NAMES[i], d.digits()[i], "", ""])
+		Drawing.Tool.SPLIT:
+			rows = [["Bays", d.digits()[0], "", ""], ["At most", d.digits()[1], "", " mm"]]
+		Drawing.Tool.BEND:
+			rows = [["Radius", d.digits()[0], "" if is_nan(d.bend_there()) else G.plain_number(d.bend_there(), 2), " mm"]]
+	_size_boxes(rows.size())
+	for i in 3:
+		_show("box:%d" % i, i < rows.size(), not busy)
+		if i < rows.size():
+			_set_box(i, rows[i][0], rows[i][1], rows[i][2], rows[i][3], d.fields() > 1 and d.field() == i)
+	for id in ["plus", "swap", "finish", "line", "other", "start_here", "set", "unset", "delete"]:
+		_show(id, false)
+	_buttons["tool_do"].text = "Next" if d.tool == Drawing.Tool.BOX and not d.is_typed() else Drawing.TOOL_WORDS[d.tool]
+	for row in DIGITS:
+		for k in row:
+			_show("key:" + k, true, not busy and aimed and d.tool != Drawing.Tool.MIRROR)
 
 
 func _refresh_draw(session: Session, busy: bool, aimed: bool) -> void:
@@ -166,8 +230,10 @@ func _refresh_draw(session: Session, busy: bool, aimed: bool) -> void:
 	var values := ["", ""]
 	if next is Rules.Proposal and d.base() != null:
 		values = [_seen(next.across), _seen(next.up)] if across_up else [_seen(next.length), _seen(next.angle)]
+	_size_boxes(0)
 	_show("box:0", true, not busy)
 	_show("box:1", two, not busy)
+	_show("box:2", false)
 	_set_box(0, "Across" if across_up else "Length", d.digits()[0], values[0], " mm", two and d.field() == 0)
 	_set_box(1, "Up" if across_up else "Angle", d.digits()[1], values[1], " mm" if across_up else "°", two and d.field() == 1)
 	var plus := d.is_drawing() and d.has_digits()
@@ -191,10 +257,11 @@ func _refresh_draw(session: Session, busy: bool, aimed: bool) -> void:
 func _refresh_select(choosing: Choosing, busy: bool) -> void:
 	var z := choosing.size_to_type()
 	var open := not choosing.sizing.is_empty()
+	_size_boxes(0)
 	_show("box:0", not z.is_empty(), not busy)
 	if not z.is_empty():
 		_set_box(0, Words.size_name(z), choosing.sizing["digits"] if open else "", G.plain_number(z["value"], 2), "°" if Words.is_angle(z) else " mm", open)
-	for id in ["box:1", "plus", "swap", "finish", "line", "other", "start_here"]:
+	for id in ["box:1", "box:2", "plus", "swap", "finish", "line", "other", "start_here"]:
 		_show(id, false)
 	_show("set", open, not busy)
 	_show("unset", open, not busy)
