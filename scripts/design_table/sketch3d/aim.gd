@@ -62,6 +62,11 @@ static func _make(tipped: bool, from: Variant, towards: Variant, to_right: Varia
 	return a
 
 
+func moved_by(by: PackedFloat64Array) -> RefCounted:
+	## The same aim from somewhere else.
+	return _make(is_tip, G.add(origin, by), direction, right, up, at0, per_mm)
+
+
 func depth_of(p: PackedFloat64Array) -> float:
 	return 0.0 if is_tip else maxf(0.0, G.dot(G.sub(p, origin), direction))
 

@@ -142,7 +142,7 @@ func _finish() -> void:
 	if _table.seated == null or _table.pivot == null:
 		return
 	var centre: Vector3 = _table.pivot.position
-	if _table.editing_sketch():
+	if _table.sketch_open():
 		# A sketch is open on the part: letting go beyond the slab must not send the real part away (that would end the sketch), so it is
 		# held back over the slab.
 		centre = TablePose.clamp_to_zone(centre, _table.slab_size, MIN_HEIGHT, _table.drop_ceiling)
@@ -174,7 +174,7 @@ func process(delta: float) -> void:
 			_follow_one(delta)
 		2:
 			_follow_two(delta)
-	_set_carry_outside(not _grips.is_empty() and not _table.editing_sketch() and not TableSeat.in_drop_zone(_table.pivot.position, _table.slab_size, _table.drop_floor, _table.drop_ceiling))
+	_set_carry_outside(not _grips.is_empty() and not _table.sketch_open() and not TableSeat.in_drop_zone(_table.pivot.position, _table.slab_size, _table.drop_floor, _table.drop_ceiling))
 	_update_engaged(delta)
 	if engaged:
 		var right: XRController3D = _table._right
@@ -235,6 +235,8 @@ func drive_input(stick: Vector2, pull: bool, push: bool, delta: float) -> void:
 		stick = Vector2.ZERO # F3: the stick steps the previewed dimension's kind, not the part
 	if push and editor != null and editor.dimension_owns_b():
 		push = false # F4: B steps back in the dimension flow (table_editor.gd), it does not push the part away
+	if push and editor != null and editor.sketch3d.owns_b():
+		push = false # and it ends the run, or goes a step back, in a 3D sketch
 	if bool(right.get_meta("ui_hover", false)):
 		return # the laser is on the tool deck: the stick is the deck's, not the part's
 	if stick.length() >= stick_deadzone and not _table.sketch_locked(): # the sketch is tilted to face you: the stick must not spin or tip it away

@@ -356,6 +356,24 @@ With no tool chosen and no sketch open, the laser lights the face, edge or corne
 With a sketch open the Select tool is on whenever no drawing tool is (putting a tool down turns it back on), so a pull on anything picks it: points, lines, curves, text, **dimension values** and **constraint letters** (`sketch_view.gd` keeps a hit rectangle for each label; `annotation_near()`). Labels are selected as *annotations* in the session (`sketch_session.gd` `annotations`), separate from the geometry selection, so a constraint and a line can be selected together. One dimension offers **Edit value** (the number pad; a quick second pull on a dimension opens it straight away), **Delete** and Clear; constraints and mixed selections offer **Delete** and Clear (the constraints go, then the geometry with what depends on it). Undo takes back an edited value (PATCH of the old one) and a deleted constraint (a POST of it again); deleting geometry still has no undo, as before. The flat app's Driven / Driving switch is not offered (no route in `backend-api-notes.md`).
 What is under the laser lights *lighter* than what is picked: a hovered entity is its own colour pulled towards the accent, a hovered label has an accent outline, a hovered face / edge / corner of the part uses the highlighter's lower-alpha hover colour; selected stays the warning colour, solid. With no sketch open, the laser lights the face, edge or corner under it (`table_editor.gd` `hover_part_entity`, which T6's selection model will use).
 
+## The 3D sketch (DIDSA-CAD 3D sketch plan, G2)
+
+"New 3D sketch" stands beside "New sketch" when the backend has `sketch_3d`. It needs no plane. One sketch is open at a time, 2D or 3D. What a trigger pull does is decided by the
+rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them. `table_sketch.gd` is the entry, and `table_editor.gd` hands it the hover, trigger, B, stick, Undo and Redo.
+
+- **Tip or laser.** Close to the sketch or the part the tip of the right controller draws, farther away the laser does. Going in and coming out have different distances, so it does not flicker,
+  and it never changes with the trigger down. The deck and any window come first. Every such number is a guess until it is tried on a headset, and they are all in `sketch3d/feel.gd`.
+- **Draw.** Pull for each point of a run. The next line, what it is level with and what will be kept show before the pull. Type a length on the deck; **+** moves on by it without a line.
+  Auto, X, Y, Z lock the direction; Plane draws on XY, YZ or XZ as glass, with a length and an angle. The tick or **B** ends the run.
+- **Select.** Pull on a line, a point, a size or a mark; more pulls add. The Properties panel has the sizes and relations that can be made, what is kept, and Delete. Hold the trigger on a point to
+  drag it: one drag is one Undo. A refusal says why, and what is to blame lights up.
+- **B** takes one thing back at a time and never leaves the sketch: a drag, the run, typed digits, the plane, the lock; in Select an open size, then what is selected, then back to Draw.
+- **The right stick** steps through the locks (or the planes) while the hand is on the sketch.
+- **Exit sketch** keeps it. **Cancel** puts it back as it was, and asks for a second press when something would be lost. If the backend does not do it, the sketch stays open and says why.
+- **Closed,** it is drawn on the part, follows its eye in the Build tree, and opens again with Edit. Kinds this app does not know are left out of the drawing and said so.
+- **A new part with only sketches in it** is still discarded when it leaves the table, 2D or 3D: the arena has nothing to show for it. Exit sketch says so beforehand.
+- **On a part** a first point starts at the origin, on a plane, or on what is drawn; the corners and edges of the part come with G3, with Pull, Mirror, Box frame, Split and Bend.
+
 ## The sketch sheet at the front (T4)
 
 While a sketch is open the sheet is hinged on the slab's front edge (its lower edge on the edge, `sheet_hinge_clearance` above the glass) and leans back `sketch_lean_back_degrees` (15 by default; 10 / 15 / 25 in Settings > Design table, with *Sketch sheet: Front (hinged) / Middle*, where Middle is the older floating sheet at 60 degrees), so it is close to a user standing at the tool deck. The part is slid along the sketch plane only; Reset and Fit put it back on the sheet's middle.

@@ -7,6 +7,7 @@ extends RefCounted
 ##   * a hidden made plane, reference plane, origin point or axis: its own marker (plane_markers.gd / origin_axes.gd `set_ghost`).
 ## Drawn only: nothing here can be pointed at or picked. The world's hidden parts have their own (scripts/hidden_selection.gd).
 
+const AtRest3D := preload("res://scripts/design_table/sketch3d/at_rest.gd")
 const FaceHighlight := preload("res://scripts/face_highlight.gd")
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
@@ -48,7 +49,7 @@ func sync() -> void:
 	var editor = _table.editor
 	var build = _table.build
 	var copy: MeshInstance3D = _table.table_copy
-	var on: bool = copy != null and is_instance_valid(copy) and build.selection_lit and editor.session == null and editor.state in STATES
+	var on: bool = copy != null and is_instance_valid(copy) and build.selection_lit and editor.session == null and not editor.sketch3d.is_open() and editor.state in STATES
 	var plane := ""
 	var origin := ""
 	var feature_id := ""
@@ -75,10 +76,11 @@ func sync() -> void:
 	var source := {}
 	if feature_id != "":
 		var sketches = editor.rest_sketches
-		if str(build.row(feature_id).get("type", "")) != "sketch":
+		if not str(build.row(feature_id).get("type", "")) in ["sketch", "sketch_3d"]:
 			source = _source()
-		signature = "%s|%s|%d|%d|%d" % [feature_id, only_body, copy.get_instance_id(), (source["mesh"] as Mesh).get_instance_id() if not source.is_empty() else 0,
-			sketches.get_instance_id() if sketches != null and is_instance_valid(sketches) else 0]
+		signature = "%s|%s|%d|%d|%d|%d" % [feature_id, only_body, copy.get_instance_id(), (source["mesh"] as Mesh).get_instance_id() if not source.is_empty() else 0,
+			sketches.get_instance_id() if sketches != null and is_instance_valid(sketches) else 0,
+			hash(build.row(feature_id).get("state"))] # (a 3D sketch is drawn from its row)
 	if signature == _signature and nodes().size() == _nodes.size():
 		return
 	_signature = signature
@@ -89,6 +91,8 @@ func sync() -> void:
 		return
 	if str(build.row(feature_id).get("type", "")) == "sketch":
 		_add_sketch(copy, feature_id)
+	elif str(build.row(feature_id).get("type", "")) == "sketch_3d":
+		_add_lines(copy, AtRest3D.segments_of(build.row(feature_id)))
 	else:
 		_add_bodies(copy, source, feature_id, only_body)
 

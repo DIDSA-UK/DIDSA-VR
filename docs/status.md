@@ -552,3 +552,11 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Tested:** DIDSA-CAD's 75 cases, four frames, the tools, the session with a failing server (`sketch3d_*`, 48 SMOKE lines) and `e2e_sketch3d` on a local backend (46).
 - **Different from the flat app:** a second Undo while the first is on its way is not lost, and a new sketch that is cancelled is deleted.
 - **Not verified:** the reach of a tip and how still a hand has to be (`aim.gd`) are guesses until tried on a headset; nor the time a look takes there (1.3 ms with 1,000 lines on a desktop CPU).
+
+## 2026-12-26: 3D sketch on the design table (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G2)
+
+- **Built:** `scripts/design_table/sketch3d/table_sketch.gd` and the hand, pad, view, choosing and at-rest files beside it; hooks in `table_editor.gd`, the deck and the Build tree. How it works: `design-table.md`, "The 3D sketch".
+- **Verified:** headless (`design_table_sketch3d.gd`), pictures under software GL (`design_table_sketch3d_render.gd`), a local backend (`e2e_design_table_sketch3d.gd`). 300 lines cost 0.6 to 1.5 ms of script a frame with a moving hand
+  and 0.01 ms with a still one, 6 ms once after an edit, on this container's CPU (`design_table_sketch3d_speed.gd`).
+- **Not verified:** a headset. The reach of the tip, how steady a hand is, widths and text sizes are guesses, all in `sketch3d/feel.gd`; so is the time on a Quest.
+- **Open:** G3: Pull, Mirror, Box frame, Split, Bend, and starting on the part's corners, edges and faces.

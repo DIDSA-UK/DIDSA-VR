@@ -1312,7 +1312,7 @@ static func _token_met(token: String, row: Dictionary, fixed: bool) -> bool:
 		":parts": return row["kind"] == "part"
 		":assemblies": return row["kind"] == "assembly"
 		":features": return row["kind"] == "feature"
-		":sketches": return row.get("type") == "sketch"
+		":sketches": return row.get("type") in ["sketch", "sketch_3d"]
 		":mates": return row["kind"] == "mate"
 	return false
 

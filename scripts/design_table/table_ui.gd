@@ -32,6 +32,7 @@ signal redo_pressed ## "Redo": puts back the feature (or Build-tree edit) Undo j
 signal reset_pressed ## "Reset": the part back to the middle of the slab at its fitted size, sketch plane flat
 signal part_lock_toggled(locked: bool) ## "Orbit lock On / Off" while a sketch is open: Locked keeps the tilt and the plane (grips slide the part under the sketch window and zoom it), Free lets them move, turn and scale the part anywhere
 signal new_sketch_pressed ## "New sketch": asks for a plane or flat face to start a sketch on (only offered when no sketch is open)
+signal new_sketch_3d_pressed ## "New 3D sketch": lines in space, with no plane to pick (only offered when the server has them)
 signal done_pressed ## "Exit sketch": leave the open sketch (the part is refreshed if it was changed)
 signal fit_pressed ## "Fit": slide and zoom the part so the sketch fills the sketch window
 signal return_pressed ## "To arena": the real part goes back where it came from
@@ -48,6 +49,7 @@ const GENERIC_ICON_BUTTON := Vector2(70, 52)
 const GENERIC_LABEL_BUTTON := Vector2(150, 52)
 const VIOLET := Color(0.78, 0.55, 0.98)
 const NEW_SKETCH_BUTTON := Vector2(260, 68) ## bigger than a tool button: it is how a sketch starts
+const NEW_SKETCH_3D_BUTTON := Vector2(290, 68)
 const EXIT_SKETCH_BUTTON := Vector2(240, 68)
 const TOOL_ROWS := 3 ## buttons per column in the tool list
 const TOOL_AREA_HEIGHT := 224.0 ## a group heading and three rows of tool buttons
@@ -78,6 +80,10 @@ var _cat_row: HBoxContainer
 var _tool_frame: PanelContainer
 var _new_sketch_row: HBoxContainer
 var _new_sketch_button: Button
+var _new_sketch_3d_button: Button
+var _tool_line: HBoxContainer
+var _pad_3d: Control = null ## sketch3d/pad.gd while a 3D sketch is open: it takes the place of the tools of the Sketch tab
+var _has_sketch_3d := false
 var _sketching := false
 var _part_present := false
 var _tool_scroll: ScrollContainer
@@ -170,6 +176,17 @@ func _build_shell() -> void:
 		feedback.emit("press")
 		new_sketch_pressed.emit())
 	_new_sketch_row.add_child(_new_sketch_button)
+	_new_sketch_3d_button = Button.new()
+	_new_sketch_3d_button.text = "New 3D sketch"
+	_new_sketch_3d_button.icon = UiIcons.texture("cat_sketch_3d", 34)
+	_new_sketch_3d_button.clip_text = true
+	_new_sketch_3d_button.custom_minimum_size = NEW_SKETCH_3D_BUTTON
+	_new_sketch_3d_button.add_theme_font_size_override("font_size", tokens.font_body)
+	_new_sketch_3d_button.visible = false
+	_new_sketch_3d_button.pressed.connect(func() -> void:
+		feedback.emit("press")
+		new_sketch_3d_pressed.emit())
+	_new_sketch_row.add_child(_new_sketch_3d_button)
 	_done_button = Button.new() ## Exit sketch: the other half of the pair, so the way in and the way out sit together
 	_done_button.text = "Exit sketch"
 	_done_button.icon = UiIcons.texture("enforce", 34)
@@ -186,6 +203,7 @@ func _build_shell() -> void:
 	var tool_line := HBoxContainer.new()
 	tool_line.add_theme_constant_override("separation", 4)
 	frame_column.add_child(tool_line)
+	_tool_line = tool_line
 	_scroll_left = _scroll_arrow("\u2039", -1)
 	tool_line.add_child(_scroll_left)
 	_tool_scroll = ScrollContainer.new()
@@ -506,7 +524,13 @@ func _refresh_sketch_state() -> void:
 	_new_sketch_button.visible = in_sketch_tab
 	_new_sketch_button.disabled = not _part_present or _sketching ## an entry only: leave the open sketch (Exit sketch) before starting another
 	_done_button.visible = in_sketch_tab and _sketching ## Exit sketch belongs to the Sketch tab only
-	_new_sketch_row.visible = in_sketch_tab
+	var pad_open := _pad_3d != null
+	_new_sketch_3d_button.visible = in_sketch_tab and _has_sketch_3d and not _sketching
+	_new_sketch_3d_button.disabled = not _part_present
+	_new_sketch_row.visible = in_sketch_tab and not pad_open
+	_tool_line.visible = not (in_sketch_tab and pad_open)
+	if pad_open:
+		_pad_3d.visible = in_sketch_tab
 	for id in _tool_buttons:
 		(_tool_buttons[id] as Button).modulate = DIMMED if (in_sketch_tab and not _sketching) else Color.WHITE
 	activity.emit()
@@ -615,6 +639,29 @@ func set_sketching(on: bool) -> void:
 	_refresh_sketch_state()
 	_lock_button.visible = on ## the sketch's own buttons only exist while a sketch is open
 	_fit_button.visible = on
+
+
+func set_has_sketch_3d(on: bool) -> void:
+	if _has_sketch_3d != on:
+		_has_sketch_3d = on
+		_refresh_sketch_state()
+
+
+func new_sketch_3d_button() -> Button:
+	return _new_sketch_3d_button
+
+
+func set_sketching_3d(pad: Control) -> void:
+	## A 3D sketch is open: its pad stands on the Sketch tab where the tools were, and that tab comes up. null: it is closed.
+	if _pad_3d != null and is_instance_valid(_pad_3d) and _pad_3d.get_parent() != null:
+		_pad_3d.get_parent().remove_child(_pad_3d)
+	_pad_3d = pad
+	if pad != null:
+		_tool_line.get_parent().add_child(pad)
+		_tool_line.get_parent().move_child(pad, _tool_line.get_index())
+		if not SKETCH_CATEGORIES.has(selected_category_id):
+			select_category(SKETCH_CATEGORIES[0])
+	_refresh_sketch_state()
 
 
 func set_part_locked(on: bool) -> void:

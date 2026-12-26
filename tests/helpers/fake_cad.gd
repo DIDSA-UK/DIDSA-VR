@@ -149,6 +149,8 @@ func handle(method: int, path: String, body) -> Dictionary:
 	if path.contains("/sketch-3d-features"):
 		return _sketch_3d(verb, path, body)
 	if verb == "DELETE" and sketches_3d.erase(path.get_file()):
+		if track_rows:
+			feature_rows[path.get_slice("/", 3)] = (feature_rows.get(path.get_slice("/", 3), []) as Array).filter(func(row): return row["id"] != path.get_file())
 		return {"ok": true, "code": 204, "json": null, "error": ""}
 	if verb == "POST" and path.ends_with("/points/merge"):
 		return _merge_points(body["point_ids"])
@@ -176,6 +178,8 @@ func handle(method: int, path: String, body) -> Dictionary:
 				return _ok(entities.filter(func(e): return str(e.get("type", "")) == families[route]).map(func(e): return e.duplicate(true)))
 	if verb == "GET" and path.ends_with("/features"):
 		var listed: Array = feature_rows.get(path.get_slice("/", 3), [])
+		if track_rows: # the row of a 3D sketch is its whole answer, as it is now
+			listed = listed.map(func(row): return sketches_3d[row["id"]].answer(row["id"]) if sketches_3d.has(row["id"]) else row)
 		return _ok(listed.duplicate(true) if track_rows else listed) # (the real backend answers with a fresh list: a tracking fake must not hand out the one it appends to)
 	if verb == "POST" and path.contains("/sketch/sketches/") and (path.ends_with("/split-trim") or path.ends_with("/trim") or path.ends_with("/offset")):
 		var kind := "circle" if path.contains("/circles/") else ("arc" if path.contains("/arcs/") else "line")
@@ -773,7 +777,9 @@ func _sketch_3d(verb: String, path: String, body) -> Dictionary:
 		return trouble["answer"]
 	if call == "create":
 		id = next_id("sketch3d")
-		sketches_3d[id] = FakeSketch3D.new()
+		sketches_3d[id] = FakeSketch3D.new(FakeSketch3D.State.from_json(JSON.parse_string(JSON.stringify(body["state"], "", false, true))) if body is Dictionary and body.has("state") else null)
+		if track_rows:
+			feature_rows.get_or_add(path.get_slice("/", 3), []).append({"id": id, "type": "sketch_3d"})
 	if not sketches_3d.has(id):
 		return {"ok": false, "code": 404, "json": {"detail": "Unknown feature"}, "error": "Unknown feature"}
 	var sketch: FakeSketch3D = sketches_3d[id]

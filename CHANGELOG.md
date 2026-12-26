@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## 3D sketch on the design table (26 Dec; DIDSA-CAD 3D sketch plan, brief G2; headless, software render and a local backend, **not run on a headset**)
+
+- "New 3D sketch" beside "New sketch": lines in space with the tip of the right controller, or its laser from farther away. Typed lengths, X, Y, Z locks, planes, sizes and relations, points that can be dragged.
+- A closed 3D sketch is drawn on the part and has its own row in the Build tree, from where it opens again.
+- Redo after undoing a feature and its edits works again: the edits now find the feature that was made anew.
+
 ## 3D sketch: the rules and the session (26 Dec; DIDSA-CAD 3D sketch plan, brief G1; headless and a local backend, **not run on a headset**)
 
 - The flat app's 3D sketch in GDScript, without a scene: `scripts/design_table/sketch3d/`. It gives the same answers for the 75 shared cases. Nothing opens it yet.
