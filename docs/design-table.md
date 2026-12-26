@@ -18,7 +18,8 @@ This page is what was decided and built, what the code turned out to say, and wh
      placed on the assembly (to your right and a little further off) the moment it is made, so when it comes off the table it is
      where it will stay. If the table already holds a part, that one goes back where it came from first; if no assembly is loaded,
      an empty one is started first. A part that never got a feature is **discarded** (its placement is removed) when it leaves the table or
-     the table closes, rather than left as an invisible empty part. Taking its first feature back (Undo) turns it blank again.
+     the table closes, rather than left as an invisible empty part. One that has **only sketches** is kept on the table the first time, and the table says so: do the same again, with nothing
+     done in between, to discard it. Taking its first feature back (Undo) turns it blank again.
    * **carry** a part (grip) over the slab and let go — the part in the arena stays where it was, hidden, and a copy appears on
      the table, scaled to fit and floating above the slab; or
    * in the **tree** at the table's left, press **Table** on a part's row (no carrying). **Bring** on a row moves that part to a
@@ -371,7 +372,7 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
 - **The right stick** steps through the locks (or the planes) while the hand is on the sketch.
 - **Exit sketch** keeps it. **Cancel** puts it back as it was, and asks for a second press when something would be lost. If the backend does not do it, the sketch stays open and says why.
 - **Closed,** it is drawn on the part, follows its eye in the Build tree, and opens again with Edit. Kinds this app does not know are left out of the drawing and said so.
-- **A new part with only sketches in it** is still discarded when it leaves the table, 2D or 3D: the arena has nothing to show for it. Exit sketch says so beforehand.
+- **A new part with only sketches in it** (2D or 3D) can not stand in the arena, which has nothing to show for it. The first To arena, Close or letting go beyond the slab keeps it on the table ("This part has only sketches. Do it again to discard it."); the second, with nothing done in between, discards it. Another model being opened, or a session that takes the table away, does not ask.
 - **On a part** a first point starts at the origin, on a plane, or on what is drawn; the corners and edges of the part come with G3, with Pull, Mirror, Box frame, Split and Bend.
 
 ## The sketch sheet at the front (T4)

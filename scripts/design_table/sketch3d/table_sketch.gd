@@ -204,6 +204,8 @@ func exit() -> bool:
 			editor.feature_stack.append({"kind": "edit", "id": s.feature_id, "type": TYPE, "payload": {"state": JSON.parse_string(_before)}, "redo_payload": {"state": state.to_json()}})
 		editor.redo_stack.clear() # a new action: what was taken back can't be put back any more
 	_close()
+	if table.build.index_of(s.feature_id) >= 0:
+		table.build.row(s.feature_id)["state"] = state.to_json() # (the list is only read again after the part is rebuilt)
 	if s.feature_id == "":
 		table.build.reload()
 		table.set_status("Nothing was drawn, so there is no new sketch.")
@@ -223,7 +225,7 @@ func exit() -> bool:
 	if rebuilt:
 		table.notify_edited(editor.part_id, editor._edited_nodes)
 		var kept := "3D sketch kept." if s.is_new else "3D sketch updated."
-		table.set_status(kept + (" The part has no body yet: it is discarded if it leaves the table like this." if table.is_blank() else ""))
+		table.set_status(kept + (" The part has no body yet, only sketches." if table.is_blank() else ""))
 	else:
 		table.build.reload()
 		table.set_status("The 3D sketch is kept, but the part's shape couldn't be fetched again.")
