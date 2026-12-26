@@ -283,7 +283,7 @@ func preview_of(next: RefCounted) -> Preview:
 		to = [next.at, next.axis]
 	elif next != null:
 		to = next.words
-	var key := [state, tool, selection.duplicate(), to, _digits.duplicate(), copies, join, feet, _signs.duplicate(), start_id()]
+	var key := [state, tool, selection.duplicate(), base(), to, _digits.duplicate(), copies, join, feet, _signs.duplicate(), start_id()]
 	if _previewed.is_empty() or _previewed[0] != key:
 		_previewed = [key, _preview(next)]
 	return _previewed[1]

@@ -237,6 +237,7 @@ func start_tool(tool: Drawing.Tool) -> void:
 		return
 	if tool == drawing.tool or not can_start(tool):
 		return
+	_forget_refusal()
 	_tool_from_selecting = selecting or _tool_from_selecting
 	selecting = false
 	_do(func() -> Drawing.Edit:
@@ -277,6 +278,7 @@ func set_selecting(on: bool) -> void:
 
 
 func select(ids: Array) -> void:
+	_close_tool() # it works on what is selected
 	drawing.selection = ids
 	_forget_refusal()
 	_changed()
@@ -620,6 +622,7 @@ func _take_back(edit: Drawing.Edit) -> bool:
 		return false
 	var chosen := drawing.selection
 	drawing.refused(edit, "")
+	_back_from_tool() # that is closed now
 	# What the user picked while it was on its way stays picked.
 	if selecting:
 		drawing.selection = chosen.filter(drawing.state.has)
