@@ -445,6 +445,8 @@ func _pick_along() -> void:
 		ref = {"edge_ref": PartFeatures.edge_ref(str(ed._hover_face["body_id"]), int(ed._hover_face["index"]))}
 	elif ed._hover_face.has("origin_axis"):
 		ref = {"fixed_axis": str(ed._hover_face["origin_axis"])}
+	elif ed._hover_face.has("in_3d"):
+		ref = ed.AsPicks3D.axis_ref(ed._hover_face)
 	elif str(ed._hover_face.get("entity_type", "")) == "line":
 		ref = {"sketch_line_ref": ed.sketch_picks.entity_ref(ed._hover_face)}
 	else:

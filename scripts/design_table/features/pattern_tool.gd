@@ -152,6 +152,10 @@ func _uses_line(ed) -> bool:
 	return str(ed.options["pat_type"]) == "circular" or str(ed.options["pat_dir1"]) == "line"
 
 
+func line_button(ed) -> String:
+	return "Line" if _uses_line(ed) else "Dir: line, then Line"
+
+
 func can_apply(ed) -> bool:
 	return not ed.bodies.is_empty() and (not _uses_line(ed) or not ed.curve_picks.is_empty() or (str(ed.options["pat_type"]) == "circular" and (ed.options["pat_kept"] as Dictionary).has("axis")))
 
@@ -229,6 +233,9 @@ func load_from_row(ed, row: Dictionary) -> void:
 	elif d1.get("sketch_line_ref") != null:
 		o["pat_dir1"] = "line"
 		ed.curve_picks.append(_curve_from_ref(d1["sketch_line_ref"]))
+	elif d1.get("sketch_3d_ref") != null:
+		o["pat_dir1"] = "line"
+		ed.curve_picks.append(AsPicks3D.line_of(d1, ed.table.build.features))
 	elif not d1.is_empty():
 		o["pat_dir1"] = "kept" # an edge or a round face's axis (made in the flat app): shown, sent back as it was
 		(o["pat_kept"] as Dictionary)["d1"] = PartFeatures.compact_ref(d1)
@@ -250,6 +257,8 @@ func load_from_row(ed, row: Dictionary) -> void:
 	var axis: Dictionary = PartFeatures.compact_ref(row["axis"]) if row.get("axis") is Dictionary else {}
 	if axis.get("sketch_line_ref") != null:
 		ed.curve_picks.append(_curve_from_ref(axis["sketch_line_ref"]))
+	elif axis.get("sketch_3d_ref") != null:
+		ed.curve_picks.append(AsPicks3D.line_of(axis, ed.table.build.features))
 	elif axis.get("fixed_axis") != null:
 		ed.curve_picks.append(ed._origin_entity(str(axis["fixed_axis"]))) # (the Origin axis lights again, and the Pick line count shows it)
 	elif not axis.is_empty():
@@ -257,6 +266,8 @@ func load_from_row(ed, row: Dictionary) -> void:
 
 
 static func axis_text(ref: Dictionary) -> String:
+	if ref.get("sketch_3d_ref") != null:
+		return AsPicks3D.IN_WORDS
 	return "an edge" if ref.get("edge_ref") != null else ("a round face's axis" if ref.get("face_ref") != null else ("the %s axis" % str(ref.get("fixed_axis", "")).to_upper() if ref.get("fixed_axis") != null else "an axis"))
 
 
@@ -271,7 +282,7 @@ func summary(f: Dictionary, _features: Array) -> String:
 			about = " about " + axis_text(f["axis"]) # (a sketch line stays unnamed, as it always was)
 		return "Circular, %d over %s deg%s" % [int(f.get("count_angular", 0)), String.num(float(f.get("angle_total", 360.0)), 1).trim_suffix(".0"), about]
 	var text := "Rectangular, %d x %s mm" % [int(f.get("count_1", 0)), String.num(float(f.get("spacing_1", 0.0)), 2).rstrip("0").rstrip(".")]
-	if f.get("direction_1") is Dictionary and (f["direction_1"] as Dictionary).get("edge_ref") != null or f.get("direction_1") is Dictionary and (f["direction_1"] as Dictionary).get("face_ref") != null:
+	if f.get("direction_1") is Dictionary and ["edge_ref", "face_ref", "sketch_3d_ref"].any(func(k: String) -> bool: return f["direction_1"].get(k) != null):
 		text += " along " + axis_text(f["direction_1"])
 	if f.get("direction_2") != null:
 		text += " by %d" % int(f.get("count_2", 1))

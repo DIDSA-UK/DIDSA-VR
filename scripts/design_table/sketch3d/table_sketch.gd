@@ -905,7 +905,7 @@ func _tool_options() -> Array:
 			list.append({"id": "s3t_feet", "text": "Bottom lines", "toggle": true, "pressed": d.feet, "group": "Box frame"})
 		elif not is_nan(d.bend_there()):
 			list.append({"id": "s3t_unbend", "text": "Take the bend off", "group": "Bend"})
-		list.append({"id": "s3t_cancel", "text": "Cancel %s" % Drawing.TOOL_WORDS[d.tool], "group": Drawing.TOOL_WORDS[d.tool]})
+		list.append({"id": "s3t_cancel", "text": "Leave %s" % Drawing.TOOL_WORDS[d.tool], "group": Drawing.TOOL_WORDS[d.tool]})
 		return list
 	for i in range(1, Drawing.TOOL_WORDS.size()):
 		if session.can_start(i):
