@@ -225,13 +225,15 @@ func select_on_part() -> void:
 	await settled()
 	ts.choosing.clear()
 	ts.choosing.choose(end)
+	await tip_to([200, 200, 200])
 	await tip_to([30, 60, 100])
 	await pull()
+	var on_face: bool = ts.choosing.to_part != null
 	ts.choosing.choose(state().sizes[0]["id"])
 	await type("12")
 	ts._shapes_seen = null
 	await rig.frames(2)
-	say("...but not one that the sketch has already", ts.choosing.to_part == null and ts.choosing.sizing.get("digits") == "12")
+	say("...but not one that the sketch has already", on_face and ts.choosing.to_part == null and ts.choosing.sizing.get("digits") == "12")
 	ts.choosing.clear()
 	ts.choosing.choose(state().lines[0]["id"])
 	await tip_to([100, 100, 40])
@@ -308,8 +310,9 @@ func plane_on_part() -> void:
 	say("...and lights when the hand is back, as it was", rig.ed.markers.hovered == "plane:far")
 	# The hand is far from the part, but beside a plane: it points with the laser.
 	rig.ed.markers.set_fixed_hidden(false)
-	await laser_to([50, 100, 50], 0.4)
-	say("beside a plane's square the laser still picks", ts.hand.with == ts.Hand.With.LASER)
+	await rig.aim(world([50, 60, 180]), world([50, 60, 100]))
+	var tip: Vector3 = rig.table.table_copy.global_transform.affine_inverse() * ts.hand.tip_at
+	say("with the tip at a plane's square the laser still picks", absf(tip.z - 160.0) < 10.0 and ts.hand.with == ts.Hand.With.LASER)
 	# The panel's rows work while picking: that ends it.
 	await pad("pick")
 	await laser_to([20, 30, 100])
