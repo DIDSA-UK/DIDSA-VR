@@ -253,6 +253,19 @@ static func _path_index(path: String, name: String) -> int:
 	return int(path.substr(name.length() + 1, path.find("]") - name.length() - 1))
 
 
+const MEND_FIX := "edit it and use Fix to re-pick"
+
+
+static func mend_text(f: Dictionary) -> String:
+	## How a lost reference of a feature is put right here. A 2D sketch and the FIXABLE ones have Fix; another one is opened in its tool, where a line of a 3D sketch that is
+	## gone can be picked again; the rest take no other reference on the table.
+	var type := str(f.get("type", ""))
+	if type == "sketch" or not fix_target(f).is_empty():
+		return MEND_FIX
+	var tool = FeatureTools.for_type(type)
+	return "edit it to re-select" if type == "sketch_3d" or tool != null and tool.edits_in_tool() and tool.edits_row(f) else "re-select it in the flat app, or delete it"
+
+
 static func reference_note(f: Dictionary) -> String:
 	## The short flag on a Build row: "lost reference", "2 lost references", "reference may have moved", "1 lost, 2 may have moved"; "" if all is well.
 	var c := reference_counts(f)
@@ -331,10 +344,25 @@ static func dependencies(feature: Dictionary) -> Array:
 		out.append(base_id(str((ref as Dictionary).get("body_id", ""))))
 	for body_id in feature.get("source_body_ids", []):
 		out.append(base_id(str(body_id)))
+	for key in ["path_refs", "guide_curves", "axis", "direction_ref", "direction_1", "direction_2", "rotation_axis", "point_refs", "origin"]:
+		_sketches_3d_in(feature.get(key), out)
 	for ref in feature.get("face_refs", []):
 		var inner = (ref as Dictionary).get("face_ref", ref)
 		out.append(base_id(str((inner as Dictionary).get("body_id", ""))))
 	return out
+
+
+static func _sketches_3d_in(ref: Variant, out: Array) -> void:
+	## Adds the 3D sketches that a reference, or a list of them, names.
+	if ref is Array:
+		for one in ref:
+			_sketches_3d_in(one, out)
+	elif ref is Dictionary:
+		if ref.get("sketch_3d_feature_id") != null:
+			out.append(str(ref["sketch_3d_feature_id"]))
+		if ref.get("sketch_3d_ref") is Dictionary:
+			out.append(str(ref["sketch_3d_ref"]["feature_id"]))
+		_sketches_3d_in(ref.get("point_ref"), out) # (where a 2D sketch's origin is)
 
 
 static func dependents(features: Array, feature_id: String) -> Array:

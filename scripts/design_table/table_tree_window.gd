@@ -545,7 +545,7 @@ func _build_detail(srow: Dictionary) -> String:
 					parts.append(summary)
 				var note := BuildTree.reference_note(build.features[i])
 				if note != "":
-					parts.append(("%s: edit it and use Fix to re-pick" % note) if str(srow["state"]) == "lost_reference" else note)
+					parts.append(("%s: %s" % [note, BuildTree.mend_text(build.features[i])]) if str(srow["state"]) == "lost_reference" else note)
 			if bool(srow["hidden"]):
 				var seed_note: String = build.auto_note(id_of(srow))
 				parts.append(seed_note if seed_note != "" else "hidden")

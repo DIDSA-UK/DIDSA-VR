@@ -569,6 +569,13 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Not verified:** a headset: how easily the tip and the laser catch an edge or a face, and whether the deck's four rows (70 px, were 78) are easy to press. A part of 100,000 triangles takes 0.24 s to read on this CPU, on another thread.
 - **Open:** steps 4 and 5: 3D lines and points in Sweep, Loft, Revolve, Pattern, Extrude, Move and Create Plane, and what deleting a used sketch says.
 
+## 2026-12-26: 3D sketch on the design table, in the other tools (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G3, steps 4 and 5)
+
+- **Built:** lines and points of a closed 3D sketch as path, guide, axis, direction and plane point (`sketch3d/as_picks.gd`), kept through an Edit; Delete names all that would go, asked of the backend; a lost line is said, with the way out. How it works: `design-table.md`, "The 3D sketch".
+- **Verified:** headless (`design_table_sketch3d_refs`), a picture under software GL, a local backend (`e2e_design_table_sketch3d_refs`).
+- **Not verified:** a headset: how easily the laser takes a thin line in front of a body.
+- **Open:** a 3D point as a 2D sketch's origin (the table picks no origin); a Plane's points and a Revolve's axis can't be changed after they are made, as in 2D.
+
 ## 2026-12-26: Parts with only sketches in the world (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G4)
 
 - **Built:** `scripts/world_sketches.gd` and its shader: a part without a body stands in the world as its lines and is gripped by them; a switch for which sketches show, and Show / Hide sketches for one part; the table gives such a part back without a question. How it works: `design-table.md`, "Sketches in the world". Needs DIDSA-CAD PR 582 (`glb.sketches`); with an older server all is as before.

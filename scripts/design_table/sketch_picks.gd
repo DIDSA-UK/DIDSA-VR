@@ -4,11 +4,13 @@ extends Node3D
 ## read-only SketchSession (its points and entities; nothing is made), in the sketch's own plane, and every non-helper line, circle and arc is a
 ## candidate: {kind: "curve", sketch_feature_id, sketch_id, entity_type, entity_id, points (pairs, in the part's space), key}.
 ## A Build tree row can leave its sketch out (set_included), so a busy part can be narrowed down to the sketch you mean.
+## The lines of a 3D sketch are read from its row and offered with them when `with_3d` is on (sketch3d/as_picks.gd: each has `in_3d` and its own `ref`).
 
 const SketchSession := preload("res://scripts/design_table/sketch_session.gd")
 const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
 const SketchView := preload("res://scripts/design_table/sketch_view.gd")
 const FaceHighlight := preload("res://scripts/face_highlight.gd")
+const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 
 const ARC_SEGMENTS := 24
 const CIRCLE_SEGMENTS := 48
@@ -19,6 +21,7 @@ var curves: Array = [] ## candidate entities (see above)
 var sketches: Dictionary = {} ## sketch feature id -> {sketch_id, plane, count, included, closed (it holds a closed profile an extrude can use)}
 var tints: Dictionary = {} ## sketch feature id -> PackedVector3Array of triangles filling its closed loops (a cue for a sketch used as a seed, not a pick)
 var tint_on := false
+var with_3d := false
 
 var _tint_node: MeshInstance3D = null
 var _tint_material: StandardMaterial3D
@@ -48,6 +51,10 @@ func load_sketches(call: Callable, part_id: String, rows: Array, plane_for: Call
 	sketches.clear()
 	tints.clear()
 	for row in rows:
+		if with_3d and row.get("type") == AsPicks3D.TYPE:
+			var lines := AsPicks3D.lines_of(row)
+			curves.append_array(lines)
+			sketches[str(row["id"])] = {"sketch_id": "", "plane": {}, "count": lines.size(), "included": true, "closed": false, "open_chain": false, "in_3d": true}
 		if str(row.get("type", "")) != "sketch" or str(row.get("id", "")) == skip_feature_id or str(row.get("sketch_id", "")) == "":
 			continue
 		var plane: Dictionary = await plane_for.call(row)
@@ -329,19 +336,22 @@ func entity_ref(entity: Dictionary) -> Dictionary:
 
 
 func nearest(world_origin: Vector3, world_dir: Vector3, reach_world: float) -> Dictionary:
+	return nearest_of(candidates(), get_parent() as Node3D, world_origin, world_dir, reach_world)
+
+
+static func nearest_of(among: Array, part: Node3D, world_origin: Vector3, world_dir: Vector3, reach_world: float) -> Dictionary:
 	## The candidate whose polyline passes closest to the laser, within `reach_world` metres of it (the same reach idea as topology_pick.gd's);
-	## ties go to the nearer along the ray. {} if none.
-	var parent := get_parent() as Node3D
-	if parent == null:
+	## ties go to the nearer along the ray. {} if none. `gap` is how far from the laser it is, `distance` how far along it (world metres).
+	if part == null:
 		return {}
-	var inverse: Transform3D = parent.global_transform.affine_inverse()
+	var inverse: Transform3D = part.global_transform.affine_inverse()
 	var o: Vector3 = inverse * world_origin
 	var far: Vector3 = inverse * (world_origin + world_dir * 8.0)
-	var scale_x: float = maxf(parent.global_transform.basis.get_scale().x, 0.000001)
+	var scale_x: float = maxf(part.global_transform.basis.get_scale().x, 0.000001)
 	var reach := reach_world / scale_x
 	var best := {}
 	var best_d := reach
-	for c in candidates():
+	for c in among:
 		var pts: PackedVector3Array = c["points"]
 		for i in range(0, pts.size() - 1, 2):
 			var pair := Geometry3D.get_closest_points_between_segments(o, far, pts[i], pts[i + 1])
@@ -350,6 +360,7 @@ func nearest(world_origin: Vector3, world_dir: Vector3, reach_world: float) -> D
 				best_d = d
 				best = c.duplicate()
 				best["distance"] = o.distance_to(pair[0]) * scale_x
+				best["gap"] = d * scale_x
 	return best
 
 

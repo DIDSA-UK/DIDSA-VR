@@ -258,7 +258,7 @@ static func tube_mesh(pts: PackedVector3Array, r: float) -> ArrayMesh:
 
 
 func _build_vertex_node(part: Node3D, entity: Dictionary, material: ShaderMaterial, lift: float) -> MeshInstance3D:
-	var point = TopologyPick.vertex_point(part, str(entity["body_id"]), int(entity["index"]))
+	var point = entity["at"] if entity.has("at") else TopologyPick.vertex_point(part, str(entity["body_id"]), int(entity["index"])) # (`at`: a point of a 3D sketch)
 	if point == null:
 		return null
 	var scale_x: float = maxf(part.global_transform.basis.get_scale().x, 0.000001)

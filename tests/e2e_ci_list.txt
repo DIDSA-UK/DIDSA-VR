@@ -78,4 +78,5 @@ e2e_hidden_saved
 e2e_sketch3d
 e2e_design_table_sketch3d
 e2e_design_table_sketch3d_part
+e2e_design_table_sketch3d_refs
 e2e_world_sketches

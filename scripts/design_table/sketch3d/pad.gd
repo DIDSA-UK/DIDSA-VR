@@ -61,11 +61,15 @@ func setup(with_tokens: Resource) -> void:
 	_add(boxes, "swap", "", Vector2(64, HEIGHT), "swap")
 	_add(boxes, "plus", "", Vector2(64, HEIGHT), "plus").tooltip_text = "Add another distance before drawing"
 	var ends := _row(left)
-	_add(ends, "tool_cancel", "Cancel", Vector2(130, HEIGHT)).tooltip_text = "Leave the tool"
+	var leave := _add(ends, "tool_cancel", "", Vector2(176, HEIGHT))
+	leave.tooltip_text = "Leave the tool without making anything"
+	leave.add_theme_font_size_override("font_size", 18) # (room for "Leave Box frame")
 	_add(ends, "tool_do", "", Vector2(140, HEIGHT)).theme_type_variation = &"ButtonAccent"
 	for one in [["tool_join", "Join corners", "Lines between the corners and their copies"], ["tool_feet", "Bottom lines", "With the four lines at the bottom"]]:
-		_add(ends, one[0], one[1], Vector2(214, HEIGHT), "", true).tooltip_text = one[2]
-	_add(ends, "tool_unbend", "Take the bend off", Vector2(214, HEIGHT))
+		_add(ends, one[0], one[1], Vector2(168, HEIGHT), "", true).tooltip_text = one[2]
+	_add(ends, "tool_unbend", "Remove bend", Vector2(168, HEIGHT)).tooltip_text = "Take the bend off"
+	for id in ["tool_join", "tool_feet", "tool_unbend"]:
+		_buttons[id].add_theme_font_size_override("font_size", 20)
 	_add(ends, "finish", "", Vector2(110, HEIGHT), "check").tooltip_text = "Complete this profile and start a new one"
 	_add(ends, "line", "Line", Vector2(150, HEIGHT))
 	_add(ends, "other", "", Vector2(224, HEIGHT))
@@ -156,7 +160,7 @@ func refresh(session: Session, choosing: Choosing, busy: bool, picking := false)
 	var tool := d.tool
 	var aims: bool = tool in [Drawing.Tool.PULL, Drawing.Tool.MIRROR]
 	_show("exit", true, not busy)
-	_show("cancel", true, not busy and d.tool == Drawing.Tool.DRAW) # (a tool has a Cancel of its own: this one is for the whole sketch)
+	_show("cancel", true, not busy and d.tool == Drawing.Tool.DRAW) # (a tool has a Leave of its own: this one is for the whole sketch)
 	_show("draw", true, not busy, draw)
 	_show("select", true, not busy, not draw)
 	var in_tool := tool != Drawing.Tool.DRAW
@@ -216,6 +220,7 @@ func _refresh_tool(session: Session, busy: bool, aimed: bool) -> void:
 			_set_box(i, rows[i][0], rows[i][1], rows[i][2], rows[i][3], d.fields() > 1 and d.field() == i)
 	for id in ["plus", "swap", "finish", "line", "other", "start_here", "set", "unset", "delete"]:
 		_show(id, false)
+	_buttons["tool_cancel"].text = "Leave %s" % Drawing.TOOL_WORDS[d.tool]
 	_buttons["tool_do"].text = "Next" if d.tool == Drawing.Tool.BOX and not d.is_typed() else Drawing.TOOL_WORDS[d.tool]
 	for row in DIGITS:
 		for k in row:
