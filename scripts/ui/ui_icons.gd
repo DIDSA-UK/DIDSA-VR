@@ -85,6 +85,9 @@ const _ICONS := {
 	# Design table (scripts/design_table/): the Table tool, its categories, and its tools
 	"table": '<path d="M12 14H36L44 28H4Z"/><path d="M10 28V42M38 28V42"/>',
 	"cat_sketch": '<path d="M8 40L10 30L32 8L40 16L18 38Z"/><path d="M27 13L35 21"/>',
+	"cat_sketch_3d": '<path d="M8 34L24 42L40 34V16L24 7L8 16Z"/><path d="M8 16L24 25L40 16M24 25V42"/><circle cx="24" cy="25" r="3"/>',
+	"backspace": '<path d="M17 11H41V37H17L5 24Z"/><path d="M23 19L33 29M33 19L23 29"/>',
+	"swap": '<path d="M8 17H38M31 9L39 17L31 25"/><path d="M40 33H10M17 25L9 33L17 41"/>',
 	"cat_constrain": '<rect x="5" y="18" width="20" height="12" rx="6"/><rect x="23" y="18" width="20" height="12" rx="6"/>',
 	"cat_feature": '<rect x="8" y="26" width="26" height="14" rx="2"/><path d="M8 26L16 16H42L34 26M42 16V30L34 40"/>',
 	"cat_modify": '<path d="M8 40L26 22"/><path d="M30 8a9 9 0 0 0-5 12l4 4a9 9 0 0 0 12-5l-6 3-4-4 3-6Z"/>',

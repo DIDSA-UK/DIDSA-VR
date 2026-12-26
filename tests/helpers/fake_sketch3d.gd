@@ -51,15 +51,27 @@ func answer(id: String, made := {}) -> Dictionary:
 	## What the server answers to every call.
 	var free := _fixed()
 	var free_ids := []
+	var shared := {} # what a drag goes by: 0 for a coordinate that nothing can move, else one number for each that is the same as another
+	var numbers := 0
 	for i in state.points.size():
+		var its := [0, 0, 0]
 		for k in 3:
 			var left := 1.0
 			for b in free:
 				left -= b[3 * i + k] * b[3 * i + k]
-			if left > 1e-6 and not free_ids.has(state.points[i]["id"]):
+			if left <= 1e-6:
+				continue
+			if not free_ids.has(state.points[i]["id"]):
 				free_ids.append(state.points[i]["id"])
+			for other in shared:
+				if shared[other][k] != 0 and state.fixed().shared(k, other, state.points[i]["id"]):
+					its[k] = shared[other][k]
+			if its[k] == 0:
+				numbers += 1
+				its[k] = numbers
+		shared[state.points[i]["id"]] = its
 	return JSON.parse_string(JSON.stringify({"type": "sketch_3d", "id": id, "state": state.to_json(), "solved": true, "freedoms": state.points.size() * 3 - free.size(),
-			"free_point_ids": free_ids, "shared": {}, "dropped": [], "made": made, "warnings": warnings, "locked": false, "produces": "sketch"}, "", false, true))
+			"free_point_ids": free_ids, "shared": shared, "dropped": [], "made": made, "warnings": warnings, "locked": false, "produces": "sketch"}, "", false, true))
 
 
 func edit(steps: Array) -> Dictionary:
@@ -133,6 +145,18 @@ func _step(s: Dictionary, ids: Array) -> void:
 			if _can_be(old["kind"], s["value"]):
 				state = state.with({"sizes": state.sizes.map(func(z: Dictionary) -> Dictionary: return z.merged({"value": s["value"]}, true) if z["id"] == s["id"] else z)})
 				_solve()
+		"move":
+			# What shares a coordinate with a point goes with it.
+			for id in s["points"]:
+				var to := {}
+				for p in state.points:
+					var at: PackedFloat64Array = state.place_of(p["id"]).duplicate()
+					for k in 3:
+						if p["id"] == id or state.fixed().shared(k, p["id"], id):
+							at[k] = s["points"][id][k]
+					to[p["id"]] = at
+				state = state.moved(to)
+			_solve()
 		"set_bend":
 			var most := Bends.largest_bend(state, s["point_id"])
 			if s["radius"] != null and is_nan(most):

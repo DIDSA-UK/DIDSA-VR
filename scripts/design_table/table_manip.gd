@@ -142,7 +142,7 @@ func _finish() -> void:
 	if _table.seated == null or _table.pivot == null:
 		return
 	var centre: Vector3 = _table.pivot.position
-	if _table.editing_sketch():
+	if _table.sketch_open():
 		# A sketch is open on the part: letting go beyond the slab must not send the real part away (that would end the sketch), so it is
 		# held back over the slab.
 		centre = TablePose.clamp_to_zone(centre, _table.slab_size, MIN_HEIGHT, _table.drop_ceiling)
@@ -174,7 +174,7 @@ func process(delta: float) -> void:
 			_follow_one(delta)
 		2:
 			_follow_two(delta)
-	_set_carry_outside(not _grips.is_empty() and not _table.editing_sketch() and not TableSeat.in_drop_zone(_table.pivot.position, _table.slab_size, _table.drop_floor, _table.drop_ceiling))
+	_set_carry_outside(not _grips.is_empty() and not _table.sketch_open() and not TableSeat.in_drop_zone(_table.pivot.position, _table.slab_size, _table.drop_floor, _table.drop_ceiling))
 	_update_engaged(delta)
 	if engaged:
 		var right: XRController3D = _table._right

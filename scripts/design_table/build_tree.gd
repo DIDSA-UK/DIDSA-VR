@@ -4,11 +4,13 @@ extends RefCounted
 ## (client/lib/viewport3d/feature_tree_panel.dart). Pure functions over the backend's `GET /document/parts/{id}/features` rows and the
 ## part's mesh ids, no scene tree, so tests can pin them.
 
+const Sketch3DState := preload("res://scripts/design_table/sketch3d/state.gd")
+const Sketch3DThings := preload("res://scripts/design_table/sketch3d/things.gd")
 const TopologyPick := preload("res://scripts/topology_pick.gd")
 const FeatureTools := preload("res://scripts/design_table/features/feature_tools.gd")
 
 const LABELS := {
-	"sketch": "Sketch", "extrude": "Extrude", "create_plane": "Plane", "fillet": "Fillet", "chamfer": "Chamfer",
+	"sketch": "Sketch", "sketch_3d": "3D Sketch", "extrude": "Extrude", "create_plane": "Plane", "fillet": "Fillet", "chamfer": "Chamfer",
 	"revolve": "Revolve", "sweep": "Sweep", "loft": "Loft", "surface": "Surface", "mirror": "Mirror", "pattern": "Pattern",
 	"merge": "Merge", "split": "Split", "shell": "Shell", "import": "Import", "delete_body": "Delete Body",
 	"scale_body": "Scale", "move_body": "Move Body", "delete_face": "Delete Face", "move_face": "Move Face",
@@ -48,6 +50,8 @@ static func glyph(type: String) -> String:
 	match type:
 		"sketch":
 			return "cat_sketch"
+		"sketch_3d":
+			return "cat_sketch_3d"
 		"create_plane":
 			return "feat_plane"
 		"extrude":
@@ -91,6 +95,8 @@ static func summary(features: Array, index: int) -> String:
 				var plane_name := name_of(features, str(plane_id))
 				return "on %s" % plane_name if plane_name != "" else "on a plane"
 			return "on a reference plane"
+		"sketch_3d":
+			return sketch_3d_summary(f)
 		"extrude":
 			var depth := absf(float(f.get("end_distance", 0.0)) - float(f.get("start_distance", 0.0)))
 			var way := "Cut" if str(f.get("extrude_type", "boss")) == "cut" else "Boss"
@@ -135,6 +141,17 @@ static func summary(features: Array, index: int) -> String:
 	var tool = FeatureTools.for_type(str(f.get("type", "")))
 	var text: String = tool.summary(f, features) if tool != null else ""
 	return left_out(f, text) if str(f.get("type", "")) == "sweep" else text
+
+
+static func sketch_3d_summary(f: Dictionary) -> String:
+	## "7 lines", and that there is something in it this app does not know (a newer app made it) or that its sizes no longer go together.
+	if not f.get("state") is Dictionary:
+		return "can not be shown here"
+	var state := Sketch3DState.from_json(f["state"])
+	var text := "1 line" if state.lines.size() == 1 else "%d lines" % state.lines.size()
+	if not Sketch3DThings.unknown_kinds(state).is_empty():
+		text += ", with something this app does not know"
+	return text if (f.get("warnings", []) as Array).is_empty() else text + ", needs a look"
 
 
 static func left_out(f: Dictionary, text: String) -> String:

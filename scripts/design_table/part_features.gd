@@ -7,6 +7,8 @@ extends RefCounted
 ## Validation is mostly lazy on the backend: a feature is stored at once and its geometry is computed on the next mesh
 ## request, so a bad reference only shows up there as a 422. refresh checks are the editor's job.
 
+const Sketch3DWords := preload("res://scripts/design_table/sketch3d/words.gd")
+
 var api: Callable
 
 
@@ -538,6 +540,12 @@ func list_features(owner_part_id: String) -> Dictionary:
 func update_feature(owner_part_id: String, feature_type: String, feature_id: String, payload: Dictionary) -> Dictionary:
 	## Changes the one number of an extrude / fillet / chamfer, or swaps a reference (a Build row's Fix: PATCH with a replacement edge or face; any feature of the
 	## part, not just the last). {ok, id, error}.
+	if feature_type == "sketch_3d": # its whole state is put in place of the one it has
+		var r: Dictionary = await api.call(HTTPClient.METHOD_PUT, "/document/parts/%s/sketch-3d-features/%s/state" % [owner_part_id, feature_id], payload)
+		var put := _result(r)
+		if put["ok"]:
+			put["warnings"] = (put["warnings"] as Array).map(Sketch3DWords.warning)
+		return put
 	var route: String = "%s-features" % str(ROUTE_TYPES.get(feature_type, feature_type)).replace("_", "-") # every feature type's routes are named after it (a tool whose id is not its backend type is mapped)
 	if feature_type == "":
 		return {"ok": false, "id": "", "error": "That kind of feature can't be edited here."}

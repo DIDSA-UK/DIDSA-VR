@@ -76,7 +76,7 @@ func set_all(on: bool) -> void:
 
 static func category_of(f: Dictionary) -> String:
 	match str(f.get("type", "")):
-		"sketch":
+		"sketch", "sketch_3d":
 			return SKETCHES
 		"create_plane":
 			return PLANES

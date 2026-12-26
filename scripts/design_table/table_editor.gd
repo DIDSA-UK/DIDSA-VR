@@ -40,6 +40,8 @@ const PlaneMarkers := preload("res://scripts/design_table/plane_markers.gd")
 const OriginAxes := preload("res://scripts/design_table/origin_axes.gd")
 const Visibility := preload("res://scripts/design_table/visibility.gd")
 const PartFeatures := preload("res://scripts/design_table/part_features.gd")
+const TableSketch3D := preload("res://scripts/design_table/sketch3d/table_sketch.gd")
+const AtRest3D := preload("res://scripts/design_table/sketch3d/at_rest.gd")
 const FeatureTools := preload("res://scripts/design_table/features/feature_tools.gd")
 const FeaturePreview := preload("res://scripts/design_table/feature_preview.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
@@ -76,6 +78,8 @@ var api ## cad_api.gd, or anything with request(method, path, body) and fetch_by
 var state := "idle"
 var session: RefCounted = null ## sketch_session.gd while a sketch is open
 var features: RefCounted = null ## part_features.gd
+var sketch3d := TableSketch3D.new() ## a 3D sketch on the part, from New 3D sketch to Exit sketch (sketch3d/table_sketch.gd): `session` stays null while one is open
+var rest_sketches_3d: Node3D = null ## sketch3d/at_rest.gd: the closed ones, drawn on the copy
 var tools: Dictionary = FeatureTools.make_all() ## tool id -> features/feature_tool.gd: what each feature tool shows, does on a pick and sends
 var view: Node3D = null ## sketch_view.gd, a child of the table's copy
 var repick_point := "" ## a flagged reference point the user is choosing a replacement corner for ("" = not re-picking)
@@ -175,6 +179,7 @@ func setup(p_table, p_api) -> void:
 	table = p_table
 	api = p_api
 	features = PartFeatures.new(Callable(self, "_call"))
+	sketch3d.setup(self, table)
 	table._right.button_pressed.connect(_on_right_pressed)
 	table._right.button_released.connect(_on_right_released)
 	geometry_changed.connect(func() -> void: _rest_version += 1)
@@ -315,6 +320,8 @@ func on_cleared() -> void:
 
 
 func _reset() -> void:
+	sketch3d.leave()
+	rest_sketches_3d = null # (a child of the copy, which goes)
 	cancel_preview()
 	_clear_editing()
 	if _orient_tween and _orient_tween.is_valid():
@@ -375,6 +382,8 @@ func load_server_features() -> void:
 	if api != null and api.has_method("load_api_features"):
 		await api.load_api_features()
 		_update_options()
+	if table != null and table.ui != null:
+		table.ui.set_has_sketch_3d(sketch3d.can_start())
 
 
 func server_has(feature: String) -> bool:
@@ -400,6 +409,8 @@ func _process(_delta: float) -> void:
 			_hover_part(origin, dir) # T5: no tool chosen, no sketch: what the laser would pick on the part lights
 		"pick_plane":
 			_hover_pick_plane(origin, dir)
+		"sketch_3d":
+			sketch3d.hover()
 		"sketch":
 			_follow_window()
 			if view != null and is_instance_valid(view):
@@ -897,6 +908,8 @@ func _on_right_pressed(action: String) -> void:
 	if action == "by_button" and table.is_open() and table.drawer != null and table.drawer.shown:
 		clear_part_selection() # B closes the drawer, like its X
 		return
+	if action == "by_button" and table.is_open() and sketch3d.back():
+		return
 	if action == "by_button" and table.is_open() and intent_back():
 		return # F4: one step back in the dimension flow
 	if action == table.click_action and table.is_open() and not hovering and selection_first and state in ["pick_plane", "idle"] and (not part_selection.is_empty() or not _selected_build.is_empty()) \
@@ -916,6 +929,8 @@ func _on_right_pressed(action: String) -> void:
 				await _pick_plane()
 		"sketch":
 			await intent_select()
+		"sketch_3d":
+			sketch3d.press()
 		"pick_edges":
 			_toggle_edge()
 		"pick_vertices":
@@ -1677,6 +1692,7 @@ func sync_rest_sketches() -> void:
 	## (the sheet is the drawing) or while curves are being picked (sketch_picks draws them then).
 	if table == null or table.build == null or table.table_copy == null or part_id == "" or api == null or not api.is_configured():
 		return
+	_sync_rest_sketches_3d()
 	var ids: Array = []
 	for row in table.build.features:
 		if str(row.get("type", "")) == "sketch" and str(row.get("sketch_id", "")) != "":
@@ -1721,6 +1737,22 @@ func sync_rest_sketches() -> void:
 		_show_sketch_pick()
 
 
+func _sync_rest_sketches_3d() -> void:
+	## The closed 3D sketches: their rows have the whole sketch in them, so nothing is read for it.
+	if rest_sketches_3d == null or not is_instance_valid(rest_sketches_3d) or rest_sketches_3d.get_parent() != table.table_copy:
+		rest_sketches_3d = AtRest3D.new()
+		table.table_copy.add_child(rest_sketches_3d)
+	rest_sketches_3d.show_rows(table.build.features, table.build.hidden_ids() + table.build.rollback_excluded(), sketch3d.session.feature_id if sketch3d.is_open() else "")
+	rest_sketches_3d.visible = not (state in ["sketch", "pick_curves"])
+
+
+func sketch_3d_blocks(then: String) -> bool:
+	## A 3D sketch is open, and only one sketch is at a time: says so.
+	if sketch3d.is_open():
+		table.set_status("A 3D sketch is open. Press Exit sketch first, then %s." % then)
+	return sketch3d.is_open()
+
+
 func mirror_across(spec: Dictionary) -> bool:
 	## The Mirror tool's pull: reflects every body of the part across the picked reference plane ({"fixed": "XY"}) or flat face
 	## ({"face": {body_id, index}}). One feature, taken back by Undo like the others.
@@ -1751,7 +1783,7 @@ func mirror_across(spec: Dictionary) -> bool:
 func begin_sketch(spec: Dictionary) -> bool:
 	## Opens a sketch on a reference plane ({"fixed": "XY"}) or a flat face ({"face": {body_id, index}}) of the part on
 	## the table: turns the part to lay the plane flat, and shows the sheet. False if the backend refused.
-	if state == "opening" or table.table_copy == null:
+	if state == "opening" or table.table_copy == null or sketch_3d_blocks("New sketch"):
 		return false
 	if spec.has("face"):
 		chosen_face = {"body_id": str(spec["face"]["body_id"]), "index": int(spec["face"]["index"])}
@@ -1795,7 +1827,7 @@ func begin_sketch(spec: Dictionary) -> bool:
 func reopen_sketch(feature_id: String) -> bool:
 	## Opens a sketch the part already has, from its row in the Build tree: reads its entities, turns the part to stand its plane up like a
 	## new sketch, and carries on in Select. Editing it changes the part as soon as Done is pressed (anything built on the sketch follows).
-	if state == "opening" or table.table_copy == null or part_id == "" or session != null:
+	if state == "opening" or table.table_copy == null or part_id == "" or session != null or sketch_3d_blocks("open another"):
 		if session != null:
 			table.set_status("Finish the open sketch first (Done), then open another.")
 		return false
@@ -1863,7 +1895,7 @@ func new_sketch() -> void:
 	if table.table_copy == null:
 		table.set_status("Put a part on the table first: carry one over it and let go, or pick one in the tree.")
 		return
-	if state == "opening":
+	if state == "opening" or sketch_3d_blocks("New sketch"):
 		return
 	if session != null:
 		table.set_status("A sketch is open. Press Exit sketch first, then New sketch.")
@@ -1880,6 +1912,9 @@ func new_sketch() -> void:
 func finish_sketch() -> void:
 	## The deck's Done: leaves the open sketch. If it was changed the part is rebuilt (everything built on the sketch follows) and its
 	## mates are flagged like any edit; an untouched sketch just closes.
+	if sketch3d.is_open():
+		await sketch3d.exit()
+		return
 	if session == null:
 		return
 	var changed_it: bool = session.revision > _opened_revision
@@ -2206,6 +2241,8 @@ func label_drag_move(uv: Vector2) -> void:
 
 
 func _on_right_released(action: String) -> void:
+	if action == table.click_action and sketch3d.is_open():
+		sketch3d.release()
 	if action == table.click_action and not _label_hold.is_empty():
 		await intent_drag_end()
 
@@ -2736,6 +2773,8 @@ func dimension_stick(stick: Vector2) -> bool:
 	## F3, called by table_manip.gd's drive_input while the table is engaged: the right stick left / right steps the previewed kind while a preview
 	## is live and the laser is on the sheet, except when Orbit lock is off and a hand grips (then the stick turns the part: DimensionPreview.owns_stick,
 	## owner decision 1). True when the stick is the preview's (the part must not turn with it).
+	if sketch3d.stick(stick):
+		return true # the locks of a 3D sketch, while the hand is on it
 	if session == null or table.active_tool != "dimension" or not DimensionPreview.owns_stick(dim_flow.live(), hovering and _hover_uv != null, table.manip.grip_count() > 0, table.sketch_locked()):
 		dim_flow.stick(0.0)
 		return false
@@ -2759,6 +2798,11 @@ func _dimension_options() -> Array:
 # --- Tools and the options row -------------------------------------------------------------
 
 func on_tool_changed(tool_id: String) -> void:
+	if sketch3d.is_open():
+		if tool_id != "":
+			sketch_3d_blocks("choose a tool")
+			table.manager.deactivate.call_deferred()
+		return
 	bodies.clear() # the bodies another tool picked are not this tool's targets
 	edge_limit = 0 # (Create Plane limits how many edges / corners it holds; no other tool does)
 	vertex_limit = 0
@@ -2822,6 +2866,9 @@ func _update_options() -> void:
 func _update_option_list() -> void:
 	var tool: String = table.active_tool
 	var list: Array = []
+	if sketch3d.is_open():
+		table.ui.set_options(sketch3d.options())
+		return
 	if not fixing.is_empty():
 		var wanted: int = (fixing["paths"] as Array).size()
 		var picked: int = edges.size() if str(fixing["kind"]) == "edge" else faces.size()
@@ -2878,6 +2925,9 @@ func _menu_options() -> Array:
 
 
 func on_option(option_id: String) -> void:
+	if sketch3d.is_open():
+		sketch3d.on_option(option_id)
+		return
 	if option_id == "fix_apply":
 		await _finish_fix()
 		return
@@ -3247,7 +3297,7 @@ func begin_fix(feature_id: String) -> void:
 	var build = table.build
 	var f: Dictionary = build.row(feature_id)
 	var target: Dictionary = BuildTree.fix_target(f)
-	if target.is_empty() or api == null or table.table_copy == null:
+	if target.is_empty() or api == null or table.table_copy == null or sketch_3d_blocks("fix a reference"):
 		return
 	var at: int = build.index_of(feature_id)
 	if at < 1:
@@ -3436,6 +3486,8 @@ func begin_tool_edit(feature_id: String) -> void:
 	## as the tool shows them, Apply PATCHes the feature (one step on Undo), changing tool leaves it as it was.
 	var row: Dictionary = table.build.row(feature_id)
 	var feature_tool = FeatureTools.for_type(str(row.get("type", "")))
+	if sketch_3d_blocks("edit a feature"):
+		return
 	if row.is_empty() or feature_tool == null or not feature_tool.edits_in_tool() or not feature_tool.edits_row(row) or session != null:
 		if session != null:
 			table.set_status("Finish the open sketch first (Done), then edit a feature.")
@@ -3591,6 +3643,8 @@ func _plane_name(spec: Dictionary) -> String:
 
 func selection_summary() -> Array:
 	## What the active tool has picked so far, one line per kind, for the Properties panel's "Selected" list.
+	if sketch3d.is_open():
+		return sketch3d.summary()
 	var lines: Array = []
 	if session != null and not session.selection.is_empty() and table.active_tool == SELECT_TOOL:
 		var counts := {}
@@ -3806,6 +3860,7 @@ func forget_features(ids: Array) -> void:
 	feature_stack = feature_stack.filter(func(entry) -> bool:
 		var entry_id: String = str(entry["id"]) if entry is Dictionary else str(entry)
 		return not ids.has(entry_id))
+	sketch3d.dropped(ids)
 	if session != null and ids.has(session.feature_id):
 		end_sketch() # the sketch it was drawing on is gone
 	sync_undo_redo()
@@ -3914,14 +3969,21 @@ func sync_undo_redo() -> void:
 
 
 func can_undo() -> bool:
+	if sketch3d.is_open():
+		return sketch3d.session.can_undo()
 	return (session != null and session.can_undo()) or not feature_stack.is_empty()
 
 
 func can_redo() -> bool:
+	if sketch3d.is_open():
+		return sketch3d.session.can_redo()
 	return not redo_stack.is_empty()
 
 
 func undo() -> void:
+	if sketch3d.is_open():
+		sketch3d.undo()
+		return
 	if session != null and session.can_undo():
 		await session.undo()
 		sync_undo_redo()
@@ -3943,7 +4005,7 @@ func undo() -> void:
 			redo_stack.append({"kind": "edit", "entry": entry})
 	elif created_requests.has(str(entry)):
 		var made: Dictionary = created_requests[str(entry)]
-		redo_stack.append({"kind": "create", "type": made["type"], "route": made["route"], "body": made["body"]})
+		redo_stack.append({"kind": "create", "type": made["type"], "route": made["route"], "body": made["body"], "was": str(entry)})
 		created_requests.erase(str(entry))
 	if not entry is Dictionary:
 		await table.build.note_removed(str(entry)) # a sketch only that feature had hidden comes back
@@ -3969,6 +4031,9 @@ func _undo_payload(entry: Dictionary) -> Dictionary:
 func redo() -> void:
 	## Puts back what Undo took back (features and Build-tree edits only; a sketch step is not redone). A feature is made again from the request it
 	## was made with and gets a new id, which is harmless because Undo is last-in first-out and nothing later depends on it.
+	if sketch3d.is_open():
+		sketch3d.redo()
+		return
 	if redo_stack.is_empty() or api == null or table.table_copy == null:
 		return
 	if table.build.is_rolled_back_any():
@@ -3981,6 +4046,9 @@ func redo() -> void:
 		if result["ok"]:
 			feature_stack.append(str(result["id"]))
 			created_requests[str(result["id"])] = {"type": entry["type"], "route": entry["route"], "body": entry["body"]}
+			for later in redo_stack: # what was changed on it after it was made is put back on the new one
+				if str(later["kind"]) == "edit" and str(later["entry"]["id"]) == str(entry.get("was", "")):
+					later["entry"]["id"] = str(result["id"])
 			await table.build.note_applied(str(result["id"])) # made again: the sketches it consumes hide again
 	else:
 		var edit: Dictionary = entry["entry"]

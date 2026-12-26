@@ -72,7 +72,7 @@ func _maybe_reload() -> void:
 		return
 	if pid != loaded_part:
 		reload()
-	elif pid != "" and _table.editor.state == "sketch":
+	elif pid != "" and _table.editor.state in ["sketch", "sketch_3d"]:
 		reload() # a sketch was just opened: it is a feature now
 
 
@@ -458,7 +458,7 @@ func _show(entities: Array) -> void:
 func can_edit(feature_id: String) -> bool:
 	var type := str(row(feature_id).get("type", ""))
 	var tool = FeatureTools.for_type(type)
-	return BuildTree.EDITABLE.has(type) or (type == "sketch" and str(row(feature_id).get("sketch_id", "")) != "") or (tool != null and tool.edits_in_tool() and tool.edits_row(row(feature_id)))
+	return BuildTree.EDITABLE.has(type) or (type == "sketch" and str(row(feature_id).get("sketch_id", "")) != "") or type == "sketch_3d" or (tool != null and tool.edits_in_tool() and tool.edits_row(row(feature_id)))
 
 
 func edit_selected() -> void:
@@ -467,6 +467,9 @@ func edit_selected() -> void:
 		return
 	if str(f.get("type", "")) == "sketch":
 		await _table.editor.reopen_sketch(selected_id) # a sketch is edited on the sheet, not with a number
+		return
+	if str(f.get("type", "")) == "sketch_3d":
+		await _table.editor.sketch3d.reopen(selected_id)
 		return
 	var in_tool = FeatureTools.for_type(str(f.get("type", "")))
 	if in_tool != null and in_tool.edits_in_tool() and in_tool.edits_row(f):
