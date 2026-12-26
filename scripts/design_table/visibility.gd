@@ -107,12 +107,17 @@ static func _seeds_of_row(f: Dictionary, by_sketch_id: Dictionary) -> Array:
 				found.append(str((sec as Dictionary).get("sketch_feature_id", "")))
 			for guide in f.get("guide_curves", []):
 				for ref in guide:
-					found.append(str(by_sketch_id.get(str((ref as Dictionary).get("sketch_id", "")), "")))
+					found.append(_sketch_of(ref, by_sketch_id))
 		"sweep":
 			found.append(str(f.get("sketch_feature_id", "")))
 			for ref in f.get("path_refs", []):
-				found.append(str(by_sketch_id.get(str((ref as Dictionary).get("sketch_id", "")), "")))
+				found.append(_sketch_of(ref, by_sketch_id))
 	return found.filter(func(id): return id != "")
+
+
+static func _sketch_of(ref: Dictionary, by_sketch_id: Dictionary) -> String:
+	## The feature id of the sketch a path or guide ref is in: a 3D sketch is named by it, a 2D one by its own id. "" for an edge or a curve.
+	return str(ref["sketch_3d_feature_id"]) if ref.get("sketch_3d_feature_id") != null else str(by_sketch_id.get(str(ref.get("sketch_id", "")), ""))
 
 
 static func _sketch_index(features: Array) -> Dictionary:

@@ -18,6 +18,7 @@ extends RefCounted
 ## `ed` is table_editor.gd. A tool reads and writes its settings through `ed.options` and its picks through `ed.edges` / `ed.faces`.
 
 const PartFeatures := preload("res://scripts/design_table/part_features.gd")
+const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 
 var id := ""
 
@@ -55,6 +56,16 @@ func on_plane_picked(_ed, _spec: Dictionary) -> void:
 func on_origin_pick(_ed, _axis: String) -> void:
 	## the laser just picked an Origin axis ("x" / "y" / "z") for the tool, after it asked for one (table_editor.gd start_origin_pick)
 	pass
+
+
+func on_line_pick(_ed, _axis: Dictionary) -> void:
+	## ...or a line of a 3D sketch, as an axis or a direction ({sketch_3d_ref})
+	pass
+
+
+func held_line(_ed) -> Dictionary:
+	## the axis or direction the tool holds beside the editor's own picks ({} for none): lit when it is a line of a 3D sketch
+	return {}
 
 
 func on_pick(_ed, _kind: String) -> void:

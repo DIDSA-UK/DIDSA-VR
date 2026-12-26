@@ -28,11 +28,17 @@ static func _along(o: Dictionary) -> Dictionary:
 	return o.get("ext_along", {})
 
 
+func held_line(ed) -> Dictionary:
+	return _along(ed.options)
+
+
 static func _along_text(ref: Dictionary) -> String:
 	if ref.is_empty():
 		return "normal"
 	if ref.has("fixed_axis"):
 		return "%s axis" % str(ref["fixed_axis"]).to_upper()
+	if ref.has("sketch_3d_ref"):
+		return "3D sketch line"
 	return "sketch line" if ref.has("sketch_line_ref") else ("edge" if ref.has("edge_ref") else "face axis")
 
 

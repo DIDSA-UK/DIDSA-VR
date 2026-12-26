@@ -42,6 +42,7 @@ const Visibility := preload("res://scripts/design_table/visibility.gd")
 const PartFeatures := preload("res://scripts/design_table/part_features.gd")
 const TableSketch3D := preload("res://scripts/design_table/sketch3d/table_sketch.gd")
 const AtRest3D := preload("res://scripts/design_table/sketch3d/at_rest.gd")
+const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 const FeatureTools := preload("res://scripts/design_table/features/feature_tools.gd")
 const FeaturePreview := preload("res://scripts/design_table/feature_preview.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
@@ -728,14 +729,19 @@ func _origin_entity(item: String) -> Dictionary:
 
 
 func _hover_origin(origin: Vector3, dir: Vector3) -> void:
-	## The state `pick_origin`: the laser picks an Origin axis and nothing else (Move Face's direction, Move Body's rotation axis).
+	## The state `pick_origin`: the laser picks an Origin axis or a line of a 3D sketch, and nothing else (Move Face's direction, Move Body's rotation axis).
 	_hover_face = {}
 	var found := _origin_under_laser(origin, dir)
-	if found.is_empty():
+	var line := _line_3d_under_laser(origin, dir)
+	if not line.is_empty() and (found.is_empty() or float(line["distance"]) < float(found["distance"])):
+		found = line
+	hovering = not found.is_empty() and _claim(float(found["distance"]))
+	highlight.set_hover_entity(table._right, table.table_copy, line if hovering and found == line else {})
+	if not hovering:
 		origin_axes.set_hover("")
 		return
-	hovering = _claim(float(found["distance"]))
-	if not hovering:
+	if found == line:
+		_hover_face = line
 		origin_axes.set_hover("")
 		return
 	_hover_face = {"kind": "origin", "origin_axis": str(found["item"]), "key": "origin:%s" % str(found["item"])}
@@ -752,7 +758,7 @@ func start_origin_pick() -> void:
 		return
 	_origin_return = state
 	set_state("pick_origin")
-	table.set_status("Aim at the X, Y or Z axis of the part's Origin and pull the trigger.")
+	table.set_status("Aim at the X, Y or Z axis of the part's Origin%s and pull the trigger." % (", or a line of a 3D sketch," if _usable_3d(rest_sketches_3d.lines).size() > 0 else ""))
 
 
 func end_origin_pick() -> void:
@@ -765,15 +771,39 @@ func end_origin_pick() -> void:
 
 func _pick_origin() -> void:
 	## The trigger in `pick_origin`: the tool takes the axis (feature_tool.on_origin_pick) and the laser goes back to what it was picking.
-	if str(_hover_face.get("kind", "")) != "origin":
+	var picked := _hover_face
+	if str(picked.get("kind", "")) != "origin" and not picked.has("in_3d"):
 		return
-	var item := str(_hover_face["origin_axis"])
 	end_origin_pick()
 	var feature_tool = tools.get(table.active_tool)
-	if feature_tool != null:
-		feature_tool.on_origin_pick(self, item)
+	if feature_tool != null and picked.has("in_3d"):
+		feature_tool.on_line_pick(self, AsPicks3D.axis_ref(picked))
+		_refresh_lit()
+	elif feature_tool != null:
+		feature_tool.on_origin_pick(self, str(picked["origin_axis"]))
+		_refresh_lit()
 	_update_options()
 	schedule_preview()
+
+
+func _usable_3d(picks_3d: Array) -> Array:
+	## Lines or points of 3D sketches (as_picks.gd) without those of a sketch that comes after the edited feature: the backend refuses them.
+	var at: int = -1 if editing.is_empty() else table.build.index_of(str(editing["id"]))
+	return picks_3d if at < 0 else picks_3d.filter(func(one: Dictionary) -> bool: return table.build.index_of(one["sketch_feature_id"]) < at)
+
+
+func _line_3d_under_laser(origin: Vector3, dir: Vector3) -> Dictionary:
+	## The line of a closed 3D sketch that the laser is on, of those that are drawn at rest, or {}.
+	if rest_sketches_3d == null or not is_instance_valid(rest_sketches_3d):
+		return {}
+	return SketchPicks.nearest_of(_usable_3d(rest_sketches_3d.lines), table.table_copy, origin, dir, CURVE_REACH)
+
+
+func _not_taken_3d(what := "line") -> void:
+	## The active tool can do nothing with a line or a point of a 3D sketch: says so, by its name.
+	var tool_def = table.registry.tool_def(table.active_tool)
+	table.set_status("%s does not take a %s of a 3D sketch here." % [tool_def.label if tool_def != null else "This", what])
+	UiFeedback.haptic(table._right, "error")
 
 
 func _edge_under_laser(origin: Vector3, dir: Vector3) -> Dictionary:
@@ -847,22 +877,29 @@ func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 
 func _hover_vertices(origin: Vector3, dir: Vector3) -> void:
 	## Like the edge hover, but only a corner counts: aim at a face close to the corner (the pick takes the nearer of a corner and an edge within reach).
+	## A point of a 3D sketch counts too, unless the part hides it; where both are, the corner is taken.
 	var hit := _copy_ray(origin, dir)
 	_hover_face = {}
-	if hit.is_empty():
-		highlight.set_hover_entity(table._right, table.table_copy, {})
-		return
-	hovering = _claim(float(hit["distance"]))
+	var found := LaserPick.entity_for(table.table_copy, hit, origin) if not hit.is_empty() else {}
+	var distance := float(hit.get("distance", INF))
+	if str(found.get("kind", "")) != "vertex":
+		found = AsPicks3D.nearest_point(_usable_3d(rest_sketches_3d.points), table.table_copy, origin, dir, CURVE_REACH) if rest_sketches_3d != null and is_instance_valid(rest_sketches_3d) else {}
+		if found.get("distance", INF) > distance + CURVE_REACH:
+			found = {}
+		distance = minf(distance, found.get("distance", INF))
+	hovering = distance < INF and _claim(distance)
 	if not hovering:
 		highlight.set_hover_entity(table._right, table.table_copy, {})
 		return
-	var entity := LaserPick.entity_for(table.table_copy, hit, origin)
-	_hover_face = entity if str(entity.get("kind", "")) == "vertex" else {}
+	_hover_face = found
 	highlight.set_hover_entity(table._right, table.table_copy, _hover_face)
 
 
 func _toggle_vertex() -> void:
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "vertex":
+		return
+	if _hover_face.has("in_3d") and str(options["pl_method"]) != "points":
+		_not_taken_3d("point")
 		return
 	for i in vertices.size():
 		if vertices[i]["key"] == _hover_face["key"]:
@@ -916,6 +953,10 @@ func _on_right_pressed(action: String) -> void:
 	if action == table.click_action and table.is_open() and not hovering and selection_first and state in ["pick_plane", "idle"] and (not part_selection.is_empty() or not _selected_build.is_empty()) \
 			and not table._right.get_meta("ui_hover", false):
 		clear_part_selection() # a pull on empty space (no part entity, no UI) lets go of the selection
+		return
+	if action == table.click_action and table.is_open() and not hovering and not table._right.get_meta("ui_hover", false) and session == null and tools.has(table.active_tool) \
+			and state in ["pick_plane", "pick_edges", "pick_vertices", "pick_faces", "pick_bodies"] and not _line_3d_under_laser(table._right.global_position, -table._right.global_transform.basis.z.normalized()).is_empty():
+		_not_taken_3d() # (what these take was not under the laser, but a line of a 3D sketch was)
 		return
 	if action != table.click_action or not hovering or not table.is_open():
 		return
@@ -1369,9 +1410,10 @@ func _end_sketch_pick(new_state := "") -> void:
 
 func _hover_sketch_pick(origin: Vector3, dir: Vector3) -> void:
 	_hover_face = {}
-	if rest_sketches == null or not is_instance_valid(rest_sketches):
-		return
-	var hit: Dictionary = rest_sketches.nearest(origin, dir, CURVE_REACH) # only the sketches the Visibility model shows are candidates
+	var hit: Dictionary = rest_sketches.nearest(origin, dir, CURVE_REACH) if rest_sketches != null and is_instance_valid(rest_sketches) else {} # only the sketches the Visibility model shows are candidates
+	var hit_3d := _line_3d_under_laser(origin, dir)
+	if not hit_3d.is_empty() and (hit.is_empty() or float(hit_3d["gap"]) < float(hit["gap"])):
+		hit = hit_3d
 	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
 	if not origin_hit.is_empty() and (hit.is_empty() or float(origin_hit["distance"]) <= float(hit["distance"])):
 		hovering = _claim(float(origin_hit["distance"])) # (Revolve's axis: an Origin axis nearer than any sketch line)
@@ -1398,6 +1440,9 @@ func _pick_sketch() -> void:
 		return
 	if not editing.is_empty():
 		return # an edited feature keeps the sketch it was made from (and the profiles picked in it)
+	if _hover_face.has("in_3d") and (table.active_tool != "revolve" or seed_sketch == ""):
+		_not_taken_3d() # (a 3D sketch has no profile; its lines can be Revolve's axis)
+		return
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "curve" or rest_sketches == null or not is_instance_valid(rest_sketches):
 		return
 	var id := str(_hover_face["sketch_feature_id"])
@@ -1464,11 +1509,16 @@ func _pick_axis() -> void:
 		table.set_status("The axis has to be a straight line of a sketch.")
 		UiFeedback.haptic(table._right, "error")
 		return
-	var line := str(_hover_face["entity_id"])
+	var in_3d: bool = _hover_face.has("in_3d")
+	var line: String = PartFeatures.axis_3d(_hover_face["sketch_feature_id"], _hover_face["entity_id"]) if in_3d else str(_hover_face["entity_id"])
 	var line_sketch := str(_hover_face["sketch_id"])
+	if in_3d and revolve_axis != line and not AsPicks3D.in_plane(_hover_face, rest_sketches.sketches.get(seed_sketch, {}).get("plane", {})):
+		table.set_status("The axis must lie in the plane of the sketch. Pick another one.")
+		UiFeedback.haptic(table._right, "error")
+		return
 	if origin_axes != null and is_instance_valid(origin_axes):
 		origin_axes.set_chosen([]) # (a sketch line replaces an Origin axis, or lets go of nothing)
-	if revolve_axis == line and seed_axis_sketch_id() == line_sketch:
+	if revolve_axis == line and (in_3d or seed_axis_sketch_id() == line_sketch):
 		revolve_axis = ""
 		revolve_axis_sketch = ""
 	else:
@@ -1673,8 +1723,8 @@ func remove_guide(index: int) -> void:
 
 
 func guide_refs() -> Array:
-	## The finished guides as the backend's refs: an Array (one per guide) of Arrays of {sketch_id, entity_type, entity_id}.
-	return guides.map(func(g): return (g as Array).map(func(c): return sketch_picks.entity_ref(c) if sketch_picks != null and is_instance_valid(sketch_picks) else {"sketch_id": c["sketch_id"], "entity_type": c["entity_type"], "entity_id": c["entity_id"]}))
+	## The finished guides as the backend's refs: an Array (one per guide) of Arrays of {sketch_id, entity_type, entity_id} or, for a line of a 3D sketch, its own.
+	return guides.map(func(g): return curve_refs_of(g))
 
 
 func _relight_seed() -> void:
@@ -1683,7 +1733,7 @@ func _relight_seed() -> void:
 	var ids: Array = seed_sketches.duplicate()
 	if seed_sketch != "":
 		ids.append(seed_sketch)
-	highlight.set_set(table.table_copy, rest_sketches.candidates().filter(func(c): return ids.has(str(c["sketch_feature_id"]))))
+	highlight.set_set(table.table_copy, rest_sketches.candidates().filter(func(c): return ids.has(str(c["sketch_feature_id"]))) + _held_lines())
 
 
 func has_drawn() -> bool:
@@ -3146,7 +3196,7 @@ func _toggle_face() -> void:
 	for i in faces.size():
 		if faces[i]["key"] == _hover_face["key"]:
 			faces.remove_at(i)
-			highlight.set_set(table.table_copy, faces)
+			_refresh_lit()
 			_update_options()
 			schedule_preview()
 			return
@@ -3165,7 +3215,7 @@ func _toggle_face() -> void:
 		schedule_preview()
 		return
 	faces.append(_hover_face.duplicate())
-	highlight.set_set(table.table_copy, faces)
+	_refresh_lit()
 	table.set_status("%d face(s) will be opened. Set the wall thickness, then Apply." % faces.size())
 	_update_options()
 	schedule_preview()
@@ -3176,8 +3226,15 @@ func _refresh_lit() -> void:
 	var guide_lit: Array = guide_draft.duplicate()
 	for guide in guides:
 		guide_lit.append_array(guide)
-	highlight.set_set(table.table_copy, bodies + curve_picks.filter(func(c): return not c.has("origin_axis")) + edges + vertices + guide_lit) # (an Origin axis has no mesh to light: origin_axes.gd lights it)
+	highlight.set_set(table.table_copy, bodies + curve_picks.filter(func(c): return not c.has("origin_axis")) + edges + vertices + faces + guide_lit + _held_lines()) # (an Origin axis has no mesh to light: origin_axes.gd lights it)
 	_light_origin_axes()
+
+
+func _held_lines() -> Array:
+	## The line of a 3D sketch that the active tool holds as its direction or axis (feature_tool.gd held_line): lit with what is picked.
+	var feature_tool = tools.get(table.active_tool)
+	var line: Dictionary = AsPicks3D.line_of(feature_tool.held_line(self), table.build.features) if feature_tool != null and table.build != null else {}
+	return [line] if line.has("points") else []
 
 
 func _light_origin_axes() -> void:
@@ -3217,11 +3274,12 @@ func set_pick_mode(mode: String) -> void:
 
 func _sketches_to_pick_from() -> Array:
 	## The rows whose sketches the laser may pick lines from. A direction ("along") can't be a sketch that comes after the edited feature: the backend refuses it.
+	## Nor can a line of such a 3D sketch.
 	var rows: Array = table.build.features
-	if picks.kind != "along" or editing.is_empty():
+	var at: int = -1 if editing.is_empty() else table.build.index_of(str(editing["id"]))
+	if at < 0:
 		return rows
-	var at: int = table.build.index_of(str(editing["id"]))
-	return rows if at < 0 else rows.slice(0, at)
+	return rows.slice(0, at) + ([] if picks.kind == "along" else rows.slice(at).filter(func(row: Dictionary) -> bool: return row.get("type") != AsPicks3D.TYPE))
 
 
 func _load_sketch_picks() -> void:
@@ -3229,6 +3287,7 @@ func _load_sketch_picks() -> void:
 	if sketch_picks != null and is_instance_valid(sketch_picks):
 		sketch_picks.queue_free() # (one still being filled stops there: this function does not go on for it)
 	sketch_picks = SketchPicks.new()
+	sketch_picks.with_3d = true
 	table.table_copy.add_child(sketch_picks)
 	_sketch_picks_loading = true
 	var own: String = seed_sketch_id() if editing.is_empty() else str((editing["original"] as Dictionary).get("sketch_feature_id", "")) # the tool's own profile is not offered
@@ -3244,6 +3303,9 @@ func _toggle_curve() -> void:
 		return
 	if _guide_return != "":
 		_toggle_guide_curve()
+		return
+	if _hover_face.has("in_3d") and table.active_tool == "loft":
+		_not_taken_3d() # (a section: only a guide can be one)
 		return
 	for i in curve_picks.size():
 		if curve_picks[i]["key"] == _hover_face["key"] or curve_picks[i]["key"] == "section:%s" % str(_hover_face.get("sketch_feature_id", "")): # (an edited Loft's sections are loaded whole)
@@ -3530,6 +3592,8 @@ func begin_tool_edit(feature_id: String) -> void:
 	activating_edit = false
 	feature_tool.load_from_row(self, row)
 	table.build.edit_begun(feature_id)
+	if (curve_picks + guides.reduce(func(all: Array, g: Array) -> Array: return all + g, []) + _held_lines()).any(func(c: Dictionary) -> bool: return c.has("in_3d")):
+		_refresh_lit()
 	_update_options()
 	schedule_preview()
 	var how := "Pull on sketch lines to change what is picked, or change the options, then Apply." if state == "pick_curves" else "Change what you want, then Apply."
@@ -3691,7 +3755,7 @@ func selection_summary() -> Array:
 	if seed_sketch != "" and session == null:
 		lines.append("%s: %s ready" % [table.build.name_of_feature(seed_sketch), "open line" if seed_open_chain() else "closed shape"] if state == "pick_sketch" else "Profile: %s" % table.build.name_of_feature(seed_sketch))
 		if table.active_tool == "revolve":
-			lines.append("Axis: %s" % (("the %s axis of the Origin, set" % revolve_axis.trim_prefix(ORIGIN_AXIS_PREFIX).to_upper() if revolve_axis.begins_with(ORIGIN_AXIS_PREFIX) else "a sketch line, set") if revolve_axis != "" else "not picked yet"))
+			lines.append("Axis: %s" % (("the %s axis of the Origin, set" % revolve_axis.trim_prefix(ORIGIN_AXIS_PREFIX).to_upper() if revolve_axis.begins_with(ORIGIN_AXIS_PREFIX) else "%s, set" % (AsPicks3D.IN_WORDS if revolve_axis.begins_with(PartFeatures.AXIS_3D) else "a sketch line")) if revolve_axis != "" else "not picked yet"))
 	if seed_tool_active() and bool(picks.current().get("ignored", false)):
 		lines.append("The open line in this sketch is not used")
 	if table.active_tool == "extrude" and not bool(options["ext_draft"]) and (seed_open_chain() or bool(options["ext_thin"]) or str(options.get("ext_end", "distance")) != "distance" or not (options.get("ext_along", {}) as Dictionary).is_empty()):
@@ -3771,8 +3835,9 @@ func _plane_for_row(row: Dictionary) -> Dictionary:
 
 
 func axis_refs() -> Array:
-	## O5b: the picked curves as AxisRefs for a tool that takes an axis or a direction (Pattern): an Origin axis is {fixed_axis}, a sketch line {sketch_line_ref}.
-	return curve_picks.map(func(c): return {"fixed_axis": str(c["origin_axis"])} if c.has("origin_axis") else {"sketch_line_ref": curve_refs_of([c])[0]})
+	## O5b: the picked curves as AxisRefs for a tool that takes an axis or a direction (Pattern): an Origin axis is {fixed_axis}, a sketch line {sketch_line_ref},
+	## a line of a 3D sketch {sketch_3d_ref}.
+	return curve_picks.map(func(c): return {"fixed_axis": str(c["origin_axis"])} if c.has("origin_axis") else AsPicks3D.axis_ref(c) if c.has("in_3d") else {"sketch_line_ref": curve_refs_of([c])[0]})
 
 
 func curve_refs_of(list: Array) -> Array:
