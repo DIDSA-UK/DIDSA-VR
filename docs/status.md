@@ -568,3 +568,11 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Verified:** headless (`design_table_only_sketches`, `design_table_sketch3d_part`, `design_table_sketch3d_tools`), pictures under software GL, a local backend with a box with one corner rounded (`e2e_design_table_sketch3d_part`).
 - **Not verified:** a headset: how easily the tip and the laser catch an edge or a face, and whether the deck's four rows (70 px, were 78) are easy to press. A part of 100,000 triangles takes 0.24 s to read on this CPU, on another thread.
 - **Open:** steps 4 and 5: 3D lines and points in Sweep, Loft, Revolve, Pattern, Extrude, Move and Create Plane, and what deleting a used sketch says.
+
+## 2026-12-26: any size on the design table (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G5)
+
+- **Built:** the part can be made as large or small as wanted; what does not fit is cut off at the table's edges, and turning, moving and letting go go by what is in view (`table_sight.gd`; "Any size" in `design-table.md`). **Fit** works
+  without a sketch. The setting for the largest zoom is gone.
+- **Verified:** headless (`table_sight_logic`, `table_zoom`), pictures under software GL (`table_zoom_render`: 62 ms for a picture of 1500 x 1000 of a whole beam, 74 ms large and cut). A cut part of 100,000 triangles costs 0.1 ms of script
+  a frame and 24 ms once, on this container's CPU.
+- **Not verified:** a headset: whether 50 cm above the slab suits a standing user, the soft edge of a cut, the shake of a part of 10 m above 10 cm for one mm, and the time on a Quest.

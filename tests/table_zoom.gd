@@ -1,0 +1,283 @@
+extends SceneTree
+## Any size on the design table (scripts/design_table/table_sight.gd, cut_box.gd, sketch_clip.gd): a beam of 6 m with a sketch at its end is zoomed to 50 times there, let
+## go of, turned with the stick, slid, let go of again, with no sketch, a 2D and a 3D sketch open; what is cut off is not picked; Reset, Fit and To arena; and a part that
+## fits is as it was. Fake backend. godot --headless --path . --script res://tests/table_zoom.gd
+
+const Rig := preload("res://tests/helpers/table_rig.gd")
+const Beam := preload("res://tests/helpers/beam.gd")
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
+const SketchClip := preload("res://scripts/design_table/sketch_clip.gd")
+const FakeSketch := preload("res://tests/helpers/fake_sketch3d.gd")
+const State := preload("res://scripts/design_table/sketch3d/state.gd")
+const LaserPick := preload("res://scripts/laser_pick.gd")
+const END := Vector3(6000, 0, 0)
+
+var rig: Rig
+var table
+var ed
+var l: XRController3D
+
+
+func say(label: String, ok: bool) -> void:
+	print("SMOKE %s: %s" % [label, ok])
+
+
+func world(mm: Vector3) -> Vector3:
+	return table.table_copy.global_transform * mm
+
+
+func seen(mm: Vector3) -> bool:
+	return table.sight.box().contains(world(mm))
+
+
+func hands(left: Vector3, right: Vector3, n := 20) -> void:
+	l.global_position = left
+	rig.r.global_position = right
+	await rig.frames(n)
+
+
+func grip(hand: XRController3D, on: bool) -> void:
+	if on:
+		hand.button_pressed.emit("grip_click")
+	else:
+		hand.button_released.emit("grip_click")
+	await rig.frames(1)
+
+
+func zoom_at(mm: Vector3, times: float) -> void:
+	## Two hands round a place of the part, spread again and again until it is `times` its fitted size.
+	var across: Vector3 = table.global_transform.basis.x.normalized()
+	rig.r.global_basis = Basis.looking_at(Vector3.UP) # (the laser is off the part and off the deck)
+	for i in 20:
+		var by := minf(times / table.user_scale, 3.0)
+		if by < 1.02:
+			break
+		var at := world(mm)
+		await hands(at - across * 0.06, at + across * 0.06, 2)
+		await grip(l, true)
+		await grip(rig.r, true)
+		await hands(at - across * 0.06 * by, at + across * 0.06 * by)
+		await grip(rig.r, false)
+		await grip(l, false)
+		await rig.frames(8)
+
+
+func away() -> void:
+	## Both hands off the table, the laser up.
+	rig.r.global_transform = Transform3D(Basis.looking_at(Vector3.UP, Vector3.BACK), Vector3(1.5, 1.6, 1.5))
+	l.global_position = Vector3(-1.5, 1.2, 1.5)
+	await rig.frames(2)
+
+
+func round_trip(what: String, spot: Vector3) -> void:
+	## Zoomed in at `spot`: let go, the stick, a slide, and let go again.
+	say("%s: the beam is 50 times its fitted size and cut off, and the spot between the hands is still in view" % what, absf(table.user_scale / 50.0 - 1.0) < 0.05 and table.editor.clip.active and seen(spot))
+	await away()
+	var before := world(spot)
+	await rig.frames(40)
+	say("%s: letting go moved nothing" % what, world(spot).distance_to(before) < 0.0005 and table.seated != null)
+
+	var turned: Basis = table.pivot.basis.orthonormalized()
+	var about: Vector3 = table.sight.focus()
+	var about_at := world(about)
+	for i in 60:
+		table.manip.drive_input(Vector2(0.8, 0.5), false, false, 1.0 / 60.0)
+	table.manip.drive_input(Vector2.ZERO, false, false, 1.0 / 60.0)
+	if not table.sketch_locked():
+		say("%s: the stick turns it about a spot that is in view, which stays where it is to 0.1 mm" % what, not table.pivot.basis.orthonormalized().is_equal_approx(turned) and seen(about) and world(about).distance_to(about_at) < 0.0001)
+	say("%s: the end is still in view" % what, seen(spot))
+	await rig.frames(3)
+
+	var hold: Vector3 = table.sight.box().nearest(world(spot))
+	l.global_position = hold
+	await rig.frames(1)
+	var scale: float = table.user_scale
+	await grip(l, true)
+	say("%s: a hand takes hold of what is in view, far from the part's middle" % what, table.manip.grip_count() == 1 and hold.distance_to(table.pivot.global_position) > 2.0)
+	before = world(spot)
+	l.global_position = hold + table.global_transform.basis.x * 0.08
+	await rig.frames(20)
+	var slid := world(spot) - before
+	say("%s: it slides with the hand, and only slides" % what, absf(slid.length() - 0.08) < 0.004 and is_equal_approx(table.user_scale, scale) and not table.manip.carry_outside)
+	before = world(spot)
+	await grip(l, false)
+	await rig.frames(40)
+	say("%s: let go again: it stays there" % what, world(spot).distance_to(before) < 0.0005 and seen(spot))
+
+	l.global_position = hold
+	await grip(l, true)
+	l.global_position = hold + table.global_transform.basis.x * 3.0
+	await rig.frames(40)
+	var gone: bool = not seen(spot)
+	await grip(l, false)
+	await rig.frames(60)
+	say("%s: let go where nothing of it is in view, it comes back just far enough, and is not sent away" % what, gone and table.seated != null and table.sight.shift_into_view() == Vector3.ZERO and is_equal_approx(table.user_scale, scale))
+	await away()
+
+
+func _init() -> void:
+	rig = Rig.new()
+	await rig.boot(self, false)
+	table = rig.table
+	ed = rig.ed
+	l = rig.main.get_node("XROrigin3D/LeftController")
+	rig.fake.track_rows = true
+	rig.fake.api_features = ["sketch_3d"]
+	await ed.load_server_features()
+	Beam.dress(rig.box)
+	table.seat(rig.box)
+	await rig.settle(func() -> bool: return ed.state == "pick_plane")
+	await away()
+
+	# as it was, while it fits
+	var fitted: Transform3D = table.pivot.transform
+	say("at its fitted size the beam is whole: no cut, no box on it, and its own materials", not table.sight.large and not ed.clip.active and not table.table_copy.has_meta(SketchClip.META) and not table.table_copy.has_meta(CutBox.META) and table.table_copy.get_surface_override_material(0) == null)
+	say("...and it is turned about its own middle", table.sight.focus().is_equal_approx(table.part_box().get_center()))
+	say("Fit is there without a sketch", table.ui.fit_button().visible and not table.ui.fit_button().disabled)
+
+	# no sketch open
+	await zoom_at(END, 50.0)
+	say("the part's middle is metres away", table.pivot.global_position.distance_to(table.global_position) > 2.0)
+	await round_trip("no sketch", END)
+	await picking()
+	await sizes()
+
+	table.reset_pose()
+	await rig.frames(60)
+	say("Reset brings the fitted size and place back, whole again", table.pivot.transform.is_equal_approx(fitted) and not ed.clip.active and not table.table_copy.has_meta(SketchClip.META) and table.table_copy.get_surface_override_material(0) == null)
+
+	# a 2D sketch on the beam's end
+	await ed.begin_sketch({"face": {"body_id": Beam.BODY, "index": Beam.END_FACE}})
+	await rig.frames(60)
+	table.manager.activate("rectangle")
+	await ed.session.tap({"uv": Vector2(-20, -10), "id": ""})
+	await ed.session.tap({"uv": Vector2(20, 10), "id": ""})
+	table.manager.deactivate()
+	await zoom_at(END, 50.0)
+	await round_trip("a 2D sketch", END)
+	table.fit_sketch()
+	await rig.frames(60)
+	say("Fit fills the window with the 2D sketch", table.user_scale > 50.0 and seen(END))
+	ed.end_sketch()
+	say("closing the 2D sketch leaves no frame uncut: the box over the slab takes over at once", ed.clip.active and ed.clip.box.half.is_equal_approx(table.sight.slab_box().half))
+	await rig.frames(3)
+	table.reset_pose()
+	await rig.frames(60)
+
+	# a 3D sketch at the beam's end
+	await sketch_3d()
+
+	# To arena from a large size
+	await away()
+	await zoom_at(END, 50.0)
+	await away()
+	say("a part that is far larger than the table goes back by To arena", table.sight.large)
+	table.return_part()
+	await rig.frames(3)
+	say("...and is whole and where it was", table.seated == null and rig.box.visible and not ed.clip.active)
+	quit()
+
+
+func laser(from: Vector3, to: Vector3) -> void:
+	await rig.aim(from, to)
+
+
+func picking() -> void:
+	## What is cut off is not there for the laser.
+	var up: Vector3 = table.global_transform.basis.y
+	var box: CutBox = table.sight.slab_box()
+	table.fit_sketch() # the whole beam again
+	await rig.frames(60)
+	say("Fit with no sketch and nothing selected fits the whole part", not table.sight.large and table.pivot.position.length() < 0.5)
+	await zoom_at(END, 50.0)
+	await away()
+	# Along the beam from beyond its near end: the first of it that the laser meets is cut off, and what it takes is in the box.
+	var inside := world(END - Vector3(60, 0, 0))
+	await laser(inside + up * 0.9, inside)
+	var hit: Dictionary = ed._copy_ray(rig.r.global_position, -rig.r.global_basis.z)
+	say("the laser takes the beam where it is in view", not hit.is_empty() and box.contains(hit["point"]) and not ed._hover_face.is_empty() and ed.hovering)
+	var off := world(END - Vector3(1500, 0, 0))
+	await laser(off + up * 0.9, off)
+	say("...and nothing where it is cut off", not box.contains(off) and ed._copy_ray(rig.r.global_position, -rig.r.global_basis.z).is_empty() and ed._hover_face.is_empty() and not table.manip.laser_on_part())
+	var spot := END + Vector3(-80, 30, -88) # on the lower flange, seen from above and along the beam: through the upper flange where that is cut off
+	var from := world(spot + Vector3(-200, 0, 260))
+	await laser(from, world(spot))
+	hit = ed._copy_ray(rig.r.global_position, -rig.r.global_basis.z)
+	var whole: Dictionary = root.world_3d.direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, world(spot), table.TABLE_LAYER))
+	say("what is cut off does not stop the laser on its way to what is in view", seen(spot) and not hit.is_empty() and hit["point"].distance_to(world(spot)) < 0.002 and not box.contains(whole["position"]))
+
+	# The laser that picks in the world, with a part of the arena under the beam's far end, and then under what is in view.
+	var arena: MeshInstance3D
+	for p in get_nodes_in_group("grabbable_parts"):
+		if p != rig.box:
+			arena = p
+	var before := arena.global_transform
+	var pick := func(at: Vector3) -> Dictionary: return LaserPick.ray(root.world_3d, at + Vector3.UP * 1.5, Vector3.DOWN, 4.0, func(part: Node3D) -> int: return LaserPick.HIT if part.is_in_group("grabbable_parts") else LaserPick.BLOCK)
+	for place in [[off, true], [inside, false]]:
+		arena.global_position += place[0] + Vector3.DOWN * 0.9 - arena.global_transform * arena.get_aabb().get_center()
+		await rig.frames(2)
+		var found: Dictionary = pick.call(place[0])
+		say("the world's laser goes on through what is cut off to the part behind it" if place[1] else "...and stops at what is in view", (found.get("part") == arena) == place[1])
+	arena.global_transform = before
+
+
+func sizes() -> void:
+	## What is drawn beside the part keeps its size.
+	table.fit_sketch()
+	await rig.frames(60)
+	var limits: Vector2 = table.scale_limits()
+	var wrong := []
+	for scale in [limits.x, 1.0, 50.0, limits.y]:
+		var middle: Vector3 = table.table_copy.transform * END
+		table.apply_pose(Vector3(0, table.hover_height, 0) - table.pivot.basis.orthonormalized() * middle * scale, table.pivot.basis.orthonormalized(), scale)
+		await rig.frames(4)
+		var mm: float = table.effective_scale()
+		if not (ed.markers.side * mm <= 0.61 and ed.markers.side * mm >= 0.19):
+			wrong.append(["squares", scale, ed.markers.side * mm])
+		var label: Label3D = ed.markers._quads["XY"].get_child(0)
+		if absf(label.pixel_size * label.global_basis.get_scale().x - 0.0004) > 0.00001:
+			wrong.append(["names", scale])
+		var ball: MeshInstance3D = ed.origin_axes._meshes["origin"]
+		if absf(ball.global_basis.get_scale().x * (ball.mesh as SphereMesh).radius - 0.0009 * 2.4) > 0.00001:
+			wrong.append(["ball", scale])
+	print("SMOKE from the smallest size to the largest the planes' squares, the names and the axes keep a size one can use: %s %s" % [wrong.is_empty(), "" if wrong.is_empty() else str(wrong)])
+	say("...and the planes' squares come along to where the part is looked at", world(ed.markers._centres["XY"]).distance_to(table.sight.slab_box().middle()) < 0.5)
+	table.reset_pose()
+	await rig.frames(60)
+	await zoom_at(END, 50.0)
+	await away()
+
+
+func sketch_3d() -> void:
+	var ts = ed.sketch3d
+	var state := State.from_json({"points": [{"id": "p", "x": 6000.0, "y": 0.0, "z": 0.0}, {"id": "q", "x": 6030.0, "y": 0.0, "z": 0.0}, {"id": "far", "x": 3000.0, "y": 0.0, "z": 0.0}],
+		"lines": [{"id": "pq", "a": "p", "b": "q", "construction": false}, {"id": "pf", "a": "p", "b": "far", "construction": false}]})
+	rig.fake.sketches_3d["S"] = FakeSketch.new(state)
+	rig.fake.feature_rows["PART_BOX"].append({"id": "S", "type": "sketch_3d", "locked": false, "produces": "none"})
+	await table.build.reload()
+	await ts.reopen("S")
+	await rig.frames(3)
+	say("(a 3D sketch is open)", ts.is_open())
+	await zoom_at(END, 50.0)
+	await round_trip("a 3D sketch", END)
+	table.reset_pose()
+	await rig.frames(60)
+	await zoom_at(END, 50.0)
+	await away()
+	ts._set_selecting(true)
+	var camera: Vector3 = table._camera.global_position
+	var near := world(END + Vector3(20, 0, 0))
+	await laser(near + (camera - near).normalized() * 0.4, near)
+	say("the laser takes the 3D sketch's line where it is in view", ts.pointed == "pq")
+	var cut := END - Vector3(2000, 0, 0)
+	await laser(world(cut) + (camera - near).normalized() * 0.4, world(cut))
+	say("...and not where it is cut off", not seen(cut) and not ts._pointing)
+	await laser(world(END + Vector3(5, 0, 0)) + Vector3.UP * 0.02, world(cut))
+	say("...nor its point that is metres away, straight ahead of the laser", ts.pointed != "far")
+	table.fit_sketch()
+	await rig.frames(60)
+	say("Fit shows all of the 3D sketch", seen(END + Vector3(30, 0, 0)) and seen(Vector3(3000, 0, 0)))
+	await ts.exit()
+	await rig.frames(3)
+	table.reset_pose()
+	await rig.frames(60)

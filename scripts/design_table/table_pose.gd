@@ -7,7 +7,7 @@ extends RefCounted
 ## console itself never changes a thing here, and none of it touches the arena.
 
 ## How large the part may be shown: only there to keep the numbers sound, so they are sizes in the WORLD and not multiples of the fitted size.
-const LARGEST := 0.25 ## metres for one mm of the part. On a part of 10 m its far end is then 2.5 km away, and places are good to about a quarter of a mm (docs/design-table.md)
+const LARGEST := 0.25 ## metres for one mm of the part. On a part of 10 m its middle is then more than a km away, and single precision makes its end shake by up to 0.8 mm (measured in tests/table_sight_logic.gd)
 const SMALLEST_WHOLE := 0.03 ## metres: the whole part is never smaller than this...
 const SMALLEST_SKETCHING := 3e-5 ## ...except while there is a sketch to draw, which may be much larger than the part so far: metres for one mm, 20 m over a slab of 0.6 m
 const SPREAD_GAIN := 1.0 ## hands twice as far apart = twice the size (the arena's own two-hand scale uses 3: far too twitchy for a part you're sketching on)

@@ -1133,7 +1133,7 @@ func _entity_point(entity: Dictionary) -> Variant:
 	## Roughly where an entity is, in the world, for the leader line: the middle of its face / the part's centre for others (never fatal if unknown).
 	if table.table_copy == null:
 		return null
-	return table.table_copy.global_transform * table.part_box().get_center()
+	return table.sight.in_view(table.table_copy.global_transform * table.part_box().get_center())
 
 
 func _say_selection() -> void:

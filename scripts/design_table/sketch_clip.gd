@@ -189,6 +189,7 @@ func _tend_mesh(node: MeshInstance3D) -> void:
 		if not (source is StandardMaterial3D):
 			return
 		known = {"twin": ShaderMaterial.new(), "of": source, "override": worn}
+		known["twin"].set_shader_parameter("window_clip", true)
 		_twins[node] = known
 		node.material_override = known["twin"]
 	_follow(known["twin"], known["of"])

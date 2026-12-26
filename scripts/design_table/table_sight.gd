@@ -25,6 +25,8 @@ var large := false
 var _table
 var _part: PartLines = null
 var _part_key := []
+var _drawn: PartLines = null ## the open 3D sketch's lines, or a bare part's sketches
+var _drawn_key := []
 var _box_key := []
 var _box := AABB()
 
@@ -83,7 +85,7 @@ func content_box() -> AABB:
 	var bare: bool = _table.is_blank()
 	var rest = editor.rest_sketches_3d if bare and is_instance_valid(editor.rest_sketches_3d) else null
 	var curves = editor.rest_sketches if bare and is_instance_valid(editor.rest_sketches) else null
-	var key := [_table.part_box(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.candidates().size()]
+	var key := _content_key(state, rest, curves)
 	if key != _box_key:
 		_box_key = key
 		_box = key[0]
@@ -97,6 +99,11 @@ func content_box() -> AABB:
 		if any:
 			_box = more if bare else _box.merge(more)
 	return _box
+
+
+func _content_key(state, rest, curves) -> Array:
+	## Changes when what is drawn besides an open 2D sketch does.
+	return [_table.part_box(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.candidates().size()]
 
 
 # What there is, in the part's mm.
@@ -132,6 +139,16 @@ static func _box_edge(of: AABB, i: int) -> PackedVector3Array:
 	var b := a
 	b[k] += of.size[k]
 	return PackedVector3Array([a, b])
+
+
+func _sketch_lines() -> PartLines:
+	if _table.editor.session != null: # (it changes in place while it is drawn)
+		return PartLines.of(_sketch_pairs())
+	content_box()
+	if _drawn == null or _drawn_key != _box_key:
+		_drawn_key = _box_key
+		_drawn = PartLines.of(_sketch_pairs())
+	return _drawn
 
 
 func _sketch_pairs() -> PackedVector3Array:
@@ -176,7 +193,7 @@ func _on_sheet(pairs: PackedVector3Array) -> PackedVector3Array:
 func _things() -> Array:
 	## What can be in view, what counts most first.
 	var part := part_lines()
-	var out := [PartLines.of(_sketch_pairs()), part]
+	var out := [_sketch_lines(), part]
 	if _table.editing_sketch():
 		out[1] = PartLines.of(_on_sheet(part.ends), part.rays)
 	if out.all(func(l: PartLines) -> bool: return l.is_empty()):
@@ -243,7 +260,13 @@ func meets(from: Vector3, way: Vector3) -> bool:
 	var to_mm: Transform3D = _table.table_copy.global_transform.affine_inverse()
 	var a := to_mm * (from + way * t.x)
 	var b := to_mm * (from + way * t.y)
-	return part_lines().passes(a, b, LASER_NEAR / _table.effective_scale())
+	var near: float = LASER_NEAR / _table.effective_scale()
+	return part_lines().passes(a, b, near) or _sketch_lines().passes(a, b, near)
+
+
+func in_view(at: Vector3) -> Vector3:
+	## Where a line that starts at a place of the part (in the world) starts: there, or where that is cut off at the wall of the box.
+	return box().nearest(at) if large else at
 
 
 func reaches(at: Vector3, by: float) -> bool:

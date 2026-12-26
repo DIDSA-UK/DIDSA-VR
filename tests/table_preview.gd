@@ -10,6 +10,7 @@ const WorldPreview := preload("res://scripts/room/world_preview.gd")
 const STUB := "extends Node3D
 var seated
 var table_copy
+var sight = preload('res://scripts/design_table/table_sight.gd').new()
 "
 
 
