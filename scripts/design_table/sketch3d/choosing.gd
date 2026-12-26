@@ -111,6 +111,8 @@ func refresh() -> void:
 			sizing = {}
 			return
 		var now := Words.measured(_state(), z)
+		if to_part != null and z["kind"] == "to_plane" and _replaced().is_empty(): # (one that takes the place of another keeps that one's value)
+			now = PartOffers.distance(_state(), z["points"][0], to_part)
 		sizing["size"] = z if is_nan(now) else z.merged({"value": now}, true)
 	else:
 		var there: Variant = _state().size(z["id"])

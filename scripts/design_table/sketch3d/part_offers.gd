@@ -26,6 +26,11 @@ static func to_replace(state: State, selection: Array) -> Dictionary:
 	return {}
 
 
+static func distance(state: State, point: String, to: Targets.Caught) -> float:
+	## From a point to the flat face that was pulled on.
+	return absf(G.dot(G.sub(state.place_of(point), to.face["at"]), to.face["normal"]))
+
+
 static func _same_set(a: Array, b: Array) -> bool:
 	return a.size() == b.size() and a.all(b.has)
 
@@ -64,7 +69,7 @@ static func offered(state: State, points: Array, lines: Array, to: Targets.Caugh
 			relate.call("beside", part, [], lines)
 			relate.call("square_to", part, [], lines)
 		if one_point and not state.sizes.any(func(z: Dictionary) -> bool: return z["kind"] == "to_plane" and z.get("part") == part and z["points"] == points):
-			var now := value if not is_nan(value) else absf(G.dot(G.sub(state.place_of(points[0]), to.face["at"]), to.face["normal"]))
+			var now := value if not is_nan(value) else distance(state, points[0], to)
 			if now > G.SAME_PLACE:
 				out["sizes"].append(Steps.size("to_plane", now, points, [], "", "", part))
 	return out

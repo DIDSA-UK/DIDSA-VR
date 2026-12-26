@@ -438,7 +438,7 @@ func _process(_delta: float) -> void:
 		origin_axes.set_picking(origin_pick_wanted()) # O5b: the Origin shows (unless the user hid it on purpose) while a feature wants one of its axes
 		if not origin_pick_wanted() or str(_hover_face.get("origin_axis", "")) == "":
 			origin_axes.set_hover("")
-	if state != "pick_plane" and picks.kind != "end" and markers != null:
+	if state != "pick_plane" and picks.kind != "end" and markers != null and not sketch3d.is_picking_plane():
 		markers.set_hover("")
 
 
@@ -1688,7 +1688,7 @@ func _relight_seed() -> void:
 
 func has_drawn() -> bool:
 	## Whether a sketch of the part, 2D or 3D, open or closed, has something in it. One that has not been read yet counts.
-	if session != null and session.has_geometry() or sketch3d.is_open() and not sketch3d.session.drawing.state.is_empty():
+	if session != null and session.has_drawn() or sketch3d.is_open() and not sketch3d.session.drawing.state.is_empty():
 		return true
 	var read: bool = rest_sketches != null and is_instance_valid(rest_sketches) and _rest_read == _rest_signature and _rest_read.begins_with("%s|%d|" % [part_id, _rest_version])
 	for row in table.build.features:
@@ -1704,7 +1704,7 @@ func has_drawn() -> bool:
 
 func work_key() -> Array:
 	## Changes with everything that is done to the part: the same twice means that nothing was done in between.
-	return [part_id, state, table.active_tool, feature_stack.duplicate(), redo_stack.size(), table.build.features.map(func(f: Dictionary) -> String: return str(f["id"])),
+	return [part_id, _rest_version, state, table.active_tool, feature_stack.duplicate(), redo_stack.size(), table.build.features.map(func(f: Dictionary) -> String: return str(f["id"])),
 			[session.feature_id, session.revision] if session != null else [],
 			[sketch3d.session.drawing.state, sketch3d.session.drawing.base()] if sketch3d.is_open() else []]
 

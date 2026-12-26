@@ -376,7 +376,8 @@ func hover() -> void:
 	if session.shapes != _shapes_seen: # the bodies changed
 		_shapes_seen = session.shapes
 		part_pointed = null
-		choosing.to_part = null
+		if choosing.to_part != null:
+			choosing.leave_part() # with the size to it that is open: that would no longer know what it takes the place of
 		_after_choice()
 	var right: XRController3D = table._right
 	var on_panel: bool = right.get_meta("ui_hover", false) and dragging.is_empty()
@@ -387,7 +388,7 @@ func hover() -> void:
 		var at := right.global_transform
 		if holds:
 			_give(hand.aims(at, table._camera.global_transform, part, true))
-		elif hand.choose(at, part, _reach_box(), session.drawing.is_drawing(), _trigger_down) != Hand.With.NOTHING:
+		elif hand.choose(at, part, _in_reach(), session.drawing.is_drawing(), _trigger_down) != Hand.With.NOTHING:
 			_pointing = true
 			_give(hand.aims(at, table._camera.global_transform, part, false))
 	if _pointing != before:
@@ -467,6 +468,14 @@ func _reach_box() -> AABB:
 		if base != null:
 			_box = _box.expand(G.vec(base))
 	return _box
+
+
+func _in_reach() -> Array:
+	return [_reach_box()] + (editor.markers.shown_boxes() if is_picking_plane() and editor.markers != null and is_instance_valid(editor.markers) else [])
+
+
+func is_picking_plane() -> bool:
+	return is_open() and on_part.picking
 
 
 func _thing_at(aim: Aim) -> String:
@@ -903,6 +912,7 @@ func _tool_options() -> Array:
 
 
 func _set_selecting(on: bool) -> void:
+	on_part.set_picking(false)
 	choosing.sizing = {}
 	choosing.said = ""
 	choosing.to_part = null

@@ -110,6 +110,15 @@ func nearest(point_local: Vector3, within: float) -> Dictionary:
 	return best
 
 
+func shown_boxes() -> Array:
+	## An AABB, in the part's frame, around each square that can be pointed at.
+	var half := extent * 0.5
+	return _plane_names().filter(shows).map(func(name: String) -> AABB:
+		var b: Dictionary = _basis_of(name)
+		var across: Vector3 = (b["x"] as Vector3).abs() * half + (b["y"] as Vector3).abs() * half
+		return AABB((_centres[name] as Vector3) - across, across * 2.0))
+
+
 func _plane_names() -> Array:
 	var names: Array = SketchMath.FIXED.keys()
 	names.append_array(_custom.keys())

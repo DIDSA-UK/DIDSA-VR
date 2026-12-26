@@ -175,10 +175,10 @@ func hand_tests() -> void:
 	var still := Hand.new()
 	var near := Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.2))
 	var small := AABB(Vector3.ZERO, Vector3.ONE * 0.01)
-	still.choose(near, Transform3D.IDENTITY, small, true, false)
+	still.choose(near, Transform3D.IDENTITY, [small], true, false)
 	still.with = Hand.With.TIP
 	still.aims(near, Transform3D.IDENTITY, Transform3D.IDENTITY, false)
-	still.choose(near, Transform3D.IDENTITY, small, false, false)
+	still.choose(near, Transform3D.IDENTITY, [small], false, false)
 	var again := still.aims(near, Transform3D.IDENTITY, Transform3D.IDENTITY, false)
 	say("a still hand that goes from tip to laser is asked again", still.with == Hand.With.LASER and again.size() == 1 and not again[0][0].is_tip)
 	say("never while the trigger is down", ts.hand.with == Hand.With.TIP)
