@@ -78,8 +78,9 @@ func sync() -> void:
 		var sketches = editor.rest_sketches
 		if not str(build.row(feature_id).get("type", "")) in ["sketch", "sketch_3d"]:
 			source = _source()
-		signature = "%s|%s|%d|%d|%d" % [feature_id, only_body, copy.get_instance_id(), (source["mesh"] as Mesh).get_instance_id() if not source.is_empty() else 0,
-			sketches.get_instance_id() if sketches != null and is_instance_valid(sketches) else 0]
+		signature = "%s|%s|%d|%d|%d|%d" % [feature_id, only_body, copy.get_instance_id(), (source["mesh"] as Mesh).get_instance_id() if not source.is_empty() else 0,
+			sketches.get_instance_id() if sketches != null and is_instance_valid(sketches) else 0,
+			hash(build.row(feature_id).get("state"))] # (a 3D sketch is drawn from its row)
 	if signature == _signature and nodes().size() == _nodes.size():
 		return
 	_signature = signature

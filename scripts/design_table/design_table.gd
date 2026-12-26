@@ -778,7 +778,9 @@ func is_blank() -> bool:
 
 func part_box() -> AABB:
 	## The bounds of the part on the table with nothing hidden, in its own frame: what the copy, the planes and the sheet are sized and centred by.
-	return HiddenBodies.box_of(seated) if is_instance_valid(seated) else table_copy.get_aabb()
+	if is_instance_valid(seated):
+		return HiddenBodies.box_of(seated)
+	return table_copy.get_aabb() if table_copy != null else AABB() # (it left while its new shape was being fetched)
 
 
 func _dress_copy() -> void:
@@ -1017,10 +1019,11 @@ func _discard_blank() -> void:
 	var name_text := node.name
 	var root_id := str(node.get_meta("owner_part_id", ""))
 	var occurrence_id := str(node.get_meta("occurrence_id", ""))
+	var only_sketches: bool = build.features.any(func(f: Dictionary) -> bool: return f.get("type") in ["sketch", "sketch_3d"])
 	_clear_seat()
 	node.remove_from_group("grabbable_parts")
 	node.queue_free()
-	set_status("%s had nothing drawn on it, so it was discarded." % name_text)
+	set_status(("%s has sketches but no body yet, so it was discarded." if only_sketches else "%s had nothing drawn on it, so it was discarded.") % name_text)
 	if root_id != "" and occurrence_id != "":
 		NewDocument.new(Callable(api, "request")).remove_occurrence(root_id, occurrence_id) # queued behind any call still in flight
 		_refresh_trees()

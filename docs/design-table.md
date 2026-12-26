@@ -371,6 +371,7 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
 - **The right stick** steps through the locks (or the planes) while the hand is on the sketch.
 - **Exit sketch** keeps it. **Cancel** puts it back as it was, and asks for a second press when something would be lost. If the backend does not do it, the sketch stays open and says why.
 - **Closed,** it is drawn on the part, follows its eye in the Build tree, and opens again with Edit. Kinds this app does not know are left out of the drawing and said so.
+- **A new part with only sketches in it** is still discarded when it leaves the table, 2D or 3D: the arena has nothing to show for it. Exit sketch says so beforehand.
 - **On a part** a first point starts at the origin, on a plane, or on what is drawn; the corners and edges of the part come with G3, with Pull, Mirror, Box frame, Split and Bend.
 
 ## The sketch sheet at the front (T4)

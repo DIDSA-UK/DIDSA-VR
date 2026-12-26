@@ -164,6 +164,7 @@ func _enter(opened: Session) -> void:
 	if editor.markers != null:
 		editor.markers.set_markers_visible(false)
 	editor.set_state(TYPE)
+	editor.clear_part_selection() # its drawer would stand before the sketch, and B is the sketch's now
 	var unknown := Things.unknown_kinds(session.drawing.state)
 	_all_dirty()
 	_refresh_panels()
@@ -186,7 +187,7 @@ func exit() -> bool:
 	_set_busy(true, "Saving the sketch...")
 	var saved: bool = await s.save()
 	if s != session:
-		_went_meanwhile(s)
+		_went_meanwhile(s, saved, "saved whole")
 		return false
 	_set_busy(false)
 	if not saved:
@@ -214,7 +215,8 @@ func exit() -> bool:
 	table.set_status("Rebuilding the part...")
 	if await editor.refresh_geometry():
 		table.notify_edited(editor.part_id, editor._edited_nodes)
-		table.set_status("3D sketch kept." if s.is_new else "3D sketch updated.")
+		var kept := "3D sketch kept." if s.is_new else "3D sketch updated."
+		table.set_status(kept + (" The part has no body yet: it is discarded if it leaves the table like this." if table.is_blank() else ""))
 	else:
 		table.build.reload()
 		table.set_status("The 3D sketch is kept, but the part's shape couldn't be fetched again.")
@@ -236,7 +238,7 @@ func cancel() -> bool:
 	_set_busy(true, "Putting the sketch back...")
 	var put_back: bool = await s.cancel()
 	if s != session:
-		_went_meanwhile(s)
+		_went_meanwhile(s, put_back, "put back")
 		return false
 	_set_busy(false)
 	if not put_back:
@@ -281,15 +283,22 @@ func _save_behind(s: Session) -> void:
 	if changed:
 		table._main.mark_dirty()
 	if not saved:
-		table.set_status("The 3D sketch that was open could not be saved whole. %s" % s.notice())
-		UiFeedback.haptic(table._right, "error")
+		_say_lost(s, "saved whole")
 
 
-func _went_meanwhile(s: Session) -> void:
+func _went_meanwhile(s: Session, done: bool, what: String) -> void:
 	## The part left the table while Exit or Cancel waited for the server.
 	s.close()
-	if is_instance_valid(table):
-		table._main.mark_dirty()
+	if not is_instance_valid(table):
+		return
+	table._main.mark_dirty()
+	if not done:
+		_say_lost(s, what)
+
+
+func _say_lost(s: Session, what: String) -> void:
+	table.set_status("The 3D sketch that was open could not be %s. %s" % [what, s.notice()])
+	UiFeedback.haptic(table._right, "error")
 
 
 func dropped(feature_ids: Array) -> void:
@@ -573,7 +582,8 @@ func press() -> void:
 		return
 	var shared: Variant = session.answer.get("shared")
 	var may: bool = PointDrag.can_move(shared if shared is Dictionary else {}, on)
-	dragging = {"id": on, "from": session.drawing.state.place_of(on), "places": {}, "moved": false,
+	var from: PackedFloat64Array = session.drawing.state.place_of(on)
+	dragging = {"id": on, "from": from, "places": {}, "moved": false, "off": session.aim.from_point(from), # (what the hand is off the point it caught, and stays off it)
 			"drag": PointDrag.new(session.drawing.state, on, shared if shared is Dictionary else {}) if may else null}
 
 
@@ -586,13 +596,16 @@ func _drag() -> void:
 			UiFeedback.haptic(table._right, "error")
 			_dirty["words"] = true
 		return
-	drag.move_to(session.aim, session.drawing.snap)
+	var aim: Aim = session.aim.moved_by(G.sub(G.v(0, 0, 0), dragging["off"]))
+	if not dragging["moved"] and aim.gap(dragging["from"]) < Feel.DRAG_START:
+		return # a hand that trembles while it picks
+	dragging["moved"] = true
+	drag.move_to(aim, session.drawing.snap)
 	var places := drag.places()
 	if places == dragging["places"]:
 		return
-	var others: bool = places.size() != dragging["places"].size()
+	var others: bool = places.keys() != dragging["places"].keys()
 	dragging["places"] = places
-	dragging["moved"] = true
 	if others:
 		_drawn_state = null
 		_dirty["sketch"] = true
@@ -633,6 +646,11 @@ func _drop_drag() -> bool:
 	choosing.said = ""
 	_all_dirty()
 	return true
+
+
+func owns_b() -> bool:
+	## B is the sketch's while the hand is on it: it does not push the part away as well.
+	return session != null and (_pointing or not dragging.is_empty())
 
 
 func back() -> bool:
@@ -779,6 +797,11 @@ func on_option(id: String) -> void:
 	_drop_drag()
 	if id.begins_with("s3:") and not session.selecting:
 		_set_selecting(true)
+	elif id.begins_with("s3_size:") and not session.selecting:
+		var chosen := choosing.selection() # the run just drawn: its size is typed in Select, with it still selected
+		_set_selecting(true)
+		session.select(chosen)
+		choosing.options() # (the offers of that selection, in the same order)
 	if choosing.on_option(id):
 		_after_choice()
 

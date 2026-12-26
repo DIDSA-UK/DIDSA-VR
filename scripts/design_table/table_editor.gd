@@ -992,7 +992,7 @@ func set_part_selection(list: Array) -> void:
 
 func select_build_row(feature_id: String) -> void:
 	## A Build tree row selected on the tree window: the drawer offers what a sketch or a feature can do (selection_actions.gd).
-	if not selection_first or table.build == null or table.build.index_of(feature_id) < 0 or session != null:
+	if not selection_first or table.build == null or table.build.index_of(feature_id) < 0 or session != null or sketch3d.is_open():
 		return
 	part_selection.clear()
 	set_part_selection([{"kind": "feature", "feature_id": feature_id}])
@@ -1068,7 +1068,7 @@ func _sync_part_selection() -> void:
 		highlight.set_set(table.table_copy, part_selection) # (a selected Build row keeps the faces build.select() lit)
 	var selection := current_selection()
 	var tool_running: bool = str(table.active_tool) != "" and session == null
-	if selection.is_empty() or tool_running or not table.is_open() or not selection_first or state in ["opening", "pick_curves", "pick_sketch"]:
+	if selection.is_empty() or tool_running or sketch3d.is_open() or not table.is_open() or not selection_first or state in ["opening", "pick_curves", "pick_sketch"]:
 		table.drawer.hide_drawer()
 		return
 	var ctx := _drawer_context()

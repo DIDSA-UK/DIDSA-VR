@@ -420,6 +420,31 @@ func select_tests() -> void:
 	await settled()
 	say("B in a drag lets the point go back", state().place_of("c")[0] == 60.0 and ts.session._done.size() == before)
 
+	# a pull on a point beside its middle, with a hand that trembles, picks it; a hand that goes on takes it along from where it was
+	ts.choosing.clear()
+	await tip_to([61.5, 40, 0])
+	say("the tip is on the point, a little beside it", ts.hand.with == Hand.With.TIP and ts.pointed == "c")
+	rig.r.button_pressed.emit("trigger_click")
+	await tip_to([62.5, 40.5, 0])
+	rig.r.button_released.emit("trigger_click")
+	await settled()
+	say("a trembling pull on a point picks it and moves nothing", ts.choosing.selection() == ["c"] and state().place_of("c")[0] == 60.0 and ts.session._done.size() == before)
+	ts.choosing.clear()
+	rig.table.snap_enabled = false
+	await tip_to([61.5, 40, 0])
+	rig.r.button_pressed.emit("trigger_click")
+	await tip_to([81.5, 40, 0])
+	say("a drag moves the point by what the hand moved", absf(ts.dragging["places"]["c"][0] - 80.0) < 0.1)
+	# other points move, though as many as before
+	drawn = ts.view.built["sketch"]
+	ts.dragging["places"] = {"c": ts.dragging["places"]["c"], "b": G.v(0, 40, 0)}
+	await tip_to([82.5, 40, 0])
+	say("which lines go with the hand is drawn again when it is others, not only when it is more", ts.view.built["sketch"] == drawn + 1)
+	await b()
+	rig.r.button_released.emit("trigger_click")
+	await settled()
+	rig.table.snap_enabled = true
+
 	# --- What can not be
 	ts.choosing.clear()
 	var detail := {"type": "cannot_solve", "index": 0, "blamed": ["high"]}
@@ -502,6 +527,53 @@ func out_tests() -> void:
 	say("a new one with no server: words, and the table is as before", not await ts.start() and rig.ed.state == "pick_plane" and rig.table.status().contains("can not be reached"))
 	rig.fake.trouble_3d = Callable()
 
+	# --- The part goes while Exit waits, and the save fails
+	await ts.reopen("old")
+	rig.fake.trouble_3d = down
+	rig.fake.slow_frames = 4
+	ts.session.set_size("high", 61.0)
+	ts.exit()
+	await rig.frames(1)
+	var on_table = rig.table.seated
+	say("Exit waits for the server", ts.busy)
+	rig.table.return_to_arena()
+	for i in 60:
+		await rig.frames(1)
+		if rig.table.status().contains("could not be saved"):
+			break
+	say("the part goes while Exit saves, and it fails: that is said", not ts.is_open() and rig.table.status().contains("could not be saved whole"))
+	rig.fake.trouble_3d = Callable()
+	rig.fake.slow_frames = 0
+	await swap_to(on_table)
+	rig.fake.sketches_3d["old"] = FakeSketch.new(small_portal())
+	await rig.table.build.reload()
+
+	# --- The drawer of the BUILD row stands back, and the see-through picture of a hidden one follows an edit
+	rig.table.build.select("old")
+	rig.ed.select_build_row("old")
+	say("a row's drawer is out", rig.table.drawer.shown)
+	await rig.table.build.edit_selected()
+	await rig.frames(2)
+	say("...and goes when its sketch opens", ts.is_open() and not rig.table.drawer.shown)
+	rig.ed.select_build_row("old")
+	say("...and stays away while it is open", not rig.table.drawer.shown and rig.ed.current_selection().is_empty())
+	await pad("exit")
+	await rig.frames(2)
+	rig.table._main.set_hidden_feature_ids(["old"], false)
+	rig.table.build.select("old")
+	rig.table.build.selection_lit = true
+	rig.table.ghost.sync()
+	var was_drawn: Array = rig.table.ghost.nodes().map(func(n: Node) -> int: return n.get_instance_id())
+	say("a hidden one that is selected shows through", not was_drawn.is_empty())
+	rig.fake.sketches_3d["old"].state = Portal.State.from_json(small_portal().to_json()).with({"lines": small_portal().lines.slice(0, 2)})
+	await rig.table.build.reload()
+	rig.table.build.selection_lit = true
+	rig.table.ghost.sync()
+	say("...as it is after an edit", rig.table.ghost.nodes().filter(func(n: Node) -> bool: return not n.is_queued_for_deletion()).all(func(n: Node) -> bool: return not was_drawn.has(n.get_instance_id())))
+	rig.table._main.set_hidden_feature_ids([], false)
+	rig.fake.sketches_3d["old"] = FakeSketch.new(small_portal())
+	await rig.table.build.reload()
+
 	# --- The part goes in the middle
 	await edited.call()
 	var seated = rig.table.seated
@@ -576,6 +648,26 @@ func swap_to(part: Node3D) -> void:
 
 
 func together_tests() -> void:
+	# --- A size for the run just drawn, from the panel in Draw
+	await ts.start()
+	await tip_to([0, 0, 0])
+	await pull()
+	await tip_to([33, 47, 21])
+	await pull()
+	var stood: Vector3 = rig.table.pivot.position
+	rig.r.set_meta("ui_hover", false) # (as at the start of a frame, before anything has the laser)
+	rig.table.manip.drive_input(Vector2.ZERO, false, true, 0.5)
+	say("B with the hand on the sketch does not push the part away", rig.table.pivot.position == stood)
+	await b()
+	var drawn: Array = ts.choosing.selection()
+	var offers := options().filter(func(one: Dictionary) -> bool: return one["id"].begins_with("s3_size:"))
+	say("the run just drawn is selected, and sizes are offered", drawn.size() >= 1 and not offers.is_empty() and not ts.session.selecting)
+	if not offers.is_empty():
+		rig.ed.on_option(offers[0]["id"])
+		await rig.frames(1)
+	say("...pressing one opens it to type, in Select", ts.session.selecting and not ts.choosing.sizing.is_empty() and ts.choosing.selection() == drawn and ts.pad.button("set").visible)
+	await pad("cancel")
+	await pad("cancel")
 	# --- A 2D sketch before and after
 	await rig.draw_rectangle()
 	say("a 2D sketch after a 3D one works as before", rig.ed.session != null and rig.ed.session.lines.size() == 4 and rig.ed.state == "sketch")

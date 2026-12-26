@@ -12,6 +12,7 @@ const LASER_OUT := 0.32 ## ...until it passes this far from them. Beyond that it
 const TIP_REACH := 0.012 ## how near the tip must be to a point to catch it. Lines, middles and steps are shares of it (aim.gd)
 const LASER_REACH_AT_HAND := 0.004 ## the same for the laser at the hand...
 const LASER_REACH_PER_METRE := 0.014 ## ...and this much more for each metre away
+const DRAG_START := 0.5 ## in Select, a hand with the trigger down on a point that moved less than this share of the reach only picks it. More, and it drags it
 const STILL_MOVE := 0.0004 ## a hand that moved less than this, and turned less than STILL_TURN, has not moved: nothing is worked out again
 const STILL_TURN := 0.0008 ## radians
 
