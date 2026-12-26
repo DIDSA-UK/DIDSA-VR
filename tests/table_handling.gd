@@ -6,7 +6,6 @@ extends SceneTree
 ## Run: "$GODOT" --headless --path . --script res://tests/table_handling.gd  (see tests/README.md)
 
 const AppSettings := preload("res://scripts/app_settings.gd")
-const TablePose := preload("res://scripts/design_table/table_pose.gd")
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
 
 var main
@@ -65,23 +64,16 @@ func _initialize() -> void:
 	settings.set_table_slab_size(saved_before)
 	table.set_slab_size(Vector2(0.6, 0.4))
 
-	# --- the biggest zoom is a setting
-	print("SMOKE the everyday zoom limit is 3x by default (a sketch allows far more, 1/50 to 200x): ", is_equal_approx(table.max_user_scale(), 3.0))
-	table.max_scale_setting = 5.0
-	print("SMOKE ...set to 5x it is 5x (outside a sketch): ", is_equal_approx(table.max_user_scale(), 5.0))
-	var zoomed := TablePose.two_hand(Vector3(-0.1, 0, 0), Vector3(0.1, 0, 0), Vector3(-5, 0, 0), Vector3(5, 0, 0), Vector3.ZERO, Basis.IDENTITY, 1.0, true, table.max_user_scale())
-	print("SMOKE ...two hands spread far stop at the limit: ", is_equal_approx(zoomed["scale"], 5.0))
-	table.max_scale_setting = 3.0
-	settings.set_table_max_scale(3.0)
+	settings.set_table_keep_turn(settings.table_keep_turn)
 	var reloaded = AppSettings.new()
 	reloaded.load_from_disk()
-	print("SMOKE the zoom limit and the send-back choice persist (clamped to 1.5-8x): ", is_equal_approx(reloaded.table_max_scale, 3.0) and reloaded.table_keep_turn == settings.table_keep_turn)
+	print("SMOKE the send-back choice persists: ", reloaded.table_keep_turn == settings.table_keep_turn)
 
 	# --- the page on the tablet (Settings > Design table)
 	var tablet = l.get_node("WristTablet")
 	var page: Control = tablet.registry.tool_def("set_table").build.call()
 	var choices: Array = page.find_children("*", "Button", true, false).map(func(b): return (b as Button).text)
-	print("SMOKE the tablet's Settings > Design table page offers the send-back choice and the zoom limit: ", choices.has("Original turn") and choices.has("As turned") and choices.has("2x") and choices.has("8x"))
+	print("SMOKE the tablet's Settings > Design table page offers the send-back choice, and no zoom limit any more: ", choices.has("Original turn") and choices.has("As turned") and not choices.has("8x"))
 	for b in page.find_children("*", "Button", true, false):
 		if (b as Button).text == "As turned":
 			(b as Button).pressed.emit()

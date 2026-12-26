@@ -13,6 +13,7 @@ const TYPE := "sketch_3d"
 var shown: Array = [] ## the feature ids that are drawn
 var built := 0 ## how often the mesh was made (the tests read it)
 var _node: MeshInstance3D
+var _places := PackedVector3Array()
 var _key := []
 
 
@@ -45,6 +46,11 @@ static func segments_of(row: Dictionary) -> PackedVector3Array:
 	return out
 
 
+func places() -> PackedVector3Array:
+	## The lines that are drawn, as pairs of ends.
+	return _places
+
+
 func show_rows(features: Array, hidden: Array, open_id: String) -> void:
 	var rows := features.filter(func(f: Dictionary) -> bool: return str(f.get("type", "")) == TYPE and str(f["id"]) != open_id and not hidden.has(str(f["id"])))
 	# (the rows are read again as a whole, so the same sketch comes as another dictionary: they are compared by what is in them)
@@ -54,7 +60,9 @@ func show_rows(features: Array, hidden: Array, open_id: String) -> void:
 	_key = key
 	shown = rows.map(func(f: Dictionary) -> String: return str(f["id"]))
 	var s := Strokes.new()
+	_places.clear()
 	for row in rows:
+		_places.append_array(segments_of(row))
 		for one in ways_of(row):
 			s.path(one[0], SketchPicks.BASE_COLOUR, Feel.CONSTRUCTION_WIDTH if one[1] else Feel.AT_REST_WIDTH, Feel.DASH if one[1] else 0.0)
 	s.put_in(_node)

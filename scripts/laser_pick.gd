@@ -12,6 +12,8 @@ extends RefCounted
 
 const TopologyPick := preload("res://scripts/topology_pick.gd")
 
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
+
 const HIT := 0
 const SKIP := 1
 const BLOCK := 2
@@ -24,6 +26,7 @@ static func ray(world: World3D, origin: Vector3, direction: Vector3, max_distanc
 	## clip cut it away) so the ray carries on through it, exactly like SKIP (room_registry.gd's part_visible_at).
 	var space_state := world.direct_space_state
 	var excluded: Array[RID] = []
+	var shield := INF ## how far off something solid is that is cut off where the ray first meets it (the design table's copy)
 	for _attempt in MAX_SKIPS:
 		var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * max_distance, mask)
 		query.exclude = excluded
@@ -34,7 +37,12 @@ static func ray(world: World3D, origin: Vector3, direction: Vector3, max_distanc
 		var part: Node3D = collider.get_parent() if collider is StaticBody3D else null
 		var verdict: int = int(classify.call(part)) if part != null else BLOCK
 		if verdict == BLOCK:
-			return {}
+			var cut: CutBox = part.get_meta(CutBox.META) if part != null and part.has_meta(CutBox.META) else null
+			if cut == null or cut.contains(result.get("position")):
+				return {}
+			excluded.append((collider as StaticBody3D).get_rid()) # what is cut off is not there: on to what is behind it, or to what is left of it
+			shield = _within(space_state, cut, origin, direction, max_distance, (collider as CollisionObject3D).collision_layer).get("distance", INF)
+			continue
 		if verdict == SKIP:
 			excluded.append((collider as StaticBody3D).get_rid())
 			continue
@@ -42,9 +50,30 @@ static func ray(world: World3D, origin: Vector3, direction: Vector3, max_distanc
 		if point_filter.is_valid() and not bool(point_filter.call(part, point)):
 			excluded.append((collider as StaticBody3D).get_rid())
 			continue
+		if origin.distance_to(point) > shield:
+			return {}
 		return {"part": part, "point": point, "face_index": result.get("face_index", -1),
 			"normal": result.get("normal", Vector3.ZERO), "distance": origin.distance_to(point)}
 	return {}
+
+
+static func ray_in(world: World3D, cut: CutBox, origin: Vector3, direction: Vector3, max_distance: float, mask: int) -> Dictionary:
+	## The same for one thing that is cut off at a box, alone on its `mask`: the first place on it that is in the box.
+	var result := _within(world.direct_space_state, cut, origin, direction, max_distance, mask)
+	if result.is_empty() or not result.get("collider") is StaticBody3D:
+		return {}
+	return {"part": result["collider"].get_parent(), "point": result["position"], "face_index": result.get("face_index", -1), "normal": result.get("normal", Vector3.ZERO), "distance": result["distance"]}
+
+
+static func _within(space_state: PhysicsDirectSpaceState3D, cut: CutBox, origin: Vector3, direction: Vector3, max_distance: float, mask: int) -> Dictionary:
+	var t := cut.span(origin, direction)
+	t.y = minf(t.y, max_distance)
+	if t.x >= t.y:
+		return {}
+	var result := space_state.intersect_ray(PhysicsRayQueryParameters3D.create(origin + direction * t.x, origin + direction * t.y, mask))
+	if not result.is_empty():
+		result["distance"] = origin.distance_to(result["position"])
+	return result
 
 
 static func entity_for(part: Node3D, hit: Dictionary, origin: Vector3, mates_only: bool = false) -> Dictionary:

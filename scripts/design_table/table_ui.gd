@@ -34,7 +34,7 @@ signal part_lock_toggled(locked: bool) ## "Orbit lock On / Off" while a sketch i
 signal new_sketch_pressed ## "New sketch": asks for a plane or flat face to start a sketch on (only offered when no sketch is open)
 signal new_sketch_3d_pressed ## "New 3D sketch": lines in space, with no plane to pick (only offered when the server has them)
 signal done_pressed ## "Exit sketch": leave the open sketch (the part is refreshed if it was changed)
-signal fit_pressed ## "Fit": slide and zoom the part so the sketch fills the sketch window
+signal fit_pressed ## "Fit": slide and zoom the part so that the sketch, what is selected, or the part fills most of the view
 signal return_pressed ## "To arena": the real part goes back where it came from
 signal close_requested
 signal feedback(event: String) ## "press" / "error": the host turns it into a haptic pulse and a sound
@@ -620,25 +620,25 @@ func set_part_present(on: bool) -> void:
 	## Reset and To arena only mean something while a part is on the table.
 	if _reset_button.disabled == on:
 		_reset_button.disabled = not on
+		_fit_button.disabled = not on
 		_return_button.disabled = not on
 		activity.emit()
 	_part_present = on
 	_refresh_sketch_state()
+	_fit_button.visible = on
 	_reset_button.visible = on ## not greyed: with no part on the table there is nothing to reset or send back
 	_return_button.visible = on
 
 
 func set_sketching(on: bool) -> void:
-	## Orbit lock On / Off and Fit only mean something while a sketch is open.
+	## Orbit lock On / Off only means something while a sketch is open.
 	if _lock_button.disabled == on:
 		_lock_button.disabled = not on
-		_fit_button.disabled = not on
 		_done_button.disabled = not on
 		activity.emit()
 	_sketching = on
 	_refresh_sketch_state()
-	_lock_button.visible = on ## the sketch's own buttons only exist while a sketch is open
-	_fit_button.visible = on
+	_lock_button.visible = on ## the sketch's own button only exists while a sketch is open
 
 
 func set_has_sketch_3d(on: bool) -> void:

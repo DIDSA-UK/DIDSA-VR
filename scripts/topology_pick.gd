@@ -16,6 +16,7 @@ extends RefCounted
 
 const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const MeshIdentity := preload("res://scripts/mesh_identity.gd")
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
 
 const REACH_PER_METRE := 0.025 ## world metres of reach per metre of hit distance (~1.4 degrees)
 const REACH_MIN := 0.004 ## metres
@@ -77,6 +78,7 @@ static func pick(part: Node3D, face_index: int, world_point: Vector3, world_reac
 	var scale: float = maxf(part.global_transform.basis.get_scale().x, 0.000001)
 	var local: Vector3 = part.global_transform.affine_inverse() * world_point
 	var reach := world_reach / scale
+	var cut: CutBox = part.get_meta(CutBox.META).seen_from(part.global_transform) if part.has_meta(CutBox.META) else null # (what is cut off can not be picked)
 
 	var edges: Dictionary = body["edges"]
 	var best_edge := -1
@@ -93,13 +95,15 @@ static func pick(part: Node3D, face_index: int, world_point: Vector3, world_reac
 			continue
 		var d := INF
 		for i in range(0, pts.size() - 1, 2):
-			d = minf(d, local.distance_to(Geometry3D.get_closest_point_to_segment(local, pts[i], pts[i + 1])))
+			var on := Geometry3D.get_closest_point_to_segment(local, pts[i], pts[i + 1])
+			if cut == null or cut.contains(on):
+				d = minf(d, local.distance_to(on))
 		if d < best_edge_d:
 			best_edge_d = d
 			best_edge = edge_index
 		for end_point in [pts[0], pts[pts.size() - 1]]:
 			var vertex_index: int = vertex_at.get(MeshIdentity.quantise(end_point), -1)
-			if vertex_index >= 0:
+			if vertex_index >= 0 and (cut == null or cut.contains(vertices[vertex_index])):
 				var dv := local.distance_to(vertices[vertex_index])
 				if dv < best_vertex_d:
 					best_vertex_d = dv

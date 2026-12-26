@@ -1,6 +1,7 @@
 extends RefCounted
-## Clips the design table's copy of the part to the sketch window while a sketch is open, so zooming right in (up to 200x) does not fill the room
+## Clips the design table's copy of the part to the sketch window while a sketch is open, so zooming right in does not fill the room
 ## with the part: only the box in front of the window survives, the window's rectangle in the sketch plane with a depth either side of it.
+## With no 2D sketch open and a part larger than the table, the box is the one over the slab instead (table_sight.gd, which starts and ends that): `update_box`.
 ##
 ## It is the section tool's mechanism, generalised, not a second system: the same shader (shaders/section_clip.gdshader) and the same kind of global
 ## uniforms (`window_clip_*`, next to `section_plane_*`, both declared in shaders/clip_common.gdshaderinc, which edge_lines.gdshader and
@@ -13,18 +14,30 @@ extends RefCounted
 ##     `end()` (the copy goes back to exactly what it had);
 ##   * its edge lines (view_modes.gd picks the switched-on line material for a part with the `window_clip` meta);
 ##   * its hover / selection overlays (face_highlight.gd duplicates its material switched on for such a part).
+##   * everything else that hangs on the copy (the plane squares, the origin's axes, sketches at rest, a 3D sketch, a feature's preview): `_tend`. What wears a
+##     StandardMaterial3D gets a TWIN of it that can be cut (shaders/cut_twin.gdshaderinc) and follows its colour, and its own back afterwards; the strokes of a 3D
+##     sketch have the switch in their own shader; a label is shown whole or not at all. A child with the meta OWN is left alone (the 2D sketch cuts itself).
 ## View modes keep working because they act on nodes, not materials: wireframe hides the copy by `layers`, edges are a child node.
 ##
 ## The numbers that depend on feel are constants here: how deep the box is either side of the sketch plane, and any margin around the window.
 
 const ClipGlobals := preload("res://scripts/clip_globals.gd")
-const ClipShader := preload("res://shaders/section_clip.gdshader")
+const ClipLook := preload("res://scripts/clip_look.gd")
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
+const TwinCode := preload("res://shaders/cut_twin.gdshaderinc")
+const SWITCHED := [preload("res://shaders/sketch3d_strokes.gdshader"), preload("res://shaders/sketch_grid.gdshader")] ## shaders with a `window_clip` switch of their own
 
 const DEPTH_M := 0.25 ## world metres of the box either side of the sketch plane ("a few tens of centimetres"); the part is cut away beyond this
 const MARGIN_M := 0.0 ## world metres the box is wider / taller than the window rectangle (0: exactly the window)
 const META := "window_clip" ## on the copy while the clip is on; view_modes.gd and face_highlight.gd read it
 
+const OWN := "cuts_itself" ## on a child of the copy that this leaves alone
+const WHOLE := "never_cut" ## on a label that shows wherever it is (the words at the hand)
+
+static var _twin_shaders := {} ## render modes -> Shader
+
 var active := false
+var box: CutBox = null ## the box as last set, in the world
 var origin := Vector3.ZERO ## the box as last set, world space
 var axes: Array[Vector3] = [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
 var half := Vector3.ZERO
@@ -36,6 +49,8 @@ var _saved_override: Material = null
 var _wrapped: Array[ShaderMaterial] = []
 var _surface_overrides: Array = [] ## the copy's own per-surface overrides before we put ours on (Material or null each)
 var _overlay_dupes: Array[ShaderMaterial] = []
+var _twins := {} ## MeshInstance3D -> {twin (ShaderMaterial), of (StandardMaterial3D), override (what the node had as its override)}
+var _labels: Array = [] ## the labels that were put out of sight
 
 
 func _init() -> void:
@@ -75,11 +90,18 @@ func end() -> void:
 	RenderingServer.global_shader_parameter_set("window_clip_enabled", false)
 	if is_instance_valid(_copy):
 		_unwrap()
+		_untwin()
 		_copy.remove_meta(META)
+		_copy.remove_meta(CutBox.META)
 		_apply_edges()
 		for dupe in _overlay_dupes:
 			dupe.set_shader_parameter("window_clip", false)
 	_overlay_dupes.clear()
+	_twins.clear()
+	for l in _labels:
+		if is_instance_valid(l):
+			l.layers = 1
+	_labels.clear()
 	_copy = null
 	_view_modes = null
 
@@ -87,9 +109,20 @@ func end() -> void:
 func update(window_origin: Vector3, u: Vector3, v: Vector3, n: Vector3, window_m: Vector2) -> void:
 	## Where the window is now (world space; its axes need not be unit). Call every frame while a sketch is open: the part slides under a fixed
 	## window, so the box only moves with the console, but it is cheap and keeps the box right after any move of the table.
-	origin = window_origin
-	axes = [u.normalized(), v.normalized(), n.normalized()]
-	half = box_half(window_m)
+	_set_box(window_origin, [u.normalized(), v.normalized(), n.normalized()], box_half(window_m), 0.0)
+
+
+func update_box(to: CutBox, soft: float) -> void:
+	## The same for a box in the world. `soft`: metres before its walls over which a cut lights up, so that it does not look like the part's end.
+	var frame := to.to_box.affine_inverse()
+	_set_box(frame.origin, [frame.basis.x, frame.basis.y, frame.basis.z], to.half, soft)
+
+
+func _set_box(at: Vector3, along: Array[Vector3], half_size: Vector3, soft: float) -> void:
+	origin = at
+	axes = along
+	half = half_size
+	box = CutBox.make(Transform3D(Basis(axes[0], axes[1], axes[2]), origin), half)
 	if not active:
 		return
 	RenderingServer.global_shader_parameter_set("window_clip_origin", origin)
@@ -97,7 +130,13 @@ func update(window_origin: Vector3, u: Vector3, v: Vector3, n: Vector3, window_m
 	RenderingServer.global_shader_parameter_set("window_clip_v", axes[1])
 	RenderingServer.global_shader_parameter_set("window_clip_n", axes[2])
 	RenderingServer.global_shader_parameter_set("window_clip_half", half)
+	RenderingServer.global_shader_parameter_set("window_clip_soft", soft)
 	reconcile()
+
+
+func sees(point: Vector3) -> bool:
+	## Whether a place in the world is not cut off.
+	return not active or box == null or box.contains(point)
 
 
 func contains_world(point: Vector3) -> bool:
@@ -112,6 +151,78 @@ func reconcile() -> void:
 		_unwrap()
 		_wrap()
 	_adopt_overlays()
+	if box != null:
+		_copy.set_meta(CutBox.META, box)
+		_tend(_copy)
+
+
+func _tend(node: Node) -> void:
+	for child in node.get_children():
+		if child.has_meta(OWN) or child.has_meta("highlight_kind"):
+			continue
+		if child is Label3D:
+			if not child.has_meta(WHOLE):
+				var layers := 1 if box.contains(child.global_position) else 0
+				if child.layers != layers:
+					child.layers = layers
+					if layers == 0 and not _labels.has(child):
+						_labels.append(child)
+		elif child is MeshInstance3D:
+			_tend_mesh(child)
+		if child.get_child_count() > 0:
+			_tend(child)
+
+
+func _tend_mesh(node: MeshInstance3D) -> void:
+	var known: Dictionary = _twins.get(node, {})
+	var worn := node.material_override
+	if worn is ShaderMaterial and SWITCHED.has(worn.shader):
+		var m: Material = worn
+		while m != null: # (what shows through the part is a second pass)
+			(m as ShaderMaterial).set_shader_parameter("window_clip", true)
+			m = m.next_pass
+		return
+	if known.is_empty() or worn != known["twin"]:
+		var source: Material = worn
+		if source == null and node.mesh != null and node.mesh.get_surface_count() > 0:
+			source = node.mesh.surface_get_material(0)
+		if not (source is StandardMaterial3D):
+			return
+		known = {"twin": ShaderMaterial.new(), "of": source, "override": worn}
+		_twins[node] = known
+		node.material_override = known["twin"]
+	_follow(known["twin"], known["of"])
+
+
+static func _follow(twin: ShaderMaterial, of: StandardMaterial3D) -> void:
+	## The twin looks as the material does now (its owner goes on changing that one).
+	var modes := ["blend_mix", "cull_disabled" if of.cull_mode == BaseMaterial3D.CULL_DISABLED else "cull_back"]
+	var see_through := of.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
+	if of.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+		modes.append("unshaded")
+	if see_through:
+		modes.append("depth_draw_never")
+	if of.no_depth_test:
+		modes.append("depth_test_disabled")
+	var key := ", ".join(modes)
+	if not _twin_shaders.has(key):
+		var shader := Shader.new()
+		shader.code = "shader_type spatial;\nrender_mode %s;\n%s#include \"%s\"\n" % [key, "#define SEE_THROUGH\n" if see_through else "", TwinCode.resource_path]
+		_twin_shaders[key] = shader
+	if twin.shader != _twin_shaders[key]:
+		twin.shader = _twin_shaders[key]
+	if twin.render_priority != of.render_priority:
+		twin.render_priority = of.render_priority
+	twin.set_shader_parameter("albedo", of.albedo_color)
+	twin.set_shader_parameter("grow", of.grow_amount if of.grow else 0.0)
+	twin.set_shader_parameter("emission", of.emission if of.emission_enabled else Color.BLACK)
+	twin.set_shader_parameter("roughness", of.roughness)
+
+
+func _untwin() -> void:
+	for node in _twins:
+		if is_instance_valid(node) and node.material_override == _twins[node]["twin"]:
+			node.material_override = _twins[node]["override"]
 
 
 func _needs_wrap() -> bool:
@@ -135,7 +246,7 @@ func _wrap() -> void:
 	_wrapped_mesh = _copy.mesh.get_instance_id()
 	_saved_override = _copy.material_override
 	if _saved_override != null:
-		var mat := _make_material(_albedo(_saved_override))
+		var mat := _make_material(_saved_override)
 		_copy.material_override = mat
 		_wrapped.append(mat)
 		return
@@ -145,7 +256,7 @@ func _wrap() -> void:
 		var base: Material = _copy.get_surface_override_material(i)
 		if base == null:
 			base = _copy.mesh.surface_get_material(i)
-		var mat := _make_material(_albedo(base))
+		var mat := _make_material(base)
 		_copy.set_surface_override_material(i, mat)
 		_wrapped.append(mat)
 
@@ -166,20 +277,10 @@ func _unwrap() -> void:
 	_saved_override = null
 
 
-func _make_material(albedo: Color) -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = ClipShader
-	mat.set_shader_parameter("albedo_color", albedo)
+func _make_material(look: Material) -> ShaderMaterial:
+	var mat := ClipLook.clip_for(look)
 	mat.set_shader_parameter("window_clip", true)
 	return mat
-
-
-static func _albedo(material: Material) -> Color:
-	## The colour a material shows: appearance_tool.gd's flat override and the glTF surfaces are both StandardMaterial3D (mesh_export.py only ever
-	## sets a base colour); the neutral grey appearance_tool.gd uses for a part with no colour otherwise.
-	if material is BaseMaterial3D:
-		return (material as BaseMaterial3D).albedo_color
-	return Color(0.7, 0.7, 0.7, 1.0)
 
 
 func _apply_edges() -> void:

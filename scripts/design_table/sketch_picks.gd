@@ -10,6 +10,8 @@ const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
 const SketchView := preload("res://scripts/design_table/sketch_view.gd")
 const FaceHighlight := preload("res://scripts/face_highlight.gd")
 
+const CutBox := preload("res://scripts/design_table/cut_box.gd")
+
 const ARC_SEGMENTS := 24
 const CIRCLE_SEGMENTS := 48
 const TUBE_RADIUS := 0.0010 ## world metres
@@ -19,6 +21,7 @@ var curves: Array = [] ## candidate entities (see above)
 var sketches: Dictionary = {} ## sketch feature id -> {sketch_id, plane, count, included, closed (it holds a closed profile an extrude can use)}
 var tints: Dictionary = {} ## sketch feature id -> PackedVector3Array of triangles filling its closed loops (a cue for a sketch used as a seed, not a pick)
 var tint_on := false
+var cut: CutBox = null ## what the part is cut off at (in its mm), or null: nothing beyond it is offered
 
 var _tint_node: MeshInstance3D = null
 var _tint_material: StandardMaterial3D
@@ -323,6 +326,14 @@ func candidates() -> Array:
 	return curves.filter(func(c): return bool(sketches.get(str(c["sketch_feature_id"]), {}).get("included", false)))
 
 
+func places() -> PackedVector3Array:
+	## What is drawn, as pairs of ends in the part's space.
+	var out := PackedVector3Array()
+	for c in candidates():
+		out.append_array(c["points"])
+	return out
+
+
 func entity_ref(entity: Dictionary) -> Dictionary:
 	## The backend's SketchEntityRef for a picked curve.
 	return {"sketch_id": str(entity["sketch_id"]), "entity_type": str(entity["entity_type"]), "entity_id": str(entity["entity_id"])}
@@ -344,13 +355,27 @@ func nearest(world_origin: Vector3, world_dir: Vector3, reach_world: float) -> D
 	for c in candidates():
 		var pts: PackedVector3Array = c["points"]
 		for i in range(0, pts.size() - 1, 2):
-			var pair := Geometry3D.get_closest_points_between_segments(o, far, pts[i], pts[i + 1])
+			var a := pts[i]
+			var b := pts[i + 1]
+			if cut != null:
+				var t := cut.span(a, b - a)
+				if t.x > minf(t.y, 1.0):
+					continue
+				b = a + (pts[i + 1] - a) * minf(t.y, 1.0)
+				a = a + (pts[i + 1] - a) * t.x
+			var pair := Geometry3D.get_closest_points_between_segments(o, far, a, b)
 			var d: float = pair[0].distance_to(pair[1])
 			if d < best_d:
 				best_d = d
 				best = c.duplicate()
 				best["distance"] = o.distance_to(pair[0]) * scale_x
 	return best
+
+
+func refit() -> void:
+	## The part was scaled: the lines are made again as thick as they were.
+	if _node != null and is_instance_valid(_node):
+		_redraw()
 
 
 func _redraw() -> void:

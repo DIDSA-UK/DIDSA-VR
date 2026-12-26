@@ -190,7 +190,13 @@ func hit(aim: Aim) -> Dictionary:
 	## Where the ray of `aim` comes to the part first: {at, face (null when it is round there)}. {} when it does not.
 	if _rays == null or aim.is_tip:
 		return {}
-	var found := _rays.intersect_ray(G.vec(aim.origin), G.vec(aim.direction))
+	var found := {}
+	if aim.cut == null:
+		found = _rays.intersect_ray(G.vec(aim.origin), G.vec(aim.direction))
+	else: # only what is not cut off
+		var t: Vector2 = aim.cut.span(G.vec(aim.origin), G.vec(aim.direction))
+		if t.x < t.y:
+			found = _rays.intersect_segment(G.vec(G.along(aim.origin, aim.direction, t.x)), G.vec(G.along(aim.origin, aim.direction, t.y)))
 	if found.is_empty():
 		return {}
 	var f := _face_of[found["face_index"]]
@@ -205,7 +211,8 @@ func _is_seen(aim: Aim, p: PackedFloat64Array) -> bool:
 	var l := G.length(way)
 	# What it lies on does not hide it.
 	var near := l - 2.0 * G.SAME_PLACE - 4e-6 * (l + _far)
-	return near <= 0.0 or _rays.intersect_segment(G.vec(aim.origin), G.vec(G.along(aim.origin, way, near / l))).is_empty()
+	var first := 0.0 if aim.cut == null else l * aim.cut.span(G.vec(aim.origin), G.vec(way)).x # (nor does what is cut off)
+	return near <= first or _rays.intersect_segment(G.vec(G.along(aim.origin, way, first / l)), G.vec(G.along(aim.origin, way, near / l))).is_empty()
 
 
 func _covers(p: PackedFloat64Array, i: int) -> bool:
@@ -248,7 +255,7 @@ func _points_near(aim: Aim, within: float) -> Array:
 			var at: PackedFloat64Array = points[i]["at"]
 			if aim.may_catch(G.vec(at), within) and _in_front(aim, at):
 				var gap := aim.gap(at)
-				if gap < within:
+				if gap < within and aim.sees(at):
 					found.append([gap, points[i], at])
 	return _seen_of(aim, found)
 
@@ -262,7 +269,7 @@ func _edges_near(aim: Aim, within: float) -> Array:
 				continue
 			var at := place_on(e, aim)
 			var gap := aim.gap(at)
-			if gap < within and _in_front(aim, at):
+			if gap < within and _in_front(aim, at) and aim.sees(at):
 				found.append([gap, e, at])
 	return _seen_of(aim, found)
 
@@ -334,7 +341,7 @@ func near(aim: Aim, from: Variant = null, to: Variant = null) -> Targets.Part:
 		var e: Dictionary = edges[i]
 		var way := G.sub(e["b"], e["a"])
 		var at := G.along(e["a"], way, clampf(G.dot(G.sub(to, e["a"]), way) / G.dot(way, way), 0.0, 1.0))
-		if G.dist(at, to) <= within and not _has(out.edges, e):
+		if G.dist(at, to) <= within and aim.sees(at) and not _has(out.edges, e):
 			beside.append([G.dist(at, to), e, at])
 	out.edges.append_array(_seen_of(aim, beside))
 	for i in _boxes_with(_face_run_boxes, faces.size(), _face_box, G.vec(to), within + 0.01):
@@ -343,7 +350,7 @@ func near(aim: Aim, from: Variant = null, to: Variant = null) -> Targets.Part:
 		if absf(towards) < 1e-6 or _has(out.faces, f):
 			continue
 		var at := G.along(from, unit, G.dot(G.sub(f["at"], from), f["normal"]) / towards)
-		if G.dist(at, to) <= within and _covers(at, i) and _is_seen(aim, at):
+		if G.dist(at, to) <= within and aim.sees(at) and _covers(at, i) and _is_seen(aim, at):
 			out.faces.append(f)
 	return out
 

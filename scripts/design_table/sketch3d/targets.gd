@@ -119,7 +119,7 @@ func point(allowed := Callable(), point_reach := Aim.POINT) -> Caught:
 		if not aim.may_catch(quick[i], point_reach) or allowed.is_valid() and not allowed.call(places[i]):
 			continue
 		var g := aim.gap(places[i])
-		if g < point_reach and g <= gap - 1e-9:
+		if g < point_reach and g <= gap - 1e-9 and aim.sees(places[i]):
 			gap = g
 			best = i
 	if best >= 0:
@@ -130,7 +130,7 @@ func point(allowed := Callable(), point_reach := Aim.POINT) -> Caught:
 			continue
 		var at := G.middle(p.a, p.b)
 		var g := aim.gap(at)
-		if g < Aim.MIDDLE and g <= gap - 1e-9 and (not allowed.is_valid() or allowed.call(at)):
+		if g < Aim.MIDDLE and g <= gap - 1e-9 and aim.sees(at) and (not allowed.is_valid() or allowed.call(at)):
 			gap = g
 			found = Caught.of(at, "middle_of", p.line)
 	for p in part.points:
@@ -138,7 +138,7 @@ func point(allowed := Callable(), point_reach := Aim.POINT) -> Caught:
 		if not aim.may_catch(G.vec(at), Aim.MIDDLE):
 			continue
 		var g := aim.gap(at)
-		if g < Aim.MIDDLE and g <= gap - 1e-9 and (not allowed.is_valid() or allowed.call(at)):
+		if g < Aim.MIDDLE and g <= gap - 1e-9 and aim.sees(at) and (not allowed.is_valid() or allowed.call(at)):
 			gap = g
 			found = Caught.of(at, "part_point", p)
 	return found
@@ -156,8 +156,9 @@ func on_piece(allowed: Callable, typed := NAN) -> Caught:
 		if l <= G.SAME_PLACE:
 			continue
 		var q := clampf(aim.along(p.a, G.mul(p.way, 1.0 / l)), 0.0, l)
-		var g := aim.gap(G.along(p.a, p.way, q / l))
-		if g >= Aim.LINE or g > gap - 1e-9:
+		var on := G.along(p.a, p.way, q / l)
+		var g := aim.gap(on)
+		if g >= Aim.LINE or g > gap - 1e-9 or not aim.sees(on):
 			continue
 		best = p
 		gap = g
@@ -211,7 +212,7 @@ func face() -> Caught:
 		if not aim.is_tip and absf(G.dot(aim.direction, f["normal"])) < 1e-6:
 			continue
 		var at: Variant = aim.on_plane(f["at"], f["normal"])
-		if at == null or G.dist(at, aim.origin) >= near or not covers(f, at):
+		if at == null or G.dist(at, aim.origin) >= near or not aim.sees(at) or not covers(f, at):
 			continue
 		near = G.dist(at, aim.origin)
 		best = Caught.of(at, "face", f)
@@ -245,7 +246,7 @@ func meets(from: PackedFloat64Array, unit: PackedFloat64Array) -> Array:
 		if q <= G.SAME_PLACE or t * l < -G.SAME_PLACE or (t - 1.0) * l > G.SAME_PLACE:
 			continue
 		var at := G.along(from, unit, q)
-		if G.same(at, G.along(p.a, d, t)):
+		if G.same(at, G.along(p.a, d, t)) and (aim == null or aim.sees(at)):
 			out.append([q, Caught.of(at, "piece", p)])
 	for f in part.faces:
 		var towards := G.dot(unit, f["normal"])
@@ -255,7 +256,7 @@ func meets(from: PackedFloat64Array, unit: PackedFloat64Array) -> Array:
 		if q <= G.SAME_PLACE:
 			continue
 		var at := G.along(from, unit, q)
-		if covers(f, at):
+		if (aim == null or aim.sees(at)) and covers(f, at):
 			out.append([q, Caught.of(at, "face", f)])
 	return out
 
@@ -271,7 +272,7 @@ func through(plane: SketchPlane, at: PackedFloat64Array) -> Caught:
 			continue
 		var q := G.along(p.a, p.way, a / (a - b))
 		var g := aim.gap(q)
-		if g >= gap - 1e-9:
+		if g >= gap - 1e-9 or not aim.sees(q):
 			continue
 		gap = g
 		best = Caught.of(q, "piece", p)

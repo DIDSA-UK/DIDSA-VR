@@ -26,12 +26,16 @@ const MAX_CACHED_PARTS := 4
 const EDGE_RADIUS := 0.0018 ## world metres: the tube drawn along a highlighted edge
 const VERTEX_RADIUS := 0.0035 ## world metres: the ball drawn on a highlighted vertex
 const LINE_ALPHA := 0.95 ## edges and vertices are thin, so they are drawn nearly opaque
+const REFIT_AT := 0.08 ## (a natural logarithm: 8 per cent larger or smaller)
 const HOVER_LIFT := 1.8 ## the hover layer sits this much further off the surface than a pick layer, so it shows over a picked face
 
 var _hover := {} ## source (the hand) -> {part, key, node}
 var _picks: Array = [] ## [{part, key, node}] in pick order
 var _set: Array = [] ## nodes of the design table's multi-entity set (set_set)
 var _set_part: Node3D = null
+var _set_entities: Array = [] ## what they stand for
+var close_up := false ## (the design table's) the part is looked at from near, at any scale: a lit face stands off it by world metres only, and `refit` is called while it is scaled
+var _fitted := 0.0 ## the part's scale that what is lit was last made for
 var _cache := {} ## part instance id -> {faces: PackedVector3Array, map: Dictionary key -> PackedInt32Array}
 var _cache_order: Array = []
 var _hover_material: ShaderMaterial
@@ -74,7 +78,7 @@ func set_hover_entity(source: Object, part: Node3D, entity: Dictionary) -> void:
 		return # still the same face: nothing to rebuild
 	_free_node(current)
 	var node := _build_entity_node(part, entity, _hover_material, HOVER_LIFT)
-	_hover[source] = {"part": part, "key": key, "node": node} if node != null else {}
+	_hover[source] = {"part": part, "key": key, "node": node, "entity": entity} if node != null else {}
 	if node == null:
 		_hover.erase(source)
 
@@ -103,7 +107,7 @@ func set_picks(entries: Array) -> void:
 			continue
 		var node := _build_entity_node(part, entity, _pick_materials[slot], 1.0)
 		if node != null:
-			_picks.append({"part": part, "key": key, "node": node})
+			_picks.append({"part": part, "key": key, "node": node, "entity": entity, "slot": slot})
 
 
 func invalidate(part: Node3D) -> void:
@@ -137,6 +141,7 @@ func set_set(part: Node3D, entities: Array) -> void:
 	if part == null or not is_instance_valid(part):
 		return
 	_set_part = part
+	_set_entities = entities.duplicate()
 	for entity in entities:
 		var node := _build_entity_node(part, entity, _pick_materials[1], 1.0)
 		if node != null:
@@ -149,6 +154,55 @@ func clear_set() -> void:
 			node.queue_free()
 	_set.clear()
 	_set_part = null
+	_set_entities = []
+
+
+func refit(part: Node3D) -> void:
+	## The part was scaled: what is lit on it is made again, so that lines and balls keep their size in the world. Nothing happens for a small change.
+	var scale_x: float = part.global_transform.basis.get_scale().x
+	if _fitted > 0.0 and absf(log(scale_x / _fitted)) < REFIT_AT:
+		return
+	_fitted = scale_x
+	if _set_part == part:
+		set_set(part, _set_entities)
+	for p in _picks:
+		if p["part"] == part and is_instance_valid(p["node"]):
+			_free_node(p)
+			p["node"] = _build_entity_node(part, p["entity"], _pick_materials[p["slot"]], 1.0)
+	for source in _hover:
+		var h: Dictionary = _hover[source]
+		if h.get("part") == part and is_instance_valid(h["node"]):
+			_free_node(h)
+			h["node"] = _build_entity_node(part, h["entity"], _hover_material, HOVER_LIFT)
+
+
+func lit_box(part: Node3D) -> Variant:
+	## A box round the set that is lit on a part, in its own space; null when nothing is.
+	var box := AABB()
+	var any := false
+	for entity in _set_entities if _set_part == part else []:
+		for at in _places_of(part, entity):
+			box = box.expand(at) if any else AABB(at, Vector3.ZERO)
+			any = true
+	return box if any else null
+
+
+func _places_of(part: Node3D, entity: Dictionary) -> PackedVector3Array:
+	match str(entity.get("kind", "face")):
+		"edge":
+			return TopologyPick.edge_points(part, str(entity["body_id"]), int(entity["index"]))
+		"curve":
+			return entity.get("points", PackedVector3Array())
+		"vertex":
+			var point = TopologyPick.vertex_point(part, str(entity["body_id"]), int(entity["index"]))
+			return PackedVector3Array() if point == null else PackedVector3Array([point])
+	var out := PackedVector3Array()
+	var data := _face_data(part)
+	if not data.is_empty():
+		var faces: PackedVector3Array = data["faces"]
+		for t in (data["map"] as Dictionary).get(str(entity.get("key", "")), PackedInt32Array()):
+			out.append_array([faces[t * 3], faces[t * 3 + 1], faces[t * 3 + 2]])
+	return out
 
 
 func set_nodes() -> Array:
@@ -303,7 +357,7 @@ func _build_node(part: Node3D, key: String, material: ShaderMaterial, lift: floa
 	var tris: PackedInt32Array = data["map"][key]
 	var aabb: AABB = (part as MeshInstance3D).get_aabb()
 	var scale_x: float = maxf(part.global_transform.basis.get_scale().x, 0.000001)
-	var eps: float = maxf(aabb.size.length() * 0.0008, 0.0004 / scale_x) * lift # a hair off the surface, in the part's own units
+	var eps: float = (0.0004 / scale_x if close_up else maxf(aabb.size.length() * 0.0008, 0.0004 / scale_x)) * lift # a hair off the surface, in the part's own units
 	var verts := PackedVector3Array()
 	verts.resize(tris.size() * 3)
 	var normals := PackedVector3Array()

@@ -2151,11 +2151,6 @@ func _build_settings_table() -> Control:
 	page.add_child(_choice_row("Front sheet leans back", ["10°", "15°", "25°"], lean_now if lean_now >= 0 else 1, func(i: int) -> void:
 		_design_table.sketch_lean_back_degrees = float(leans[i])
 		settings.set_table_sheet(settings.table_sheet_front, leans[i])))
-	var limits := [2.0, 3.0, 5.0, 8.0]
-	var current := limits.find(settings.table_max_scale)
-	page.add_child(_choice_row("Biggest zoom of the part (a sketch always allows 8x)", ["2x", "3x", "5x", "8x"], current if current >= 0 else 1, func(i: int) -> void:
-		_design_table.max_scale_setting = limits[i]
-		settings.set_table_max_scale(limits[i])))
 	return page
 
 
