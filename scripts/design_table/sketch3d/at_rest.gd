@@ -50,8 +50,3 @@ func show_rows(features: Array, hidden: Array, open_id: String) -> void:
 			s.path(way, SketchPicks.BASE_COLOUR, Feel.CONSTRUCTION_WIDTH if one["construction"] else Feel.AT_REST_WIDTH, Feel.DASH if one["construction"] else 0.0)
 	s.put_in(_node)
 	built += 1
-
-
-func nearest(origin: Vector3, dir: Vector3, reach: float) -> Dictionary:
-	## The line nearest to the laser, as sketch_picks.gd's.
-	return SketchPicks.nearest_of(lines, get_parent(), origin, dir, reach)
