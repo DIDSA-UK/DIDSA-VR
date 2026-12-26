@@ -10,6 +10,7 @@ const SketchClip := preload("res://scripts/design_table/sketch_clip.gd")
 const FakeSketch := preload("res://tests/helpers/fake_sketch3d.gd")
 const AsPicks := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 const SketchPicks := preload("res://scripts/design_table/sketch_picks.gd")
+const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
 const State := preload("res://scripts/design_table/sketch3d/state.gd")
 const LaserPick := preload("res://scripts/laser_pick.gd")
 const END := Vector3(6000, 0, 0)
@@ -175,6 +176,7 @@ func _init() -> void:
 	await ed.begin_sketch({"face": {"body_id": Beam.BODY, "index": Beam.END_FACE}})
 	await rig.frames(60)
 	say("a 2D sketch opened on the beam's end while it is large has that end in its window", table.sight.large and table.sight.shift_into_view() == Vector3.ZERO and table.sight.part_lines().shows_in(table.sight.box().seen_from(table.table_copy.global_transform)))
+	say("...and in the middle of it what was looked at", world(END).distance_to(table.to_global(table.window_anchor)) < 0.07)
 	ed.end_sketch()
 	await rig.frames(3)
 	table.reset_pose()
@@ -277,9 +279,27 @@ func made_longer() -> void:
 	Beam.dress(rig.box, 7000.0)
 	table.sync_copy_from_seated()
 	say("a feature that makes the beam 1 m longer moves nothing of it, and leaves it as large as it was", absf(table.part_box().size.x - 7000.0) < 1.0 and world(spot).distance_to(at) < 0.001 and absf(table.effective_scale() / mm - 1.0) < 1e-4)
+	UiFeedback.reduce_motion = false
+	table.fit_sketch() # (on its way to the whole beam when that is made again)
+	await rig.frames(3)
+	var under_way: bool = table.sight.large and table._orient_tween.is_running()
 	Beam.dress(rig.box)
 	table.sync_copy_from_seated()
+	while table._orient_tween.is_running():
+		await rig.frames(1)
+	UiFeedback.reduce_motion = true
 	await rig.frames(3)
+	say("a Fit that is under way when the beam is made again is carried on with", under_way and not table.sight.large and absf(table.effective_scale() * 7000.0 - 0.8 * 0.6) < 0.001)
+	await zoom_at(END, 50.0)
+	await away()
+	Beam.dress(rig.box, 100.0)
+	table.sync_copy_from_seated()
+	await rig.frames(60)
+	say("a beam that gets short comes back into view", table.seated != null and table.sight.shift_into_view() == Vector3.ZERO and table.sight.part_lines().shows_in(table.sight.box().seen_from(table.table_copy.global_transform)))
+	Beam.dress(rig.box)
+	table.sync_copy_from_seated()
+	table.reset_pose()
+	await rig.frames(60)
 
 
 func on_a_rim() -> void:
@@ -306,7 +326,28 @@ func slid_while_sketching() -> void:
 	var off: bool = absf(table.pivot.position.x) > 0.35
 	await ed.sketch3d.exit()
 	await rig.frames(60)
-	say("closing a sketch brings the middle of a part that fits back over the slab", off and not table.sight.large and absf(table.pivot.position.x) <= 0.3001 and table.seated != null)
+	say("(a part that fits stays off the slab when the sketch is closed)", off and not table.sight.large and absf(table.pivot.position.x) > 0.35)
+	l.global_position = table.pivot.global_position
+	await rig.frames(1)
+	await grip(l, true)
+	await rig.frames(3)
+	var leaving: bool = table.manip.carry_outside
+	await grip(l, false)
+	await rig.frames(60)
+	say("a hand that takes it and lets go brings it back over the slab, and does not send it away", not leaving and table.seated != null and absf(table.pivot.position.x) <= 0.3001)
+	await grip(l, true)
+	l.global_position = table.pivot.global_position
+	await grip(l, false)
+	l.global_position = table.pivot.global_position
+	await rig.frames(1)
+	await grip(l, true)
+	l.global_position += table.global_transform.basis.x.normalized() * 0.8
+	await rig.frames(30)
+	say("...and carried off from there it leaves as ever", table.manip.carry_outside)
+	l.global_position -= table.global_transform.basis.x.normalized() * 0.8
+	await rig.frames(30)
+	await grip(l, false)
+	await away()
 
 
 func sizes() -> void:

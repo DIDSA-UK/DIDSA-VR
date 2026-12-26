@@ -172,6 +172,7 @@ var _leave_cue := false ## drawn: the frame turns amber because letting go here 
 var _seat_pivot_basis := Basis.IDENTITY ## the part's orientation on the table when it was put there (what Reset goes back to before a sketch plane is chosen)
 var _last_suppressed := 0 ## mates the last Enforce suppressed because the edit changed their face
 var _orient_tween: Tween = null
+var _pose_to := {} ## the pose it goes to
 var _new_part_busy := false
 var drawer: Node3D ## selection_drawer.gd: the selection drawer at the front of the slab (T6)
 var start_buttons: Node3D ## start_buttons.gd: "New part" / "Open part..." floating over an empty table (T2); null until the table is set up
@@ -1403,6 +1404,26 @@ func apply_pose(centre: Vector3, rotation: Basis, scale: float) -> void:
 	pivot.basis = rotation.orthonormalized() * scale
 
 
+func _keep_in_place(was: Dictionary) -> void:
+	## The copy was fitted and centred anew (`was`: the fitted scale and where its origin was): the part goes back to where it was and as large, and if it was on its
+	## way to another pose it goes on to that.
+	var kept := func(pose: Dictionary) -> Dictionary:
+		var scale: float = pose["scale"] * was["fit"] / fit_scale
+		var at: Vector3 = pose["centre"] + pose["rotation"] * (was["origin"] as Vector3) * pose["scale"]
+		return {"centre": TablePose.centre_about(at, table_copy.position, pose["rotation"], scale), "rotation": pose["rotation"], "scale": scale}
+	var on_its_way := _orient_tween != null and _orient_tween.is_running()
+	stop_pose_tween()
+	var now: Dictionary = kept.call({"centre": pivot.position, "rotation": pivot.basis.orthonormalized(), "scale": user_scale})
+	apply_pose(now["centre"], now["rotation"], now["scale"])
+	manip.pose_changed()
+	if on_its_way:
+		var to: Dictionary = _pose_to if is_equal_approx(_pose_to["scale"], 1.0) else kept.call(_pose_to) # (Reset goes to the fitted size, whatever that is now)
+		_animate_pose(to["rotation"], to["centre"], to["scale"])
+	elif not manip.is_gripping():
+		sight.sync()
+		sight.bring_back() # (what was in view may be gone with the edit)
+
+
 func stop_pose_tween() -> void:
 	if _orient_tween and _orient_tween.is_valid():
 		_orient_tween.kill()
@@ -1414,8 +1435,9 @@ func _animate_pose(target_rotation: Basis, target_position: Vector3, target_scal
 	if duration <= 0.0:
 		apply_pose(target_position, target_rotation, target_scale)
 		return
+	_pose_to = {"centre": target_position, "rotation": target_rotation.orthonormalized(), "scale": target_scale}
 	var from := {"centre": pivot.position, "rotation": pivot.basis.orthonormalized(), "scale": user_scale}
-	var to := {"centre": target_position, "rotation": target_rotation.orthonormalized(), "scale": target_scale}
+	var to := _pose_to
 	var offset := _steady_spot(from, to)
 	var target_pivot := pivot
 	_orient_tween = create_tween()
@@ -1441,8 +1463,7 @@ func sync_copy_from_seated() -> void:
 	## where it is: its middle may have moved by more than the table is wide.
 	if seated == null or table_copy == null:
 		return
-	var scale_was := effective_scale()
-	var origin_was: Vector3 = pivot.transform * table_copy.position if pivot != null and sight.large else Vector3.ZERO
+	var was := {"fit": fit_scale, "origin": table_copy.position}
 	for key in COPIED_METAS:
 		if seated.has_meta(key):
 			table_copy.set_meta(key, seated.get_meta(key))
@@ -1459,11 +1480,8 @@ func sync_copy_from_seated() -> void:
 		fit_scale = refit
 		table_copy.scale = Vector3.ONE * fit_scale
 		table_copy.position = TableSeat.copy_offset(aabb, fit_scale, Basis.IDENTITY)
-		if pivot != null and sight.large:
-			stop_pose_tween()
-			var rotation := pivot.basis.orthonormalized()
-			apply_pose(TablePose.centre_about(origin_was, table_copy.position, rotation, scale_was / fit_scale), rotation, scale_was / fit_scale)
-			manip.pose_changed()
+		if pivot != null and sight.large and not (is_equal_approx(fit_scale, was["fit"]) and table_copy.position.is_equal_approx(was["origin"])):
+			_keep_in_place(was)
 	poke_render()
 
 

@@ -157,12 +157,14 @@ func _finish() -> void:
 	var centre: Vector3 = _table.pivot.position
 	if _table.sketch_open() or _table.sight.large:
 		# It stays where it was let go of. (Sending the part away would end a sketch, and with a part larger than the table there is no telling when it is "off" it.)
-		_table.move_by(_table.sight.shift_into_view())
+		_table.sight.bring_back()
 		UiFeedback.haptic(_table._right, "confirm")
 	elif TableSeat.in_drop_zone(centre, _table.slab_size, _table.drop_floor, _table.drop_ceiling):
 		centre.y = maxf(centre.y, MIN_HEIGHT)
 		_table.pivot.position = centre
 		UiFeedback.haptic(_table._right, "confirm")
+	elif _table.sight.astray:
+		_table.sight.bring_back()
 	else:
 		_table.send_to_arena(_table.pivot.global_position)
 
@@ -187,7 +189,7 @@ func process(delta: float) -> void:
 			_follow_two(delta)
 	if not _grips.is_empty():
 		_turning.erase("at") # (the hands moved it: the spot is turned about where it is now)
-	_set_carry_outside(not _grips.is_empty() and not _table.sketch_open() and not _table.sight.large and not TableSeat.in_drop_zone(_table.pivot.position, _table.slab_size, _table.drop_floor, _table.drop_ceiling))
+	_set_carry_outside(not _grips.is_empty() and not _table.sketch_open() and not _table.sight.large and not _table.sight.astray and not TableSeat.in_drop_zone(_table.pivot.position, _table.slab_size, _table.drop_floor, _table.drop_ceiling))
 	_update_engaged(delta)
 	if engaged:
 		var right: XRController3D = _table._right

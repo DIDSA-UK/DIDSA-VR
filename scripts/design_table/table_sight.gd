@@ -25,9 +25,9 @@ const ROUND_A_POINT := 0.02 ## Fit on one point shows this much of the whole eac
 const ROUND_THE_ONLY := 10.0 ## ...and this many mm when there is nothing but the point
 
 var large := false
+var astray := false ## the part's middle may be off the slab without a hand having carried it there: a sketch was open, or it was large. Letting go of it brings it back then
 
 var _table
-var _sketching := false ## a sketch was open in the last frame
 var _part: PartLines = null
 var _part_key := []
 var _drawn: PartLines = null ## the open 3D sketch's lines, or a bare part's sketches
@@ -57,13 +57,14 @@ func box() -> CutBox:
 func sync() -> void:
 	if _table.table_copy == null:
 		large = false
-		_sketching = false
+		astray = false
 		return
 	if not _table.manip.carry_outside: # (a part that is on its way off the table is not cut in the hand)
 		large = _is_large()
-	if _sketching and not _table.sketch_open() and not large and not _table.manip.is_gripping():
-		_back_over_slab()
-	_sketching = _table.sketch_open()
+	if large or _table.sketch_open():
+		astray = true
+	elif over_slab():
+		astray = false
 	var editor = _table.editor
 	if _table.editing_sketch():
 		return # (table_editor.gd keeps the window's box)
@@ -74,10 +75,16 @@ func sync() -> void:
 		editor.clip.end()
 
 
-func _back_over_slab() -> void:
-	## A sketch was closed on a part that fits. With the sketch open it could be slid until its middle was off the slab, where the next grip would send it away.
-	var at: Vector3 = _table.pivot.position
-	if not TableSeat.in_drop_zone(at, _table.slab_size, _table.drop_floor, _table.drop_ceiling):
+func over_slab() -> bool:
+	return TableSeat.in_drop_zone(_table.pivot.position, _table.slab_size, _table.drop_floor, _table.drop_ceiling)
+
+
+func bring_back() -> void:
+	## Something of the part comes into view if nothing is, and the middle of a part that fits over the slab.
+	if large or _table.sketch_open():
+		_table.move_by(shift_into_view())
+	elif not over_slab():
+		var at: Vector3 = _table.pivot.position
 		_table.move_by(TablePose.clamp_to_zone(at, _table.slab_size, _table.manip.MIN_HEIGHT, _table.drop_ceiling) - at)
 
 
@@ -235,11 +242,12 @@ func middle() -> Vector3:
 	return (_table.table_copy.transform as Transform3D).affine_inverse().origin
 
 
-func focus() -> Vector3:
+func focus(through: CutBox = null) -> Vector3:
 	## The part's own middle as long as that is over the slab, else the spot nearest to the middle of the box: on the open sketch, if that is in view.
+	## `through`: seen through another box than the one of now.
 	var at := middle()
 	var copy: Transform3D = _table.table_copy.global_transform
-	var seen := box().seen_from(copy)
+	var seen: CutBox = (box() if through == null else through).seen_from(copy)
 	if not (large or _table.sketch_open()) or seen.contains(at):
 		return at
 	var to: Vector3 = seen.middle()
@@ -261,10 +269,11 @@ func opening_spot() -> Vector3:
 	## The spot that a 2D sketch is opened at while the part is larger than the table, on its plane: of what is in view, or of the sketch's own drawing when none of
 	## that is.
 	var session = _table.editor.session
-	var at := focus()
+	var over := slab_box() # (the sketch has its window already, but not yet its place)
+	var at := focus(over)
 	var drawn := PartLines.of(_shape_pairs(session))
 	if not drawn.is_empty():
-		var seen := box().seen_from(_table.table_copy.global_transform)
+		var seen := over.seen_from(_table.table_copy.global_transform)
 		var near: Variant = drawn.nearest(seen.middle())
 		if near != null:
 			at = near
