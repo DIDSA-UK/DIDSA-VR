@@ -252,7 +252,10 @@ func _initialize() -> void:
 		one[0].set_meta("group_parts", one[1])
 		one[0].set_meta("group_names", one[1])
 		one[0].set_meta("group_root", "root")
-	GroupIndex._mark_heads([frame, box, rail])
+	var gone := MeshInstance3D.new()
+	var some := [frame, box, rail, gone]
+	gone.free() # (a part can go while the rows are fetched)
+	GroupIndex._mark_heads(some)
 	hand._clear_selection()
 	hand._select_part(frame, frame.global_position)
 	say("a sub-assembly is selected whole by a line of its own", hand.selected_parts().size() == 2 and hand.selected_parts().has(box))

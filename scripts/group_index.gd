@@ -87,7 +87,8 @@ static func assign(nodes: Array, entries: Array, root_part_id: String, include_h
 	return tagged
 
 
-static func _mark_heads(nodes: Array) -> void:
+static func _mark_heads(all: Array) -> void:
+	var nodes := all.filter(func(n) -> bool: return is_instance_valid(n)) # (one may have gone while the rows were fetched)
 	var above := {}
 	for node in nodes:
 		var path := path_of(node)
