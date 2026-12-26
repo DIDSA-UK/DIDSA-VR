@@ -3,6 +3,7 @@ extends RefCounted
 ## as the resize brackets), drawn on top of everything so they show through the geometry. Built once per carried part, in the part's own frame, so it turns
 ## and scales with it. room_manager.gd shows it while the part's middle is inside a room that can take it, and takes it away again on release.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const NAME := "DropCue"
 const ARM := 0.28 ## each bracket arm is this fraction of the box side
 
@@ -41,7 +42,7 @@ static func build(aabb: AABB, colour: Color) -> MeshInstance3D:
 static func show_on(part: MeshInstance3D, colour: Color) -> void:
 	var cue := part.get_node_or_null(NAME) as MeshInstance3D
 	if cue == null:
-		cue = build(part.get_aabb(), colour)
+		cue = build(HiddenBodies.place_of(part), colour)
 		part.add_child(cue)
 	else:
 		(cue.mesh.surface_get_material(0) as StandardMaterial3D).albedo_color = Color(colour.r, colour.g, colour.b, 0.95)

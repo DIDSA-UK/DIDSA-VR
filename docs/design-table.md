@@ -18,8 +18,7 @@ This page is what was decided and built, what the code turned out to say, and wh
      placed on the assembly (to your right and a little further off) the moment it is made, so when it comes off the table it is
      where it will stay. If the table already holds a part, that one goes back where it came from first; if no assembly is loaded,
      an empty one is started first. A part that never got a feature is **discarded** (its placement is removed) when it leaves the table or
-     the table closes, rather than left as an invisible empty part. One that has **only sketches** is kept on the table the first time, and the table says so: do the same again, with nothing
-     done in between, to discard it. Taking its first feature back (Undo) turns it blank again.
+     the table closes, rather than left as an invisible empty part. One that has **only sketches** goes to the arena like any part ("Sketches in the world" below). Taking its first feature back (Undo) turns it blank again.
    * **carry** a part (grip) over the slab and let go — the part in the arena stays where it was, hidden, and a copy appears on
      the table, scaled to fit and floating above the slab; or
    * in the **tree** at the table's left, press **Table** on a part's row (no carrying). **Bring** on a row moves that part to a
@@ -384,7 +383,7 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
   button; the hand then goes back to what it did before. B takes back what was typed last, then the lock, then leaves the tool, as the button "Leave Pull" does at once.
 - **Exit sketch** keeps it. **Cancel** puts it back as it was, and asks for a second press when something would be lost. If the backend does not do it, the sketch stays open and says why.
 - **Closed,** it is drawn on the part, follows its eye in the Build tree, and opens again with Edit. Kinds this app does not know are left out of the drawing and said so.
-- **A new part with only sketches in it** (2D or 3D) can not stand in the arena, which has nothing to show for it. The first To arena, Close or letting go beyond the slab keeps it on the table ("This part has only sketches. Do it again to discard it."); the second, with nothing done in between, discards it. Another model being opened, or a session that takes the table away, does not ask.
+- **A new part with only sketches in it** (2D or 3D) goes to the arena and stands there as its lines (next section). With a server that does not list `glb.sketches` it can not: then the first To arena, Close or letting go beyond the slab keeps it on the table ("This part has only sketches. Do it again to discard it."), and the second, with nothing done in between, discards it.
 - **On a part** (G3) a point goes to a corner, the middle of an edge, the centre of a round edge, an edge or a flat face, and is kept there when the part changes; what it goes to lights green. A new sketch
   does not start at the origin by itself. The shapes come with the part's mesh (`part_shapes.gd`) and are read again when the bodies change (`on_part.gd`). Hidden bodies are not caught, nor is a body
   made after the sketch: the backend numbers what a sketch follows on the part as it was before it, so then the part is fetched as it was. In **Select**, with a point or a line selected, pull on
@@ -395,6 +394,18 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
   takes none says so, and a Revolve says when the axis is not in its sketch's plane. A lit plane or face under the laser goes before a line. Edit shows what is used, and a sketch in a Sweep or a Loft hides as
   a 2D one does. When a used line is deleted, the status line and the Build row say "lost reference"; Edit the feature and pick another line, which takes its place
   (for a Loft's guide: Mend guide). Undo and Redo of a sketch and what was made along it work, though the sketch comes back under another id.
+
+## Sketches in the world (DIDSA-CAD 3D sketch plan, G4)
+
+`scripts/world_sketches.gd`; the lines come with the glb (`include_sketches=true`, `backend-api-notes.md`).
+
+- **A part without a body** is a part like any other: a node with an empty mesh whose lines are its child `SketchLines`, one mesh. Its size, middle, frame, brackets and picture come from the lines
+  (`hidden_bodies.gd` `place_of` / `box_of`); a flat or straight sketch gives a box with no thickness. Mates, Measure, Appearance and Drive say that it has no body.
+- **Grip and laser** take the nearest line within a reach that is a size in the world (`GRIP_REACH`, `LASER_REACH_*`). The empty inside of a frame is not a target: you reach through it. A body in front wins. The whole part lights and
+  moves. A part that has a body is taken by the body only; its lines, when they show, are not a target.
+- **Which show:** wrist tablet > Display > **Sketches**: *Where there is no body* (start), *All* (not those saved hidden or used by a feature), *None*; remembered. For one part, **Show sketches / Hide sketches** in its row menu in the
+  Assembly Tree counts before that, until another document is opened. The eye in the Build tree hides a sketch in the world too. A part that shows nothing is still in the tree.
+- **The table:** when a part's last body goes and a sketch is left, the lines stand in for it; when the first body comes, the body does. A part with nothing drawn is discarded, as before.
 
 ## The sketch sheet at the front (T4)
 

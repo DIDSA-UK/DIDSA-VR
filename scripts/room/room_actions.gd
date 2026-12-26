@@ -47,7 +47,7 @@ static func fit_walls(room: Node3D) -> Dictionary:
 	for p in room.parts:
 		if not is_instance_valid(p) or not (p is MeshInstance3D) or HiddenBodies.is_out(p):
 			continue
-		var box: AABB = (p as MeshInstance3D).global_transform * (p as MeshInstance3D).get_aabb()
+		var box: AABB = (p as MeshInstance3D).global_transform * HiddenBodies.place_of(p)
 		for i in 8:
 			var corner := inverse * box.get_endpoint(i) # in the room's frame
 			low = low.min(corner)

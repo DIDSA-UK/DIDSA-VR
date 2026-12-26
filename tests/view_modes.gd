@@ -117,7 +117,7 @@ func _initialize() -> void:
 	var tablet = origin.get_node("LeftController/WristTablet")
 	var page: Control = tablet.registry.tool_def("display").build.call()
 	var buttons: Array = page.find_children("*", "Button", true, false)
-	print("SMOKE the tablet's View > Display page has the three modes, the current one pressed: ", buttons.size() == 3 and buttons[2].button_pressed and buttons[0].text == "Shaded" and buttons[1].text == "Shaded + edges" and buttons[2].text == "Wireframe")
+	print("SMOKE the tablet's View > Display page has the three modes, the current one pressed, and the three choices of sketches: ", buttons.size() == 6 and buttons[3].text == "Where there is no body" and buttons[3].button_pressed and buttons[2].button_pressed and buttons[0].text == "Shaded" and buttons[1].text == "Shaded + edges" and buttons[2].text == "Wireframe")
 	buttons[1].pressed.emit()
 	await frames(1)
 	print("SMOKE ...and pressing one sets the mode everywhere: ", vm.mode == vm.Mode.SHADED_EDGES and main._settings.view_render_mode == 1 and box.layers == 1 and vm.edge_lines_of(box).visible)

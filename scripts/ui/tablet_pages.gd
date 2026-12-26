@@ -567,6 +567,17 @@ func _build_display_page() -> Control:
 		b.button_group = group
 		b.set_pressed_no_signal(modes.mode == i)
 		page.add_child(b)
+	page.add_child(_hint("Sketches: which parts show the lines drawn on them. For one part alone: its row in the assembly tree."))
+	var which := ButtonGroup.new()
+	var row := _row() # (one row: the page shows all of it without scrolling)
+	page.add_child(row)
+	for i in modes.WorldSketches.CHOICE_NAMES.size():
+		var b := _button(modes.WorldSketches.CHOICE_NAMES[i], func() -> void: modes.set_sketch_choice(i))
+		b.toggle_mode = true
+		b.button_group = which
+		b.set_pressed_no_signal(modes.sketch_choice() == i)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(b)
 	return page
 
 

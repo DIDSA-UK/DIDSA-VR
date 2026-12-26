@@ -11,7 +11,7 @@ extends RefCounted
 ## so a table copy or a panel in front of an arena part really does shield it.
 
 const TopologyPick := preload("res://scripts/topology_pick.gd")
-
+const WorldSketches := preload("res://scripts/world_sketches.gd")
 const CutBox := preload("res://scripts/design_table/cut_box.gd")
 
 const HIT := 0
@@ -24,6 +24,23 @@ static func ray(world: World3D, origin: Vector3, direction: Vector3, max_distanc
 	## {} if nothing was hit, else {part, point (world), face_index, normal (world), distance}.
 	## `point_filter(part, world_point) -> bool`, if given, is asked about each HIT-classified hit: false means that spot is not visible (a room's
 	## clip cut it away) so the ray carries on through it, exactly like SKIP (room_registry.gd's part_visible_at).
+	var met := _walk(world, origin, direction, max_distance, classify, mask, point_filter)
+	return met if met.has("part") else {}
+
+
+static func ray_or_line(world: World3D, parts: Array, origin: Vector3, direction: Vector3, max_distance: float, classify: Callable, point_filter: Callable = Callable()) -> Dictionary:
+	## The same, and the lines of sketches count too (world_sketches.gd): what the laser would take of `parts` where a line is as good as a body. A body, or something
+	## solid that is not a target, in front of the line wins.
+	var met := _walk(world, origin, direction, max_distance, classify, 0xFFFFFFFF, point_filter)
+	var most := float(met["distance"]) - WorldSketches.BODY_WINS if met.has("distance") else max_distance
+	var line := WorldSketches.under_laser(parts, origin, direction, most, point_filter) if most > 0.0 else {}
+	if line.is_empty() or line["part"] == met.get("part"):
+		return met if met.has("part") else {}
+	return line
+
+
+static func _walk(world: World3D, origin: Vector3, direction: Vector3, max_distance: float, classify: Callable, mask: int, point_filter: Callable) -> Dictionary:
+	## ray(), but something that BLOCKs is told by its {distance} alone.
 	var space_state := world.direct_space_state
 	var excluded: Array[RID] = []
 	var shield := INF ## how far off something solid is that is cut off where the ray first meets it (the design table's copy)
@@ -32,14 +49,14 @@ static func ray(world: World3D, origin: Vector3, direction: Vector3, max_distanc
 		query.exclude = excluded
 		var result := space_state.intersect_ray(query)
 		if result.is_empty():
-			return {}
+			break
 		var collider: Object = result.get("collider")
 		var part: Node3D = collider.get_parent() if collider is StaticBody3D else null
 		var verdict: int = int(classify.call(part)) if part != null else BLOCK
 		if verdict == BLOCK:
 			var cut: CutBox = part.get_meta(CutBox.META) if part != null and part.has_meta(CutBox.META) else null
 			if cut == null or cut.contains(result.get("position")):
-				return {}
+				return {"distance": minf(shield, origin.distance_to(result["position"]))}
 			excluded.append((collider as StaticBody3D).get_rid()) # what is cut off is not there: on to what is behind it, or to what is left of it
 			shield = _within(space_state, cut, origin, direction, max_distance, (collider as CollisionObject3D).collision_layer).get("distance", INF)
 			continue
@@ -51,10 +68,10 @@ static func ray(world: World3D, origin: Vector3, direction: Vector3, max_distanc
 			excluded.append((collider as StaticBody3D).get_rid())
 			continue
 		if origin.distance_to(point) > shield:
-			return {}
+			break
 		return {"part": part, "point": point, "face_index": result.get("face_index", -1),
 			"normal": result.get("normal", Vector3.ZERO), "distance": origin.distance_to(point)}
-	return {}
+	return {"distance": shield} if shield < INF else {}
 
 
 static func ray_in(world: World3D, cut: CutBox, origin: Vector3, direction: Vector3, max_distance: float, mask: int) -> Dictionary:

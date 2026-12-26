@@ -395,7 +395,7 @@ func remove_added(owner_part_id: String, occurrence_id: String) -> bool:
 
 func fetch_part_glb(part_id: String) -> PackedByteArray:
 	## A Part's own assembly-mesh.glb (it as a root, in its own frame): what a room shows. Empty if it could not be read.
-	var path := "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true" % [part_id, str(mesh_quality), str(mesh_include_hidden).to_lower()]
+	var path := "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=%s&include_hidden_bodies=true&include_sketches=true" % [part_id, str(mesh_quality), str(mesh_include_hidden).to_lower()]
 	if mesh_tier != "":
 		path += "&tier=%s" % mesh_tier
 	var r: Dictionary = await api.fetch_bytes(path)

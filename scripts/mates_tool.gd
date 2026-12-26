@@ -2524,6 +2524,9 @@ func update_cues() -> void:
 				ghost.mesh = (node as MeshInstance3D).mesh
 				ghost.material_override = _ghost_material()
 				ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var drawn := HiddenBodies.WorldSketches.picture(node, HiddenBodies.WorldSketches.material_in(GHOST_COLOUR)) if not HiddenBodies.WorldSketches.has_faces(node) else null
+				if drawn != null:
+					ghost.add_child(drawn)
 				add_child(ghost)
 				cue["ghost"] = ghost
 			(cue["ghost"] as Node3D).global_transform = home_global
@@ -3292,6 +3295,8 @@ func _lever_arm_for(part: Node3D) -> float:
 
 
 func _collect_aabbs(node: Node3D, to_root: Transform3D, out: Array[AABB]) -> void:
+	if node.name == HiddenBodies.WorldSketches.CHILD:
+		return # (a part turns about its body, whatever is drawn beside it)
 	if node is VisualInstance3D:
 		out.append(to_root * (node as VisualInstance3D).get_aabb())
 	for child in node.get_children():

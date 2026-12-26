@@ -12,6 +12,7 @@ extends Node3D
 ## The selection is what Share shows to everyone (session_marks.gd) and what the own-view buttons act on (colour, hide, isolate, see-through; ui/observer_pages.gd). Headless tests
 ## replace `aim` and `stick` (there is no hand) and read `selection()`; what it feels like to fly one is for a headset.
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const Protocol := preload("res://scripts/session/session_protocol.gd")
 const Presence := preload("res://scripts/session/session_presence.gd")
 const Publisher := preload("res://scripts/session/session_publisher.gd")
@@ -194,7 +195,7 @@ func find_hit(origin: Vector3, direction: Vector3) -> Dictionary:
 	var inside := _smallest_part_holding(origin)
 	if inside != null:
 		return {"part": inside, "point": origin, "face_index": -1, "how": "inside"}
-	var ahead := LaserPick.ray(world, origin, direction, MAX_DISTANCE, _classify, 0xFFFFFFFF, RoomRegistry.part_visible_at)
+	var ahead := LaserPick.ray_or_line(world, main.session_world_parts().filter(func(p: Node) -> bool: return p is Node3D and _classify(p) == LaserPick.HIT), origin, direction, MAX_DISTANCE, _classify, RoomRegistry.part_visible_at)
 	if not ahead.is_empty():
 		ahead["how"] = "pointing"
 	return ahead
@@ -215,6 +216,8 @@ func _smallest_part_holding(point: Vector3) -> Node3D:
 		var part := node as MeshInstance3D
 		if part == null or not part.is_visible_in_tree() or part.mesh == null:
 			continue
+		if not HiddenBodies.WorldSketches.has_faces(part):
+			continue # (lines hold nothing: they are pointed at)
 		var box := part.global_transform * part.get_aabb()
 		if box.has_point(point):
 			var volume := box.size.x * box.size.y * box.size.z

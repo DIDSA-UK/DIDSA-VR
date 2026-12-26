@@ -4,8 +4,12 @@ extends RefCounted
 ## out of what is DRAWN. A part node with some bodies hidden has the rest as its own mesh / face_ids / body_ids / topology, so everything that picks, grips, measures or
 ## outlines it knows only what is there, and the whole part in the meta WHOLE. A part with EVERY body hidden has an empty mesh: nothing to see or touch, but it can still be
 ## found in the tree and put on the table. A node's `visible` is never this file's business: that is the component's own Hide / Show.
+## A part that has only SKETCHES has an empty mesh too: its place and size here are its lines' (world_sketches.gd).
+
+const WorldSketches := preload("res://scripts/world_sketches.gd")
 
 const WHOLE := "whole_part" ## {mesh, face_ids, body_ids, topology}
+const PLACEHOLDER := AABB(Vector3.ONE * -50.0, Vector3.ONE * 100.0) ## mm: the size of a part that has nothing in it to give it one
 const KEYS := ["face_ids", "body_ids", "topology", WHOLE] ## every meta that goes with a part's mesh
 
 
@@ -22,8 +26,8 @@ static func whole_in(mesh: Mesh, metas: Dictionary) -> Dictionary:
 
 
 static func shows_nothing(node: Node) -> bool:
-	## Every body of the part is hidden.
-	return node is MeshInstance3D and node.has_meta(WHOLE) and (node as MeshInstance3D).mesh.get_surface_count() == 0
+	## Every body of the part is hidden, or it has none; and none of its sketches shows.
+	return node is MeshInstance3D and (node.has_meta(WHOLE) or bool(node.get_meta("blank", false))) and not WorldSketches.has_faces(node) and not WorldSketches.shown(node)
 
 
 static func is_out(node: Node) -> bool:
@@ -32,13 +36,19 @@ static func is_out(node: Node) -> bool:
 
 
 static func box_of(node: MeshInstance3D) -> AABB:
-	## The part's bounds with nothing hidden, in its own frame: its place and size stay the same whatever is hidden.
-	return (whole_of(node)["mesh"] as Mesh).get_aabb()
+	## The part's bounds with nothing hidden, in its own frame: its place and size stay the same whatever is hidden. One flat sketch has a box without thickness.
+	var mesh: Mesh = whole_of(node)["mesh"]
+	if mesh != null and mesh.get_surface_count() > 0:
+		return mesh.get_aabb()
+	var drawn := WorldSketches.of_part(node)
+	return drawn.box(true) if drawn != null else PLACEHOLDER
 
 
 static func place_of(node: MeshInstance3D) -> AABB:
 	## Where the part is, in its own frame: the bounds of what it shows, or of the whole of it when it shows nothing (it can still be selected, framed and pointed to).
-	return box_of(node) if shows_nothing(node) else node.get_aabb()
+	if WorldSketches.has_faces(node):
+		return node.get_aabb()
+	return WorldSketches.of_part(node).box() if WorldSketches.shown(node) else box_of(node)
 
 
 static func missing_from(node: MeshInstance3D) -> Array:

@@ -197,6 +197,10 @@ func _proxy_of(src: MeshInstance3D, mat: Material) -> MeshInstance3D:
 	node.material_override = mat
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.set_instance_shader_parameter("room_slot", -1) # a world thing: hidden inside every room's box
+	var lines := HiddenBodies.WorldSketches.picture(src, HiddenBodies.WorldSketches.material_in(PREVIEW_TINT))
+	if lines != null: # (a part of lines is seen here too)
+		lines.set_instance_shader_parameter("room_slot", -1)
+		node.add_child(lines)
 	add_child(node)
 	return node
 
@@ -266,6 +270,8 @@ func refresh() -> void:
 			var m := node.material_override as ShaderMaterial
 			m.set_shader_parameter("tint", PREVIEW_TINT if cls == 0 else CHANGED_TINT)
 			m.set_shader_parameter("alpha", 0.55 if cls == 0 else 0.7)
+			for child in node.get_children():
+				((child as MeshInstance3D).material_override as ShaderMaterial).set_shader_parameter("line_colour", PREVIEW_TINT if cls == 0 else CHANGED_TINT)
 	warning = _warning_for(changed)
 	_update_tether()
 

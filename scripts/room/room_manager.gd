@@ -13,6 +13,7 @@ signal status(text: String)
 signal preview_changed(room) ## a room's world preview changed mode or availability (the console button follows)
 signal delete_state_changed ## the Delete-selected button's text changed (armed, disarmed): every button showing it follows
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const BackendSession := preload("res://scripts/backend_session.gd")
 const Room := preload("res://scripts/room/room.gd")
 const RoomVolume := preload("res://scripts/room/room_volume.gd")
@@ -145,7 +146,7 @@ func on_part_refused(part: Node3D, reason: String, dropped: Transform3D = Transf
 	if reason != "entered_room":
 		status.emit("That part went back: a room's parts stay in the room.")
 		return
-	var centre: Vector3 = dropped * (part as MeshInstance3D).get_aabb().get_center() if part is MeshInstance3D else dropped.origin
+	var centre: Vector3 = dropped * HiddenBodies.place_of(part).get_center() if part is MeshInstance3D else dropped.origin
 	var room := room_for_slot(RoomRegistry.room_at(centre))
 	if room == null or not room.interactive:
 		status.emit("That part went back: the room isn't ready yet (its parts are still loading).")

@@ -583,3 +583,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Verified:** headless (`table_sight_logic`, `table_zoom`), pictures under software GL (`table_zoom_render`: 62 ms for a picture of 1500 x 1000 of a whole beam, 74 ms large and cut). A cut part of 100,000 triangles costs 0.1 ms of script
   a frame and 24 ms once, on this container's CPU.
 - **Not verified:** a headset: whether 50 cm above the slab suits a standing user, the soft edge of a cut, the shake of a part of 10 m above 10 cm for one mm, and the time on a Quest.
+
+## 2026-12-26: Parts with only sketches in the world (DIDSA-CAD `docs/3d-sketch-worker-briefs.md` G4)
+
+- **Built:** `scripts/world_sketches.gd` and its shader: a part without a body stands in the world as its lines and is gripped by them; a switch for which sketches show, and Show / Hide sketches for one part; the table gives such a part back without a question. How it works: `design-table.md`, "Sketches in the world". Needs DIDSA-CAD PR 582 (`glb.sketches`); with an older server all is as before.
+- **Fixed on the way:** an observer of a live session gave every copy of a changed part the shape of the first node in the glb.
+- **Verified:** headless (`world_sketches`), pictures under software GL (`world_sketches_render`), a local backend (`e2e_world_sketches`).
+- **Not verified:** a headset: the reaches, the width and the colour of the lines are guesses, all named at the top of `world_sketches.gd`; nor the time many lines take on a Quest.

@@ -201,7 +201,7 @@ func _fail(text: String) -> bool:
 # --- Fetching the glb -----------------------------------------------------------------------------------------------------------
 
 func glb_url(part_id: String, model: Dictionary) -> String:
-	var url := "%s/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false" % [client.backend_url.rstrip("/"), part_id, str(model.get("quality", 0.5))]
+	var url := "%s/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden=false&include_sketches=true" % [client.backend_url.rstrip("/"), part_id, str(model.get("quality", 0.5))]
 	var tier := str(model.get("tier", "full"))
 	if tier != "" and tier != "full":
 		url += "&tier=%s" % tier
@@ -609,5 +609,5 @@ func _refetch_parts(parts: Array) -> bool:
 			if is_instance_valid(node) and str(node.get_meta("owner_part_id", "")) == str(pid):
 				nodes.append(node)
 		if not nodes.is_empty():
-			main.swap_part_mesh(nodes, fetched["bytes"])
+			main.swap_placed_parts(nodes, fetched["bytes"]) # (`pid` is the part they are placed in: each has its own shape)
 	return true

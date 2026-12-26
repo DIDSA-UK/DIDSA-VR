@@ -139,6 +139,9 @@ GET /document/parts/{part_id}/assembly-mesh.glb
 - Binary glTF (`.glb`), node-instanced: one mesh per unique `(part_id, resolved
   appearance)`, one node per placed instance with quaternion rotation (reuses
   `assembly_solver._quaternion_from_axis_angle`).
+- **Sketch lines** (`?include_sketches=true`; `glb.sketches` in `/health`'s `api_features`; an older server ignores it): the file's own top-level
+  `extras.sketches: {part_id: [{feature_id, is_3d, hidden, lines: [[x1,y1,z1, ...], ...]}]}`, mm in the part's frame, and `extras.part_id` on every
+  node of such a part. A part without a body is a node without a mesh. `hidden` = saved hidden, or used by a feature. No key when nothing is drawn.
 - **Appearance (DIDSA-CAD `docs/appearance-tool-scope.md` V1, branch
   `claude/appearance-and-scenes`):** each instance's material is its resolved
   appearance (`material_for_appearance`: base colour + opacity, metallic,

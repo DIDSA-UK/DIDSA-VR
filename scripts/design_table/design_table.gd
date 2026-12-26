@@ -177,6 +177,7 @@ var _new_part_busy := false
 var drawer: Node3D ## selection_drawer.gd: the selection drawer at the front of the slab (T6)
 var start_buttons: Node3D ## start_buttons.gd: "New part" / "Open part..." floating over an empty table (T2); null until the table is set up
 var _view_empty := false ## the Build tree has hidden / rolled back everything: the copy shows nothing
+var _blank_box: Variant = null ## AABB: the size a part without a body is held at while it is on the table, so that nothing jumps as lines are drawn on it
 var _discard_asked: Array = [] ## what was drawn on the part (the editor's `work_key`) when it was last kept from being discarded
 
 
@@ -735,6 +736,7 @@ func seat(part: MeshInstance3D) -> bool:
 		return false
 	var aabb := HiddenBodies.box_of(part)
 	var scale := TableSeat.fit_scale(aabb, fit_radius)
+	_blank_box = aabb if part.get_meta("blank", false) else null
 	if scale <= 0.0:
 		return false
 	seated = part
@@ -778,15 +780,20 @@ func seat(part: MeshInstance3D) -> bool:
 
 
 func is_blank() -> bool:
-	## The part on the table has no geometry yet (a New part nobody has drawn on): there is a placeholder to size things by,
-	## but nothing to see or pick, only the reference planes to sketch on.
+	## The part on the table has no body (a New part nobody has drawn on, or one with only sketches): there is a size to go by,
+	## but nothing to pick, only the reference planes to sketch on and what is drawn.
 	return seated != null and bool(seated.get_meta("blank", false))
 
 
 func part_box() -> AABB:
 	## The bounds of the part on the table with nothing hidden, in its own frame: what the copy, the planes and the sheet are sized and centred by.
 	if is_instance_valid(seated):
-		return HiddenBodies.box_of(seated)
+		if not is_blank():
+			_blank_box = null
+			return HiddenBodies.box_of(seated)
+		if _blank_box == null:
+			_blank_box = HiddenBodies.box_of(seated) # (its last body has just gone)
+		return _blank_box
 	return table_copy.get_aabb() if table_copy != null else AABB() # (it left while its new shape was being fetched)
 
 
@@ -797,7 +804,7 @@ func _dress_copy() -> void:
 		look = seated.get_meta(RoomClip.PRIOR) # (what it wears under the room's clip)
 	if not ClipLook.is_clip(look):
 		table_copy.material_override = look # (a repaint may have changed it)
-	if HiddenBodies.shows_nothing(seated):
+	if not is_blank() and HiddenBodies.shows_nothing(seated):
 		table_copy.mesh = HiddenBodies.whole_of(seated)["mesh"]
 		_view_empty = true
 		apply_view_mode()
@@ -989,7 +996,7 @@ func send_to_arena(world_centre: Vector3) -> void:
 	## the middle of its bounds at `world_centre`, as an ordinary move (undoable, saved, its mates flagged if it was edited).
 	if seated == null:
 		return
-	if is_blank():
+	if is_blank() and not _stands_as_lines():
 		if _keeps_sketches():
 			pivot.position = TablePose.clamp_to_zone(pivot.position, slab_size, TableManip.MIN_HEIGHT, drop_ceiling) # back over the slab, as it was turned
 		else:
@@ -1006,11 +1013,11 @@ func send_to_arena(world_centre: Vector3) -> void:
 		# The turn the part was given on the table (a rotation in the console frame), carried over to the world frame.
 		var delta := pivot.basis.orthonormalized() * _seat_pivot_basis.inverse()
 		turn = (global_transform.basis.orthonormalized() * delta * global_transform.basis.orthonormalized().inverse()).orthonormalized()
-	var after := TableSeat.lift_transform((node.get_parent() as Node3D).global_transform.basis, _seat_local_basis, HiddenBodies.box_of(node), world_centre, turn)
+	var after := TableSeat.lift_transform((node.get_parent() as Node3D).global_transform.basis, _seat_local_basis, part_box(), world_centre, turn)
 	node.global_transform = after
 	node.visible = true
 	node.remove_meta("on_table")
-	_clear_seat()
+	_clear_seat_of(node)
 	_push_move("move %s" % node.name, node, before, after)
 	_persist(node)
 	set_status("Put %s back in the arena." % node.name)
@@ -1024,9 +1031,9 @@ func return_to_arena() -> void:
 	if seated == null or _keeps_sketches():
 		return
 	var name_text := seated.name
-	var was_blank := is_blank()
+	var goes := is_blank() and not _stands_as_lines()
 	return_part()
-	if was_blank:
+	if goes:
 		return # a part nothing was drawn on is discarded, and return_part said so
 	set_status("%s is back where it came from." % name_text)
 	UiFeedback.haptic(_right, "confirm")
@@ -1036,7 +1043,7 @@ func return_part() -> void:
 	## The table is closing (or the model was replaced): the arena node comes back untouched.
 	if seated == null:
 		return
-	if is_blank():
+	if is_blank() and not _stands_as_lines():
 		_discard_blank() # nothing was drawn on it: there is nothing to give back
 		return
 	var node := seated
@@ -1044,15 +1051,36 @@ func return_part() -> void:
 		node.visible = _seat_shown
 		if node.has_meta("on_table"):
 			node.remove_meta("on_table")
-	_clear_seat()
+	_clear_seat_of(node)
 	if is_instance_valid(node):
 		part_put_down(node) # edited and handed back: its mates need redoing
 
 
+func _stands_as_lines() -> bool:
+	## The part has no body, but goes back to the world like any other: something is drawn on it, and the server gives those lines (world_sketches.gd).
+	if not is_blank():
+		return false
+	if build.loaded_part == "":
+		return is_instance_valid(seated) and HiddenBodies.WorldSketches.of_part(seated) != null # (its features are still being read: as it came)
+	return editor.server_has("glb.sketches") and editor.has_drawn()
+
+
+func _clear_seat_of(node: MeshInstance3D) -> void:
+	## The part goes back to the world, and what was drawn on it here is read again for every copy of it.
+	var drawn_on: String = editor.part_with_new_sketches()
+	if is_instance_valid(node) and node.get_meta("blank", false):
+		_main.stand_in_lines(node) # (no placeholder box in the world)
+		if drawn_on == "" and editor.server_has("glb.sketches") and HiddenBodies.WorldSketches.of_part(node) == null:
+			drawn_on = editor.part_id # (nothing of it shows: read once more, and said)
+	_clear_seat()
+	if drawn_on != "":
+		editor.show_sketches_in_world(drawn_on, node)
+
+
 func _keeps_sketches() -> bool:
-	## Whether the part has to stay on the table for now: it has no body, so it would be discarded, and what is drawn in its sketches with it. That takes the same
-	## thing twice, with nothing done in between.
-	if not is_blank() or not editor.has_drawn():
+	## An older server only (it gives no lines for the world). Whether the part has to stay on the table for now: it has no body, so it would be discarded, and what is
+	## drawn in its sketches with it. That takes the same thing twice, with nothing done in between.
+	if not is_blank() or _stands_as_lines() or not editor.has_drawn():
 		return false
 	var work: Array = editor.work_key()
 	if work == _discard_asked:

@@ -26,6 +26,7 @@ var last_session_hub: String = "" ## P2: the hub address a join last used (a joi
 var last_scene: String = "Mid"
 var reduce_motion: bool = false
 var ui_theme: String = "Navy" ## one of ui_themes.gd's ORDER
+var world_sketches: int = 0 ## which parts show their sketches in the world: 0 those without a body, 1 all, 2 none (world_sketches.gd Choice)
 var fx_enabled: bool = true ## shader effects (the glass overlay, button glow)
 var sound_enabled: bool = true
 var sound_volume: float = 0.7
@@ -88,6 +89,7 @@ func load_from_disk() -> void:
 	wheel_size = clampi(int(config.get_value("comfort", "wheel_size", wheel_size)), 0, 2)
 	ui_theme = str(config.get_value("appearance", "theme", ui_theme))
 	view_render_mode = clampi(int(config.get_value("appearance", "view_render_mode", view_render_mode)), 0, 2)
+	world_sketches = clampi(int(config.get_value("appearance", "world_sketches", world_sketches)), 0, 2)
 	fx_enabled = bool(config.get_value("appearance", "effects", fx_enabled))
 	table_keep_turn = bool(config.get_value("table", "keep_turn", table_keep_turn))
 	table_sheet_front = bool(config.get_value("table", "sheet_front", table_sheet_front))
@@ -127,6 +129,7 @@ func save_to_disk() -> void:
 	config.set_value("comfort", "wheel_size", wheel_size)
 	config.set_value("appearance", "theme", ui_theme)
 	config.set_value("appearance", "view_render_mode", view_render_mode)
+	config.set_value("appearance", "world_sketches", world_sketches)
 	config.set_value("appearance", "effects", fx_enabled)
 	config.set_value("table", "keep_turn", table_keep_turn)
 	config.set_value("table", "sheet_front", table_sheet_front)
@@ -178,6 +181,11 @@ func set_reduce_motion(on: bool) -> void:
 
 func set_view_render_mode(mode: int) -> void:
 	view_render_mode = clampi(mode, 0, 2)
+	save_to_disk()
+
+
+func set_world_sketches(choice: int) -> void:
+	world_sketches = clampi(choice, 0, 2)
 	save_to_disk()
 
 

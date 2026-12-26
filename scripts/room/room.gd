@@ -62,14 +62,14 @@ static func content_bounds(root: Node3D) -> AABB:
 	var result := AABB()
 	var first := true
 	for node in _descendants(root):
-		if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null or HiddenBodies.is_out(node):
-			continue # (what the file has hidden does not size the room)
+		if not (node is MeshInstance3D) or (node as MeshInstance3D).mesh == null or HiddenBodies.is_out(node) or node.name == HiddenBodies.WorldSketches.CHILD:
+			continue # (what the file has hidden does not size the room; a part's lines count with the part)
 		var to_root := Transform3D.IDENTITY
 		var n: Node = node
 		while n != null and n != root:
 			to_root = (n as Node3D).transform * to_root
 			n = n.get_parent()
-		var box: AABB = to_root * (node as MeshInstance3D).get_aabb()
+		var box: AABB = to_root * HiddenBodies.place_of(node)
 		result = box if first else result.merge(box)
 		first = false
 	return result
@@ -198,7 +198,7 @@ func set_interactive(on: bool) -> void:
 			continue
 		if on:
 			p.add_to_group("grabbable_parts")
-			if not HiddenBodies.shows_nothing(p):
+			if HiddenBodies.WorldSketches.has_faces(p):
 				p.create_trimesh_collision() # so the laser and the grip can find real geometry, like main.gd does for the world's parts
 		else:
 			p.remove_from_group("grabbable_parts")

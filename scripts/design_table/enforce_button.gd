@@ -8,6 +8,7 @@ extends Node3D
 
 signal pressed_enforce
 
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const LaserSurface := preload("res://scripts/ui/laser_surface.gd")
 const UiIcons := preload("res://scripts/ui/ui_icons.gd")
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
@@ -173,8 +174,9 @@ func _follow() -> void:
 	if target == null or not is_instance_valid(target) or not (target is MeshInstance3D):
 		return
 	var part := target as MeshInstance3D
-	var top := part.global_transform * part.get_aabb().get_center()
-	var half_height := part.get_aabb().size.length() * 0.5 * part.global_transform.basis.get_scale().x
+	var box := HiddenBodies.place_of(part)
+	var top := part.global_transform * box.get_center()
+	var half_height := box.size.length() * 0.5 * part.global_transform.basis.get_scale().x
 	var pos := top + Vector3(0.0, half_height + lift, 0.0)
 	var away := pos - _camera.global_position
 	away.y = 0.0
