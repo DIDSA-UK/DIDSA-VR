@@ -28,6 +28,10 @@ static func _along(o: Dictionary) -> Dictionary:
 	return o.get("ext_along", {})
 
 
+func line_button(ed) -> String:
+	return "Direction" if server_has(ed, "extrude.direction") else ""
+
+
 func held_line(ed) -> Dictionary:
 	return _along(ed.options)
 

@@ -384,7 +384,8 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
 - **In other tools** (G3, `sketch3d/as_picks.gd`) a line of a closed 3D sketch is picked with the laser as a line of a 2D one is: the path of Sweep, a guide of Loft, the axis of Revolve, of a circular
   Pattern and of Move Body, the direction of Extrude, Pattern and Move Face; a point is one of Plane's three. A Sweep's path is one pull for each line, as in 2D; the bend between two picked lines comes with them. A tool that
   takes none says so, and a Revolve says when the axis is not in its sketch's plane. A lit plane or face under the laser goes before a line. Edit shows what is used, and a sketch in a Sweep or a Loft hides as
-  a 2D one does. When a used line is deleted, the status line and the Build row say "lost reference"; Edit the feature and pick another line, which takes its place.
+  a 2D one does. When a used line is deleted, the status line and the Build row say "lost reference"; Edit the feature and pick another line, which takes its place
+  (for a Loft's guide: Mend guide). Undo and Redo of a sketch and what was made along it work, though the sketch comes back under another id.
 
 ## The sketch sheet at the front (T4)
 

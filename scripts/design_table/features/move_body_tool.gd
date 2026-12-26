@@ -1,6 +1,6 @@
 extends "res://scripts/design_table/features/feature_tool.gd"
 ## Move Body: translate a body by X / Y / Z mm (negative goes the other way) and / or turn it about an axis of the part's Origin (X, Y or Z: a button, or picked in 3D with
-## "Pick axis", O5b) or a line of a 3D sketch, picked the same way, optionally leaving a copy behind. A rotation made elsewhere about an edge, a face's axis or a sketch line is kept as it is (shown, not editable here).
+## "Pick axis", O5b) or a line of a 3D sketch, picked the same way, optionally leaving a copy behind. A rotation made elsewhere about an edge, a face's axis or a sketch line is kept as it is until another turn is chosen.
 
 
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
@@ -22,10 +22,9 @@ func options(ed) -> Array:
 		list.append({"id": "mb_rot_line", "text": "Turn: 3D sketch line", "toggle": true, "pressed": true, "disabled": true})
 	elif not kept.is_empty():
 		list.append({"id": "mb_rot_odd", "text": "Turned about an axis made elsewhere (kept)", "toggle": true, "pressed": true, "disabled": true})
-	if kept.is_empty() or kept.has("sketch_3d_ref"):
-		for k in [["", "No turn"], ["x", "Turn X"], ["y", "Turn Y"], ["z", "Turn Z"]]:
-			list.append({"id": "mb_rot_" + (k[0] if k[0] != "" else "none"), "text": k[1], "toggle": true, "pressed": kept.is_empty() and str(o["mb_rot_axis"]) == k[0]})
-		list.append({"id": "mb_rot_pick", "text": "Pick axis"})
+	for k in [["", "No turn"], ["x", "Turn X"], ["y", "Turn Y"], ["z", "Turn Z"]]:
+		list.append({"id": "mb_rot_" + (k[0] if k[0] != "" else "none"), "text": k[1], "toggle": true, "pressed": kept.is_empty() and str(o["mb_rot_axis"]) == k[0]})
+	list.append({"id": "mb_rot_pick", "text": "Pick axis"})
 	if str(o["mb_rot_axis"]) != "" or not (o["mb_rot_kept"] as Dictionary).is_empty():
 		list.append({"id": "mb_rot_angle", "text": "Angle %s deg" % BuildTree.number(float(o["mb_rot_angle"]))})
 	list.append_array([
@@ -74,6 +73,10 @@ func on_line_pick(ed, axis: Dictionary) -> void:
 	ed.options["mb_rot_axis"] = ""
 	ed.options["mb_rot_kept"] = axis
 	ed.table.set_status("Turning about the line. Set the angle, then Apply.")
+
+
+func line_button(_ed) -> String:
+	return "Pick axis"
 
 
 func held_line(ed) -> Dictionary:

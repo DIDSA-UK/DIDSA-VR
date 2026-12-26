@@ -152,6 +152,10 @@ func _uses_line(ed) -> bool:
 	return str(ed.options["pat_type"]) == "circular" or str(ed.options["pat_dir1"]) == "line"
 
 
+func line_button(ed) -> String:
+	return "Line" if _uses_line(ed) else "Dir: line, then Line"
+
+
 func can_apply(ed) -> bool:
 	return not ed.bodies.is_empty() and (not _uses_line(ed) or not ed.curve_picks.is_empty() or (str(ed.options["pat_type"]) == "circular" and (ed.options["pat_kept"] as Dictionary).has("axis")))
 

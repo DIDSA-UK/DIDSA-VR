@@ -68,6 +68,11 @@ func held_line(_ed) -> Dictionary:
 	return {}
 
 
+func line_button(_ed) -> String:
+	## the button to press before a line of a 3D sketch can be picked, by its text ("" when the tool takes none that way)
+	return ""
+
+
 func on_pick(_ed, _kind: String) -> void:
 	## the laser just picked something of this kind ("edge", "vertex") for the tool (a tool that needs one kind, then another, moves the pick on here)
 	pass

@@ -138,6 +138,9 @@ func _init() -> void:
 	await not_taken()
 	await deleted()
 	await changed()
+	await in_the_way()
+	await lost_elsewhere()
+	await redone()
 	quit()
 
 
@@ -163,7 +166,16 @@ func pure() -> void:
 		{"id": "pa", "type": "pattern", "axis": as_axis("ab")}]
 	say("a path and a guide in a 3D sketch use it up, as in a 2D one", Visibility.seed_causes(features) == {"s1": ["sw", "lo"], TUBE: ["sw", "lo"]})
 	say("...an axis does not", Visibility.seeds_of_feature(features, "pa").is_empty())
+	say("a line in a sloping plane many metres from the origin is in it, one a millimetre off is not", sloping(0.0) and not sloping(1.0))
 	say("Revolve's axis is told apart from a 2D line's", PartFeatures.axis_of("own", PartFeatures.axis_3d(TUBE, "a:b")) == ref("a:b") and PartFeatures.axis_of("own", "l1").has("sketch_line_ref"))
+
+
+func sloping(off: float) -> bool:
+	var n := Vector3(1, 2, 3).normalized()
+	var u := n.cross(Vector3.UP).normalized()
+	var origin := Vector3(28123.4, -27012.3, 39034.5)
+	var plane := {"origin": origin, "n": n}
+	return range(50).all(func(i: int) -> bool: return AsPicks.in_plane({"ends": PackedVector3Array([origin + u * (37.7 * i) + n * off, origin + n.cross(u) * (91.3 * i) + n * off])}, plane))
 
 
 # --- The tools.
@@ -442,5 +454,99 @@ func changed() -> void:
 	say("...the next one picked takes its place", request()["body"]["path_refs"] == [{"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": "ab"}, {"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": "de"}] and lit() == 2)
 	var answer := {"detail": {"type": "missing_reference", "feature_id": TUBE, "entity_type": "line", "entity_id": "bc"}}
 	say("a server that refuses it is put in words", PartFeatures._plain(CadApi.error_text(answer)) == "A line of a 3D sketch it needs isn't there any more.")
+	answer = {"detail": {"type": "missing_reference", "sketch_id": "s", "entity_type": "line", "entity_id": "l"}}
+	say("...a line of a 2D sketch is not said to be of a 3D one", not PartFeatures._plain(CadApi.error_text(answer)).contains("3D"))
 	answer = {"detail": {"type": "invalid_axis_ref", "reason": "axis_not_in_sketch_plane"}}
 	say("...and an axis that is not in the plane", PartFeatures._plain(CadApi.error_text(answer)) == "The axis must lie in the plane of the sketch. Pick another one.")
+
+
+func in_the_way() -> void:
+	## A line of a 3D sketch that lies on a side of the profile, a hair closer to the laser.
+	await show_all()
+	var one: Dictionary = rig.ed.rest_sketches.candidates().filter(func(c: Dictionary) -> bool: return c["sketch_feature_id"] == sketch)[0]
+	var a: Vector3 = one["points"][0]
+	var b: Vector3 = one["points"][1]
+	var over := {"id": "over", "type": "sketch_3d", "state": Portal.loose({"p": [a.x, a.y, a.z + 0.2], "q": [b.x, b.y, b.z + 0.2]}, [["p", "q"]]).to_json(), "warnings": []}
+	rows().append(over)
+	await rig.table.build.reload()
+	await rig.frames(4)
+	var middle := (a + b) / 2.0
+	var at := [middle.x, middle.y, middle.z + 0.2]
+	await use("sweep")
+	await laser_to(at, 0.4)
+	say("a line that Sweep can not take as a profile does not stand in the way of one it can", rig.ed._hover_face.get("sketch_feature_id") == sketch)
+	await use("revolve")
+	await pick_profile()
+	await laser_to(at, 0.4)
+	say("...but as Revolve's axis the nearer one is taken", rig.ed._hover_face.get("sketch_feature_id") == "over")
+	await show_all()
+	rows().append_array([over, {"id": "lo", "type": "loft", "mode": "boss", "ruled": false, "sections": [{"sketch_feature_id": sketch}, {"sketch_feature_id": "s2"}], "guide_curves": [], "target_body_ids": []}])
+	await rig.table.build.reload()
+	await rig.ed.begin_tool_edit("lo")
+	await rig.frames(6)
+	await laser_to(at, 0.4)
+	say("...nor of a section of a Loft", rig.ed.sketch_picks.candidates().any(func(c: Dictionary) -> bool: return c["sketch_feature_id"] == "over") and rig.ed._hover_face.get("sketch_feature_id") == sketch)
+	await show_all()
+
+
+func lost_elsewhere() -> void:
+	## Lines that are gone, in the tools that hold them beside their picks.
+	await show_all()
+	rows().append_array([{"id": "lo", "type": "loft", "mode": "boss", "ruled": false, "sections": [{"sketch_feature_id": sketch}, {"sketch_feature_id": "s2"}], "guide_curves": [[as_path("ab"), as_path("zz")]], "target_body_ids": []},
+		{"id": "pa", "type": "pattern", "pattern_type": "circular", "source_body_ids": ["body_box"], "axis": as_axis("zz"), "count_angular": 4, "angle_total": 360.0},
+		{"id": "mb", "type": "move_body", "body_id": "body_box", "delta": [0, 0, 0], "rotation_axis": {"edge_ref": {"body_id": "body_box", "index": 1}}, "rotation_angle_degrees": 45.0, "make_copy": false}])
+	row_of(TUBE)["state"] = tube().to_json()
+	await rig.table.build.reload()
+	await rig.ed.begin_tool_edit("lo")
+	await rig.frames(6)
+	say("Edit of a Loft with a guide line that is gone says what to press", rig.table.status().contains("Press Mend guide and pick another one") and rig.table.props.option_button("guide_add").text == "Mend guide")
+	rig.ed.start_guide_pick()
+	await rig.frames(5)
+	await pull_line("bc")
+	rig.ed.finish_guide_pick(false)
+	say("...Cancel leaves the guide as it was", rig.ed.guide_refs()[0][1]["sketch_3d_line_id"] == "zz" and rig.ed.guides.size() == 1)
+	rig.ed.start_guide_pick()
+	await rig.frames(5)
+	await pull_line("bc")
+	rig.ed.finish_guide_pick(true)
+	say("...and Done puts the picked line in its place", rig.ed.guide_refs() == [[{"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": "ab"}, {"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": "bc"}]] and rig.table.props.option_button("guide_add").text == "Add guide")
+	rig.table.manager.deactivate()
+	await rig.frames(3)
+	await rig.ed.begin_tool_edit("pa")
+	await rig.frames(4)
+	say("Edit of a Pattern whose axis is gone says what to press", rig.table.status().contains("Press Line and pick another one"))
+	await pull_no()
+	say("...and so does a pull on a line before that", rig.table.status() == "Press Line first, then pull on the line.")
+	await rig.ed.on_option("pick_lines")
+	await rig.frames(5)
+	await pull_line("ab")
+	say("...then it is taken", request()["body"]["axis"] == ref("ab"))
+	rig.table.manager.deactivate()
+	await rig.frames(3)
+	await rig.ed.begin_tool_edit("mb")
+	await rig.frames(4)
+	say("a Move Body turned about an edge keeps it, and another axis can be picked", request()["body"]["rotation_axis"].has("edge_ref") and rig.table.props.option_ids().has("mb_rot_pick"))
+	await rig.ed.on_option("mb_rot_pick")
+	await pull_line("ab")
+	say("...which takes its place", request()["body"]["rotation_axis"] == ref("ab"))
+	await show_all()
+
+
+func redone() -> void:
+	## A sketch and the sweep along it, both undone: the sketch comes back under another id.
+	await show_all()
+	var path := [{"sketch_3d_feature_id": "gone", "sketch_3d_line_id": "ab"}]
+	rig.ed.redo_stack = [
+		{"kind": "edit", "entry": {"kind": "edit", "id": "gone_too", "type": "sweep", "payload": {"path_refs": path}, "redo_payload": {"path_refs": path + path}}},
+		{"kind": "create", "type": "sweep", "route": "sweep-features", "body": {"sketch_feature_id": sketch, "path_refs": path, "mode": "boss"}, "was": "gone_too"},
+		{"kind": "create", "type": "sketch_3d", "route": "sketch-3d-features", "body": {"state": tube().to_json()}, "was": "gone"}]
+	await rig.ed.redo()
+	await rig.frames(4)
+	var made: String = rig.ed.feature_stack.back()
+	await rig.ed.redo()
+	await rig.frames(4)
+	say("Redo of a sweep names the sketch by the id it came back with", made != "gone" and last_sent("sweep-features")["path_refs"] == [{"sketch_3d_feature_id": made, "sketch_3d_line_id": "ab"}])
+	var swept: String = rig.ed.feature_stack.back()
+	await rig.ed.redo()
+	await rig.frames(4)
+	say("...and so does Redo of its edit", last_sent("sweep-features/" + swept)["path_refs"].all(func(r: Dictionary) -> bool: return r["sketch_3d_feature_id"] == made) and rig.ed.feature_stack.back()["payload"]["path_refs"][0]["sketch_3d_feature_id"] == made)

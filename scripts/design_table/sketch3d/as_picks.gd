@@ -70,10 +70,12 @@ static func axis_ref(line: Dictionary) -> Dictionary:
 
 
 static func in_plane(line: Dictionary, plane: Dictionary, within := 0.001) -> bool:
-	## Whether both ends of a picked line are in a sketch's plane (`within` in mm). True when that is not known.
+	## Whether both ends of a picked line are in a sketch's plane (`within` in mm, and what single precision loses so far from the origin: the server judges what is
+	## close). True when that is not known.
 	if plane.is_empty() or not line.has("ends"):
 		return true
-	return Array(line["ends"]).all(func(p: Vector3) -> bool: return absf((p - (plane["origin"] as Vector3)).dot(plane["n"])) <= within)
+	var origin: Vector3 = plane["origin"]
+	return Array(line["ends"]).all(func(p: Vector3) -> bool: return absf((p - origin).dot(plane["n"])) <= within + 1e-6 * (p.length() + origin.length()))
 
 
 static func nearest_point(points: Array, part: Node3D, world_origin: Vector3, world_dir: Vector3, reach: float) -> Dictionary:

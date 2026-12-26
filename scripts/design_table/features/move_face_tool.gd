@@ -57,6 +57,10 @@ func on_line_pick(ed, axis: Dictionary) -> void:
 	ed.table.set_status("Moving along the line. Set the distance, then Apply.")
 
 
+func line_button(_ed) -> String:
+	return "Pick axis"
+
+
 func held_line(ed) -> Dictionary:
 	return ed.options.get("mf_ref", {}) if ed.options.get("mf_dir") == "line" else {}
 
