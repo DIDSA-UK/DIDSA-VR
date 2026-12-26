@@ -1664,7 +1664,8 @@ func guide_option_rows() -> Array:
 	for i in guides.size():
 		rows.append({"id": "guide_del_%d" % i, "text": "Remove guide %d (%d curve%s)" % [i + 1, (guides[i] as Array).size(), "" if (guides[i] as Array).size() == 1 else "s"], "disabled": _guide_return != ""})
 	if _guide_return != "":
-		rows.append({"id": "guide_done", "text": "Done: guide %d (%d curve%s)" % [(_guide_at if _guide_at >= 0 else guides.size()) + 1, guide_draft.size(), "" if guide_draft.size() == 1 else "s"], "disabled": guide_draft.is_empty()})
+		var there := guide_draft.size() - _guide_gone()
+		rows.append({"id": "guide_done", "text": "Done: guide %d (%d curve%s)" % [(_guide_at if _guide_at >= 0 else guides.size()) + 1, there, "" if there == 1 else "s"], "disabled": guide_draft.is_empty() or _guide_gone() > 0})
 		rows.append({"id": "guide_cancel", "text": "Cancel guide"})
 	else:
 		rows.append({"id": "guide_add", "text": "Mend guide" if guides.any(func(g: Array) -> bool: return g.any(_is_gone)) else "Add guide"})
@@ -1692,12 +1693,22 @@ func start_guide_pick() -> void:
 	_update_options()
 
 
+func _guide_gone() -> int:
+	## How many lines of the guide being picked are not in their 3D sketch any more, and have no other in their place yet.
+	return guide_draft.filter(_is_gone).size()
+
+
+func _guide_text() -> String:
+	var gone := _guide_gone()
+	return "%d curve(s) in the guide. %s" % [guide_draft.size() - gone, "Press Done when it is complete." if gone == 0 else "%d more to replace." % gone]
+
+
 func _toggle_guide_curve() -> void:
 	for i in guide_draft.size():
 		if guide_draft[i]["key"] == _hover_face["key"]:
 			guide_draft.remove_at(i)
 			_refresh_lit()
-			table.set_status("%d curve(s) in the guide." % guide_draft.size())
+			table.set_status(_guide_text())
 			_update_options()
 			return
 	var gone := guide_draft.find_custom(_is_gone)
@@ -1706,7 +1717,7 @@ func _toggle_guide_curve() -> void:
 	else:
 		guide_draft.append(_hover_face.duplicate())
 	_refresh_lit()
-	table.set_status("%d curve(s) in the guide. Press Done when it is complete." % guide_draft.size())
+	table.set_status(_guide_text())
 	_update_options()
 
 
@@ -1714,9 +1725,11 @@ func finish_guide_pick(keep: bool) -> void:
 	## Done (keep) or Cancel guide: back to what was being picked.
 	if _guide_return == "":
 		return
+	if keep and _guide_gone() > 0:
+		table.set_status(_guide_text())
+		return
 	var back := _guide_return
 	_guide_return = ""
-	guide_draft = guide_draft.filter(func(c: Dictionary) -> bool: return not _is_gone(c))
 	if keep and not guide_draft.is_empty():
 		if _guide_at < 0:
 			guides.append(guide_draft)

@@ -492,7 +492,7 @@ func in_the_way() -> void:
 func lost_elsewhere() -> void:
 	## Lines that are gone, in the tools that hold them beside their picks.
 	await show_all()
-	rows().append_array([{"id": "lo", "type": "loft", "mode": "boss", "ruled": false, "sections": [{"sketch_feature_id": sketch}, {"sketch_feature_id": "s2"}], "guide_curves": [[as_path("ab"), as_path("zz")]], "target_body_ids": []},
+	rows().append_array([{"id": "lo", "type": "loft", "mode": "boss", "ruled": false, "sections": [{"sketch_feature_id": sketch}, {"sketch_feature_id": "s2"}], "guide_curves": [[as_path("ab"), as_path("zz"), as_path("yy")]], "target_body_ids": []},
 		{"id": "pa", "type": "pattern", "pattern_type": "circular", "source_body_ids": ["body_box"], "axis": as_axis("zz"), "count_angular": 4, "angle_total": 360.0},
 		{"id": "mb", "type": "move_body", "body_id": "body_box", "delta": [0, 0, 0], "rotation_axis": {"edge_ref": {"body_id": "body_box", "index": 1}}, "rotation_angle_degrees": 45.0, "make_copy": false}])
 	row_of(TUBE)["state"] = tube().to_json()
@@ -508,8 +508,12 @@ func lost_elsewhere() -> void:
 	rig.ed.start_guide_pick()
 	await rig.frames(5)
 	await pull_line("bc")
+	var done: Button = rig.table.props.option_button("guide_done")
 	rig.ed.finish_guide_pick(true)
-	say("...and Done puts the picked line in its place", rig.ed.guide_refs() == [[{"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": "ab"}, {"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": "bc"}]] and rig.table.props.option_button("guide_add").text == "Add guide")
+	say("...Done waits for every line that is gone", rig.table.status() == "2 curve(s) in the guide. 1 more to replace." and done.disabled and done.text.contains("(2 curves)") and rig.ed.is_picking_guide())
+	await pull_line("de")
+	rig.ed.finish_guide_pick(true)
+	say("...and puts the picked ones in their places", rig.ed.guide_refs() == [["ab", "bc", "de"].map(func(id: String) -> Dictionary: return {"sketch_3d_feature_id": TUBE, "sketch_3d_line_id": id})] and rig.table.props.option_button("guide_add").text == "Add guide")
 	rig.table.manager.deactivate()
 	await rig.frames(3)
 	await rig.ed.begin_tool_edit("pa")
