@@ -3,6 +3,10 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## 3D sketch: the rules and the session (26 Dec; DIDSA-CAD 3D sketch plan, brief G1; headless and a local backend, **not run on a headset**)
+
+- The flat app's 3D sketch in GDScript, without a scene: `scripts/design_table/sketch3d/`. It gives the same answers for the 75 shared cases. Nothing opens it yet.
+
 ## An edge as an Extrude's direction on the design table (24 Dec; DIDSA-CAD extrude plan, brief G; headless and a local backend, **not run on a headset**)
 
 - Direction also takes a straight edge of a body, beside a sketch line or an Origin axis. A curved edge is refused.

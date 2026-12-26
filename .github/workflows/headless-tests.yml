@@ -52,7 +52,7 @@ jobs:
 
       - name: Check the DIDSA-CAD checkout holds the files the copies are compared with
         run: |
-          for f in docs/motion/sketch-vectors.json docs/sketch-dimension-catalogue.json docs/sketch-label-placement-cases.json docs/motion/vectors.json docs/appearance/vectors.json docs/file-lookup/vectors.json docs/scenes/vectors.json; do
+          for f in docs/motion/sketch-vectors.json docs/sketch-dimension-catalogue.json docs/sketch-label-placement-cases.json docs/motion/vectors.json docs/appearance/vectors.json docs/file-lookup/vectors.json docs/scenes/vectors.json docs/3d-sketch-cases.json; do
             test -f "didsa-cad/$f" || { echo "missing didsa-cad/$f"; exit 1; }
           done
 
