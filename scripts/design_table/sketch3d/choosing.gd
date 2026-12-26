@@ -88,6 +88,13 @@ func leave_part() -> void:
 	to_part = null
 
 
+func part_changed() -> void:
+	## The bodies were read again: what was pulled on may be another thing now. A size to it that is open goes too, for it would no longer know what it takes the place of.
+	to_part = null
+	if not sizing.is_empty() and sizing["is_new"] and sizing["size"].get("part") is Dictionary:
+		sizing = {}
+
+
 func clear() -> void:
 	said = ""
 	sizing = {}

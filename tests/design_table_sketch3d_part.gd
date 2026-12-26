@@ -224,6 +224,15 @@ func select_on_part() -> void:
 	ts.undo()
 	await settled()
 	ts.choosing.clear()
+	ts.choosing.choose(end)
+	await tip_to([30, 60, 100])
+	await pull()
+	ts.choosing.choose(state().sizes[0]["id"])
+	await type("12")
+	ts._shapes_seen = null
+	await rig.frames(2)
+	say("...but not one that the sketch has already", ts.choosing.to_part == null and ts.choosing.sizing.get("digits") == "12")
+	ts.choosing.clear()
 	ts.choosing.choose(state().lines[0]["id"])
 	await tip_to([100, 100, 40])
 	await pull()
@@ -290,6 +299,17 @@ func plane_on_part() -> void:
 	var middle: Vector3 = rig.ed.markers._centres["plane:far"]
 	await laser_to([middle.x, middle.y, middle.z])
 	say("a plane far from the part can be pointed at", rig.ed.hovering and rig.ed.markers.hovered == "plane:far")
+	var there: Transform3D = rig.r.global_transform
+	rig.r.global_transform = there.looking_at(there.origin + there.basis.z, Vector3.UP).rotated_local(Vector3.RIGHT, 1.2)
+	await rig.frames(2)
+	say("the hand turned away: its square is dark again", not rig.ed.hovering and rig.ed.markers.hovered == "" and ts.on_part.under.is_empty())
+	rig.r.global_transform = there
+	await rig.frames(2)
+	say("...and lights when the hand is back, as it was", rig.ed.markers.hovered == "plane:far")
+	# The hand is far from the part, but beside a plane: it points with the laser.
+	rig.ed.markers.set_fixed_hidden(false)
+	await laser_to([50, 100, 50], 0.4)
+	say("beside a plane's square the laser still picks", ts.hand.with == ts.Hand.With.LASER)
 	# The panel's rows work while picking: that ends it.
 	await pad("pick")
 	await laser_to([20, 30, 100])

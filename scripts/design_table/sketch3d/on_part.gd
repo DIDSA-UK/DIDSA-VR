@@ -152,6 +152,13 @@ func look(aim: Aim) -> bool:
 	return before != [under.get("plane", ""), under.get("face")]
 
 
+func look_away() -> void:
+	## While picking, when the hand points at nothing here.
+	under = {}
+	if editor.markers != null and is_instance_valid(editor.markers):
+		editor.markers.set_hover("")
+
+
 func plane_under(aim: Aim) -> Dictionary:
 	## The plane's square or the face the hand is on, the one in front: {at, plane (its key in plane_markers.gd) or face (as in PartShapes; null for a round one)}.
 	## {} for nothing.
