@@ -213,7 +213,14 @@ func exit() -> bool:
 		table.set_status("3D sketch closed. Nothing was changed.")
 		return true
 	table.set_status("Rebuilding the part...")
-	if await editor.refresh_geometry():
+	var on_table: Node3D = table.seated
+	var rebuilt: bool = await editor.refresh_geometry()
+	if not is_instance_valid(table):
+		return true
+	if not is_instance_valid(on_table) or table.seated != on_table: # it left meanwhile, and what was said of that stands
+		table._main.mark_dirty()
+		return true
+	if rebuilt:
 		table.notify_edited(editor.part_id, editor._edited_nodes)
 		var kept := "3D sketch kept." if s.is_new else "3D sketch updated."
 		table.set_status(kept + (" The part has no body yet: it is discarded if it leaves the table like this." if table.is_blank() else ""))
@@ -583,7 +590,7 @@ func press() -> void:
 	var shared: Variant = session.answer.get("shared")
 	var may: bool = PointDrag.can_move(shared if shared is Dictionary else {}, on)
 	var from: PackedFloat64Array = session.drawing.state.place_of(on)
-	dragging = {"id": on, "from": from, "places": {}, "moved": false, "off": session.aim.from_point(from), # (what the hand is off the point it caught, and stays off it)
+	dragging = {"id": on, "from": from, "places": {}, "started": false, "moved": false, "off": session.aim.from_point(from), # (what the hand is off the point it caught, and stays off it)
 			"drag": PointDrag.new(session.drawing.state, on, shared if shared is Dictionary else {}) if may else null}
 
 
@@ -597,15 +604,16 @@ func _drag() -> void:
 			_dirty["words"] = true
 		return
 	var aim: Aim = session.aim.moved_by(G.sub(G.v(0, 0, 0), dragging["off"]))
-	if not dragging["moved"] and aim.gap(dragging["from"]) < Feel.DRAG_START:
+	if not dragging["started"] and aim.gap(dragging["from"]) < Feel.DRAG_START:
 		return # a hand that trembles while it picks
-	dragging["moved"] = true
+	dragging["started"] = true
 	drag.move_to(aim, session.drawing.snap)
 	var places := drag.places()
 	if places == dragging["places"]:
 		return
 	var others: bool = places.keys() != dragging["places"].keys()
 	dragging["places"] = places
+	dragging["moved"] = true # (a hand that went where the point can not go only picks it)
 	if others:
 		_drawn_state = null
 		_dirty["sketch"] = true

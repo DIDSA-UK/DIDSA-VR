@@ -435,6 +435,19 @@ func select_tests() -> void:
 	rig.r.button_pressed.emit("trigger_click")
 	await tip_to([81.5, 40, 0])
 	say("a drag moves the point by what the hand moved", absf(ts.dragging["places"]["c"][0] - 80.0) < 0.1)
+	await b()
+	rig.r.button_released.emit("trigger_click")
+	await settled()
+	await tip_to([60, 40, 0])
+	rig.r.button_pressed.emit("trigger_click")
+	await tip_to([60, 45, 0])
+	rig.r.button_released.emit("trigger_click")
+	await settled()
+	say("a hand that goes where the point can not go picks it", ts.choosing.selection() == ["c"] and state().place_of("c")[0] == 60.0)
+	ts.choosing.clear()
+	await tip_to([60, 40, 0])
+	rig.r.button_pressed.emit("trigger_click")
+	await tip_to([80, 40, 0])
 	# other points move, though as many as before
 	drawn = ts.view.built["sketch"]
 	ts.dragging["places"] = {"c": ts.dragging["places"]["c"], "b": G.v(0, 40, 0)}
@@ -545,6 +558,22 @@ func out_tests() -> void:
 	rig.fake.trouble_3d = Callable()
 	rig.fake.slow_frames = 0
 	await swap_to(on_table)
+	rig.fake.sketches_3d["old"] = FakeSketch.new(small_portal())
+	await rig.table.build.reload()
+
+	# --- The part goes while Exit fetches its shape again
+	await edited.call()
+	rig.fake.slow_frames = 4
+	ts.exit()
+	await rig.settle(func() -> bool: return not ts.is_open())
+	var part_now = rig.table.seated
+	rig.table.return_to_arena()
+	var said: String = rig.table.status()
+	await rig.frames(40)
+	say("the part goes while Exit fetches its shape: what was said of that stands", said.contains("back where it came from") and rig.table.status() == said)
+	rig.fake.slow_frames = 0
+	await swap_to(part_now)
+	rig.ed.feature_stack.clear()
 	rig.fake.sketches_3d["old"] = FakeSketch.new(small_portal())
 	await rig.table.build.reload()
 
