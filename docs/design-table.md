@@ -373,7 +373,11 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
 - **Exit sketch** keeps it. **Cancel** puts it back as it was, and asks for a second press when something would be lost. If the backend does not do it, the sketch stays open and says why.
 - **Closed,** it is drawn on the part, follows its eye in the Build tree, and opens again with Edit. Kinds this app does not know are left out of the drawing and said so.
 - **A new part with only sketches in it** (2D or 3D) can not stand in the arena, which has nothing to show for it. The first To arena, Close or letting go beyond the slab keeps it on the table ("This part has only sketches. Do it again to discard it."); the second, with nothing done in between, discards it. Another model being opened, or a session that takes the table away, does not ask.
-- **On a part** a first point starts at the origin, on a plane, or on what is drawn; the corners and edges of the part come with G3, with Pull, Mirror, Box frame, Split and Bend.
+- **On a part** (G3) a point goes to a corner, the middle of an edge, the centre of a round edge, an edge or a flat face, and is kept there when the part changes; what it goes to lights green. A new sketch
+  does not start at the origin by itself. The shapes come with the part's mesh (`part_shapes.gd`) and are read again when the bodies change (`on_part.gd`). Hidden bodies are not caught, nor is a body
+  made after the sketch: the backend numbers what a sketch follows on the part as it was before it, so then the part is fetched as it was. In **Select**, with a point or a line selected, pull on
+  something of the part: the panel offers what they can be put on. With such a relation selected the new one takes its place.
+- **Pick** (deck: Plane, then Pick) takes a flat face or a plane to draw on. Numbers on a face go from its corner nearest to the pull. B, or a plane's own button, leaves the pick.
 
 ## The sketch sheet at the front (T4)
 

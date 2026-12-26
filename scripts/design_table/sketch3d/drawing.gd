@@ -256,12 +256,17 @@ func mode() -> Rules.Mode:
 
 # Looking.
 
+func aim_meant(aim: Aim) -> Aim:
+	## While digits are typed the hand's own direction does not count, but the one that was meant when they were begun.
+	return _latched if has_digits() and _latched != null else aim
+
+
 func proposal(aim: Aim, still := false, walking := false) -> RefCounted:
 	## What the trigger does next. Null when `aim` points nowhere, and when it is `still` on the end of the line just drawn. While digits are typed it goes the way
 	## that was meant then.
 	if still:
 		return null
-	var at := _latched if has_digits() and _latched != null else aim
+	var at := aim_meant(aim)
 	match tool:
 		Tool.DRAW:
 			return Rules.propose(state, at, _from, mode(), part, _through(), walking)

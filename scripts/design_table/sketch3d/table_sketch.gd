@@ -24,6 +24,7 @@ const Session := preload("res://scripts/design_table/sketch3d/session.gd")
 const Choosing := preload("res://scripts/design_table/sketch3d/choosing.gd")
 const PointDrag := preload("res://scripts/design_table/sketch3d/point_drag.gd")
 const Hand := preload("res://scripts/design_table/sketch3d/hand.gd")
+const OnPart := preload("res://scripts/design_table/sketch3d/on_part.gd")
 const View := preload("res://scripts/design_table/sketch3d/view.gd")
 const Pad := preload("res://scripts/design_table/sketch3d/pad.gd")
 const Feel := preload("res://scripts/design_table/sketch3d/feel.gd")
@@ -42,8 +43,10 @@ var choosing: Choosing = null
 var view: View = null
 var pad: Pad = null
 var hand := Hand.new()
+var on_part: OnPart = null ## the bodies under it, and picking a plane or a face to draw on
 var busy := false ## Exit or Cancel is waiting for the server
 var pointed := "" ## Select: the line, point, size or relation the hand is on
+var part_pointed: Targets.Caught = null ## Select, with something selected and no line or point under the hand: what of the part it is on
 var dragging := {} ## Select, while the trigger is down on a point: {id, drag (null when it can not move), from (its place), moved}
 
 var _before := "" ## the sketch as it was opened, as JSON: for Undo on the feature
@@ -53,6 +56,7 @@ var _flicked := false
 var _armed_until := 0
 var _snap_seen := true
 var _infer_seen := true
+var _shapes_seen: RefCounted = null
 var _tiles := []
 var _dirty := {} ## what has to be drawn again: "sketch", "marks", "notes", "live", "words"
 var _drawn_state: State = null
@@ -144,6 +148,7 @@ func _enter(opened: Session) -> void:
 	busy = false
 	dragging = {}
 	pointed = ""
+	part_pointed = null
 	hand.forget()
 	_armed_until = 0
 	_notice = ""
@@ -163,6 +168,8 @@ func _enter(opened: Session) -> void:
 	session.changed.connect(_on_changed)
 	if editor.markers != null:
 		editor.markers.set_markers_visible(false)
+	on_part = OnPart.new(editor, table, session)
+	_shapes_seen = session.shapes
 	editor.set_state(TYPE)
 	editor.clear_part_selection() # its drawer would stand before the sketch, and B is the sketch's now
 	var unknown := Things.unknown_kinds(session.drawing.state)
@@ -326,10 +333,13 @@ func _set_busy(on: bool, words := "") -> void:
 func _detach() -> void:
 	if session.changed.is_connected(_on_changed):
 		session.changed.disconnect(_on_changed)
+	on_part.close()
+	on_part = null
 	session = null
 	choosing = null
 	dragging = {}
 	pointed = ""
+	part_pointed = null
 	_trigger_down = false
 	_pointing = false
 	if view != null and is_instance_valid(view):
@@ -363,6 +373,11 @@ func hover() -> void:
 		_dirty["notes"] = true
 		_dirty["live"] = true
 	_read_switches()
+	if session.shapes != _shapes_seen: # the bodies changed
+		_shapes_seen = session.shapes
+		part_pointed = null
+		choosing.to_part = null
+		_after_choice()
 	var right: XRController3D = table._right
 	var on_panel: bool = right.get_meta("ui_hover", false) and dragging.is_empty()
 	var holds: bool = right.get_meta("table_part_held", false)
@@ -396,17 +411,32 @@ func _give(aims: Array) -> void:
 		session.aim_at(one[0], one[1])
 		_dirty["live"] = true
 		_dirty["words"] = true
-	if aims.is_empty() or not session.selecting:
+	if aims.is_empty():
+		return
+	if on_part.picking:
+		if on_part.look(session.aim):
+			UiFeedback.haptic(table._right, "hover")
+		return
+	if not session.selecting:
 		return
 	if not dragging.is_empty():
 		_drag()
 		return
 	var on := _thing_at(session.aim) if _pointing else ""
-	if on != pointed:
+	var of_part := session.shapes.at(session.aim) if on == "" and _pointing and choosing.has_any() else null
+	if on != pointed or not _same_thing(of_part, part_pointed):
 		pointed = on
 		_dirty["marks"] = true
-		if on != "":
+		if on != "" or of_part != null:
 			UiFeedback.haptic(table._right, "hover")
+	part_pointed = of_part
+
+
+static func _same_thing(a: Targets.Caught, b: Targets.Caught) -> bool:
+	## Whether two aims are on the same thing of the part.
+	if a == null or b == null:
+		return a == b
+	return is_same(a.part_point, b.part_point) and is_same(a.face, b.face) and is_same(null if a.piece == null else a.piece.edge, null if b.piece == null else b.piece.edge)
 
 
 func _read_switches() -> void:
@@ -444,7 +474,7 @@ func _thing_at(aim: Aim) -> String:
 	var id := view.note_at(aim, 0.0)
 	if id != "":
 		return id
-	var near := Targets.new(session.drawing.state, Targets.Part.new(), aim)
+	var near := Targets.new(session.drawing.state, Targets.Part.new(), aim) # (the part has its turn when nothing of the sketch is there: `part_pointed`)
 	var point := near.point()
 	if point != null and point.point_id != "":
 		return point.point_id
@@ -499,7 +529,12 @@ func _draw() -> void:
 		_dirty["marks"] = true
 		_dirty["notes"] = true
 	if _dirty.has("marks"):
-		view.show_marks(state, lit[0], pointed, lit[1])
+		var of_part := []
+		if part_pointed != null:
+			of_part.append([part_pointed, Color(table.ui.tokens.accent, 0.7)])
+		if choosing.to_part != null:
+			of_part.append([choosing.to_part, table.ui.tokens.warn])
+		view.show_marks(state, lit[0], pointed, lit[1], of_part)
 		view.light_notes(lit[0], pointed, lit[1])
 	if _dirty.has("notes"):
 		var shown := state if _tiles.is_empty() or _tiles[0] else state.with({"sizes": state.sizes.filter(func(z: Dictionary) -> bool: return lit[1].has(z["id"]) or lit[0].has(z["id"]))})
@@ -517,7 +552,11 @@ func _draw_live() -> void:
 		view.clear_live()
 		if not dragging.is_empty() and dragging["moved"]:
 			view.show_drag(session.drawing.state.moved(dragging["places"]), dragging["places"], _drawn_held)
-		_distance = _distance_to(session.drawing.state.place_of(pointed)) if session.aim != null else 0.0
+		_distance = _distance_to(part_pointed.at if part_pointed != null else session.drawing.state.place_of(pointed)) if session.aim != null else 0.0
+		return
+	if on_part.picking:
+		view.show_picked(on_part.under.get("face") if _pointing else null)
+		_distance = _distance_to(on_part.under.get("at")) if session.aim != null else 0.0
 		return
 	var warned := []
 	for w in Words.list(session.answer, "warnings"):
@@ -527,7 +566,7 @@ func _draw_live() -> void:
 	# With the hand on the deck the line stays, since that is where its length is typed. With the hand nowhere near, there is none.
 	var look: Session.Look = session.look() if session.aim != null and (_pointing or table._right.get_meta("ui_hover", false)) else null
 	view.show_live(session.drawing, look, session.aim if _pointing else null, warned)
-	pad.refresh(session, choosing, busy)
+	pad.refresh(session, choosing, busy, false)
 	table.poke_render()
 	if look != null:
 		_distance = _distance_to(look.proposal.end if look.proposal is Rules.Proposal else null)
@@ -543,10 +582,12 @@ func _say() -> void:
 	## The words at the hand, and the same in the Properties panel.
 	var says := choosing.says() if session.selecting else ""
 	var keeps := ""
-	if not session.selecting and _pointing and session.aim != null:
+	if on_part.picking:
+		says = session.drawing.note if session.drawing.note != "" else OnPart.PICK
+	elif not session.selecting and _pointing and session.aim != null:
 		says = session.look().says
 		keeps = session.look().keeps
-	if says != "" and _notice == "" and not busy and says != table.status() and (_pointing or session.selecting):
+	if says != "" and _notice == "" and not busy and says != table.status() and (_pointing or session.selecting or on_part.picking):
 		table.set_status(says)
 	if _pointing:
 		view.show_says(Hand.tip_of(table._right.global_transform), says, keeps, _notice)
@@ -557,7 +598,7 @@ func _say() -> void:
 func _refresh_panels() -> void:
 	if session == null:
 		return
-	pad.refresh(session, choosing, busy)
+	pad.refresh(session, choosing, busy, on_part.picking)
 	table.props.set_tool("3D sketch: %s" % ("Select" if session.selecting else "Draw"), "", table.ui.tokens.accent)
 	editor._update_options()
 	editor.sync_undo_redo()
@@ -571,6 +612,12 @@ func press() -> void:
 	if session == null or busy or session.aim == null:
 		return
 	_trigger_down = true
+	if on_part.picking:
+		var got := on_part.pick(session.aim)
+		UiFeedback.haptic(table._right, "confirm" if got else "error")
+		if got:
+			table.set_status("Drawing on the picked %s." % ("face" if session.drawing.plane.ref != null and session.drawing.plane.ref.has("face_ref") else "plane"))
+		return
 	if not session.selecting:
 		var next: Variant = session.look().proposal
 		if next is Rules.Cannot:
@@ -578,6 +625,10 @@ func press() -> void:
 		session.trigger()
 		return
 	var on := pointed
+	if on == "" and part_pointed != null and not choosing.selection().is_empty():
+		choosing.choose_part(part_pointed)
+		_after_choice()
+		return
 	if on == "":
 		if choosing.has_any() and choosing.sizing.is_empty():
 			choosing.clear() # a pull on nothing lets go, as on the part
@@ -673,9 +724,13 @@ func back() -> bool:
 	var d := session.drawing
 	if _drop_drag():
 		return true
-	if session.selecting:
+	if on_part.picking:
+		on_part.set_picking(false)
+	elif session.selecting:
 		if not choosing.sizing.is_empty():
 			choosing.cancel_size()
+		elif choosing.to_part != null:
+			choosing.leave_part()
 		elif choosing.has_any():
 			choosing.clear()
 		else:
@@ -697,7 +752,7 @@ func back() -> bool:
 
 func stick(at: Vector2) -> bool:
 	## The right stick, left and right: one flick is one step through the locks, or through the planes while one is on. True when the stick is the sketch's.
-	if session == null or not editor.hovering or busy or session.selecting:
+	if session == null or not editor.hovering or busy or session.selecting or on_part.picking:
 		_flicked = false
 		return session != null and editor.hovering
 	if absf(at.x) < Feel.FLICK_BACK:
@@ -725,6 +780,10 @@ func on_pad(what: String) -> void:
 		_armed_until = 0
 	_drop_drag()
 	var parts := what.split(":")
+	if on_part.picking and what in ["draw", "select", "axes", "XY", "YZ", "XZ"]:
+		on_part.set_picking(false)
+	elif on_part.picking and what not in ["exit", "cancel", "pick"]:
+		return # (nothing is drawn while a plane is picked)
 	match parts[0]:
 		"exit":
 			await exit()
@@ -746,6 +805,8 @@ func on_pad(what: String) -> void:
 			session.set_plane(null)
 		"XY", "YZ", "XZ":
 			session.set_plane(SketchPlane.named(what))
+		"pick":
+			on_part.set_picking(not on_part.picking)
 		"box":
 			if session.selecting:
 				if choosing.sizing.is_empty() and not choosing.size_to_type().is_empty():
@@ -785,7 +846,9 @@ func on_pad(what: String) -> void:
 func _set_selecting(on: bool) -> void:
 	choosing.sizing = {}
 	choosing.said = ""
+	choosing.to_part = null
 	pointed = ""
+	part_pointed = null
 	session.set_selecting(on)
 
 

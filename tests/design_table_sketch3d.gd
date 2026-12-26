@@ -148,7 +148,7 @@ func hand_tests() -> void:
 	await tip_to([top.x, top.y, top.z])
 	say("near it the tip draws", ts.hand.with == Hand.With.TIP and ts.session.aim.is_tip)
 	var said: Label3D = ts.view._says
-	say("the words stand at the hand and face the user", said.visible and said.billboard == BaseMaterial3D.BILLBOARD_ENABLED and ts.view.said() == "Move onto a point or a line to start")
+	say("the words stand at the hand and face the user", said.visible and said.billboard == BaseMaterial3D.BILLBOARD_ENABLED and ts.view.said().replace("\n", " ").ends_with("start at a corner of the part"))
 	await tip_to([0, 0, 0])
 	say("...and say what the trigger does", ts.view.said().begins_with("Pull the trigger"))
 	# going out and in again, a little at a time, with a trembling hand

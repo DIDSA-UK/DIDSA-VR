@@ -39,8 +39,9 @@ func setup(with_tokens: Resource) -> void:
 	top.add_child(VSeparator.new())
 	_ways = HBoxContainer.new()
 	top.add_child(_ways)
-	for one in ["auto", "x", "y", "z", "plane", "axes", "XY", "YZ", "XZ"]:
-		_add(_ways, one, {"auto": "Auto", "plane": "Plane", "axes": "Axes"}.get(one, one.to_upper()), Vector2(92 if one in ["auto", "plane", "axes"] else 74, HEIGHT), "", true)
+	for one in ["auto", "x", "y", "z", "plane", "axes", "XY", "YZ", "XZ", "pick"]:
+		_add(_ways, one, {"auto": "Auto", "plane": "Plane", "axes": "Axes", "pick": "Pick"}.get(one, one.to_upper()), Vector2(92 if one in ["auto", "plane", "axes", "pick"] else 74, HEIGHT), "", true)
+	_buttons["pick"].tooltip_text = "Draw on a flat face of the part, or on a plane"
 	var columns := HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 16)
 	add_child(columns)
@@ -133,7 +134,8 @@ func _set_box(i: int, title: String, typed: String, seen: String, unit: String, 
 	_box[i].set_pressed_no_signal(lit)
 
 
-func refresh(session: Session, choosing: Choosing, busy: bool) -> void:
+func refresh(session: Session, choosing: Choosing, busy: bool, picking := false) -> void:
+	## `picking`: the next pull picks a plane or a face to draw on.
 	var d := session.drawing
 	var draw := not session.selecting
 	var aimed := session.aim != null
@@ -146,9 +148,12 @@ func refresh(session: Session, choosing: Choosing, busy: bool) -> void:
 		_show(id, draw and not on_plane, not busy and (id != "plane" or aimed), id == "auto" and d.lock < 0 or d.lock >= 0 and id == G.AXIS_KEYS[d.lock])
 	_show("axes", draw and on_plane, not busy)
 	for p in SketchPlane.main():
-		_show(p.name, draw and on_plane, not busy, d.plane == p)
+		_show(p.name, draw and on_plane, not busy, d.plane == p and not picking)
+	var picked: Variant = d.plane.ref if on_plane else null
+	_show("pick", draw and on_plane, not busy, picking or picked != null)
+	_buttons["pick"].text = "Pick" if picking or picked == null else ("Face" if picked.has("face_ref") else "Plane")
 	if draw:
-		_refresh_draw(session, busy, aimed)
+		_refresh_draw(session, busy, aimed and not picking)
 	else:
 		_refresh_select(choosing, busy)
 

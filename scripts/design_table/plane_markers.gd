@@ -94,6 +94,22 @@ func intersect(origin_local: Vector3, dir_local: Vector3) -> Dictionary:
 	return best
 
 
+func nearest(point_local: Vector3, within: float) -> Dictionary:
+	## The nearest plane square within `within` mm of a place in the part's frame, as `intersect` gives it: for the tip of the controller.
+	var best := {}
+	var half := extent * 0.5
+	for name in _plane_names():
+		if not shows(name):
+			continue
+		var b: Dictionary = _basis_of(name)
+		var off: float = (point_local - (b["origin"] as Vector3)).dot(b["n"])
+		var rel: Vector3 = point_local - (_centres[name] as Vector3)
+		if absf(off) < within and absf(rel.dot(b["x"])) <= half and absf(rel.dot(b["y"])) <= half:
+			within = absf(off)
+			best = {"plane": name, "t": within, "point": point_local - (b["n"] as Vector3) * off}
+	return best
+
+
 func _plane_names() -> Array:
 	var names: Array = SketchMath.FIXED.keys()
 	names.append_array(_custom.keys())
