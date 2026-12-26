@@ -3986,15 +3986,17 @@ func part_with_new_sketches() -> String:
 	return part_id if new_ones and server_has("glb.sketches") else ""
 
 
-func show_sketches_in_world(pid: String, node: Variant = null) -> void:
+func show_sketches_in_world(pid: String, node: Variant = null, quiet := false) -> void:
 	## Reads what is drawn on the part `pid` and shows it on every copy of it in the world and in the rooms (main.show_sketches). `node`: the one that was on the table.
+	## `quiet`: the table is saying something that matters more than that this could not be read.
 	if api == null or pid == "" or not server_has("glb.sketches"):
 		return
 	var fetched: Dictionary = await api.fetch_bytes("/document/parts/%s/assembly-mesh.glb?quality=0.5&include_hidden_bodies=true&include_sketches=true" % pid)
 	if not is_instance_valid(table):
 		return
 	if not fetched["ok"]:
-		table.set_status("Couldn't read what is drawn on the part: %s" % str(fetched["error"]))
+		if not quiet:
+			table.set_status("Couldn't read what is drawn on the part: %s" % str(fetched["error"]))
 		return
 	var nodes := await arena_nodes_of(pid)
 	if is_instance_valid(node) and not nodes.has(node):

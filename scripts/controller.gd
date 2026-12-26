@@ -499,7 +499,7 @@ func _try_grab() -> void:
 		if group_deadzone > 0.0 and GroupIndex.has_groups(target):
 			_begin_latch(target)
 			return
-		_begin_part_hold(target)
+		_begin_plain_hold(target)
 
 
 # --- sub-assemblies: choosing what a grip or the laser takes (group_index.gd, group_set.gd) ---
@@ -517,10 +517,7 @@ func _begin_latch(target: Node3D) -> void:
 	## each trigger click widens that one level. Moving the hand out of the sphere takes it.
 	var levels := GroupIndex.levels(target, _scope_nodes())
 	if levels.size() <= 1:
-		if int(levels[0]["depth"]) > 0:
-			_begin_group_hold(target, levels[0]) # (a sub-assembly by its own lines)
-		else:
-			_begin_part_hold(target) # nothing wider to choose
+		_begin_plain_hold(target) # nothing wider to choose
 		return
 	_latch = {"target": target, "levels": levels, "level": 0, "at": global_position, "nodes": [], "cues": []}
 	set_meta("grip_latched", true) # (V-2: the world gesture in two_hand_model.gd must not drag the model while the dead zone is waited out)
@@ -593,6 +590,14 @@ func _commit_latch() -> void:
 		_begin_part_hold(target)
 		return
 	_begin_group_hold(target, level)
+
+
+func _begin_plain_hold(target: Node3D) -> void:
+	## Without choosing: the part, or the whole sub-assembly whose own lines these are.
+	if GroupIndex.is_head(target):
+		_begin_group_hold(target, GroupIndex.levels(target, _scope_nodes())[0])
+	else:
+		_begin_part_hold(target)
 
 
 func _begin_part_hold(target: Node3D) -> void:
@@ -742,7 +747,7 @@ func _finish_group_move(gs) -> void:
 func _arm_crumb() -> void:
 	## The trigger has just selected a part. Held on, it opens the breadcrumb of assembly levels at the spot the ray hit.
 	_crumb_press = {}
-	if selected_node == null or _sel_group != null or not GroupIndex.has_groups(selected_node):
+	if selected_node == null or (_sel_group != null and not GroupIndex.is_head(selected_node)) or not GroupIndex.has_groups(selected_node):
 		return
 	_crumb_press = {"ms": Time.get_ticks_msec(), "node": selected_node, "point": selected_node.global_transform * _pivot_local}
 

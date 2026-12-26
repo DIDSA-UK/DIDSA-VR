@@ -299,9 +299,17 @@ static func under_laser(parts: Array, origin: Vector3, direction: Vector3, most:
 				continue
 			var line: PackedVector3Array = of["lines"][i]
 			for k in range(1, line.size()):
-				var pair := Geometry3D.get_closest_points_between_segments(from, to, line[k - 1], line[k])
-				if (pair[1] - from).dot(ahead) > end:
+				var a := line[k - 1]
+				var b := line[k]
+				var past_a := (a - from).dot(ahead) - end
+				var past_b := (b - from).dot(ahead) - end
+				if past_a > 0.0 and past_b > 0.0:
 					continue # (past the end: behind the body the laser stops at)
+				if past_a > 0.0:
+					a = a.lerp(b, past_a / (past_a - past_b)) # (only the piece before it)
+				elif past_b > 0.0:
+					b = b.lerp(a, past_b / (past_b - past_a))
+				var pair := Geometry3D.get_closest_points_between_segments(from, to, a, b)
 				var along := pair[0].distance_to(from) * scale
 				var off := pair[0].distance_to(pair[1]) * scale
 				var share := off / laser_reach(along)

@@ -1040,6 +1040,8 @@ func _clear_seat_of(node: MeshInstance3D) -> void:
 	var drawn_on: String = editor.part_with_new_sketches()
 	if is_instance_valid(node) and node.get_meta("blank", false):
 		_main.stand_in_lines(node) # (no placeholder box in the world)
+		if drawn_on == "" and editor.server_has("glb.sketches") and HiddenBodies.WorldSketches.of_part(node) == null:
+			drawn_on = editor.part_id # (nothing of it shows: read once more, and said)
 	_clear_seat()
 	if drawn_on != "":
 		editor.show_sketches_in_world(drawn_on, node)
