@@ -372,7 +372,7 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
 - **The right stick** steps through the locks (or the planes) while the hand is on the sketch.
 - **Pull, Mirror, Box frame, Split, Bend** (G3) have a row of buttons on the deck, on when they fit: Pull and Mirror with lines selected (the run just drawn is), Split with one line, Bend with a corner of two
   lines, Box frame when a run has a start and no line yet. Each has its number boxes, shows what it will make as a dashed preview and how many lines that is, and makes it with the trigger or its own
-  button; the hand then goes back to what it did before. B takes back what was typed last, then the lock, then leaves the tool.
+  button; the hand then goes back to what it did before. B takes back what was typed last, then the lock, then leaves the tool, as the button "Leave Pull" does at once.
 - **Exit sketch** keeps it. **Cancel** puts it back as it was, and asks for a second press when something would be lost. If the backend does not do it, the sketch stays open and says why.
 - **Closed,** it is drawn on the part, follows its eye in the Build tree, and opens again with Edit. Kinds this app does not know are left out of the drawing and said so.
 - **A new part with only sketches in it** (2D or 3D) can not stand in the arena, which has nothing to show for it. The first To arena, Close or letting go beyond the slab keeps it on the table ("This part has only sketches. Do it again to discard it."); the second, with nothing done in between, discards it. Another model being opened, or a session that takes the table away, does not ask.
@@ -381,6 +381,11 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
   made after the sketch: the backend numbers what a sketch follows on the part as it was before it, so then the part is fetched as it was. In **Select**, with a point or a line selected, pull on
   something of the part: the panel offers what they can be put on. With such a relation selected the new one takes its place.
 - **Pick** (deck: Plane, then Pick) takes a flat face or a plane to draw on. Numbers on a face go from its corner nearest to the pull. B, or a plane's own button, leaves the pick.
+- **In other tools** (G3, `sketch3d/as_picks.gd`) a line of a closed 3D sketch is picked with the laser as a line of a 2D one is: the path of Sweep, a guide of Loft, the axis of Revolve, of a circular
+  Pattern and of Move Body, the direction of Extrude, Pattern and Move Face; a point is one of Plane's three. A Sweep's path is one pull for each line, as in 2D; the bend between two picked lines comes with them. A tool that
+  takes none says so, and a Revolve says when the axis is not in its sketch's plane. A lit plane or face under the laser goes before a line. Edit shows what is used, and a sketch in a Sweep or a Loft hides as
+  a 2D one does. When a used line is deleted, the status line and the Build row say "lost reference"; Edit the feature and pick another line, which takes its place
+  (for a Loft's guide: Mend guide). Undo and Redo of a sketch and what was made along it work, though the sketch comes back under another id.
 
 ## The sketch sheet at the front (T4)
 
@@ -422,7 +427,7 @@ part changes. Tap a row to select it; a strip under it offers:
 * **Edit** (extrude, revolve, shell, fillet, chamfer): the numeric pad opens on the current depth / angle / wall / radius / distance (on a sketch row: it reopens the sketch); the value goes to the backend as a PATCH (any
   feature, not only the last) and the part updates on the table and in the arena. The table's **Undo** puts the old value back.
 * **Rename** (beside the title): the full keyboard opens on the part's name; confirming renames the part (`PATCH /document/parts/{id}`) and every placed instance.
-* **Delete:** two presses ("Sure? Deleting Sketch 1 also removes Extrude 1, Fillet 1"); the backend's cascade deletes the feature, everything built
+* **Delete:** two presses ("Sure? Deleting Sketch 1 also removes Extrude 1, Fillet 1", asked of the backend's `cascade-preview`); the backend's cascade deletes the feature, everything built
   on it and the sketches they owned. Not undoable (as in the flat app).
 * **Hide / Show** and **Roll back / Roll forward:** Roll back changes **only the table's copy**. Hide / Show of a body is the part's (since 2026-12-22): it is
   saved on the backend (`PATCH .../visibility`) and the arena's copies follow. Hide leaves a feature's body out of the picture (everything is still computed from the real history); Roll back to a row skips every later feature; adding a

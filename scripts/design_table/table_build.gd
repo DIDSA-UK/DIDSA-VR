@@ -80,13 +80,15 @@ func reference_warning() -> String:
 	## One line naming what the backend flagged in the feature list: which sketches (and other features) lost a reference to the part or have one that
 	## may have moved. "" when all is well.
 	var bits: Array = []
+	var ways: Array = [] # how each can be mended
 	for i in features.size():
 		var note := BuildTree.reference_note(features[i])
 		if note != "":
 			bits.append("%s: %s" % [names[i], note])
+			ways.append(BuildTree.mend_text(features[i]))
 	if bits.is_empty():
 		return ""
-	return "Build tree: %s. Edit a sketch and use Fix to re-pick." % "; ".join(bits)
+	return "Build tree: %s. %s." % ["; ".join(bits), "Edit a sketch and use Fix to re-pick" if ways.is_empty() or ways.has(BuildTree.MEND_FIX) else ways[0].left(1).to_upper() + ways[0].substr(1)]
 
 
 func _warn_references() -> void:
@@ -628,10 +630,16 @@ func delete_selected() -> void:
 		return
 	var now := Time.get_ticks_msec()
 	if delete_armed_id != id or now > _armed_until_ms:
+		delete_armed_id = ""
+		var gone_too: Variant = await _table.editor.features.would_go(_table.editor.part_id, id) # (the backend knows every kind of reference)
+		if selected_id != id or index_of(id) < 0:
+			return
+		if gone_too == null:
+			gone_too = BuildTree.dependents(features, id)
 		delete_armed_id = id
-		_armed_until_ms = now + ARM_MS
-		var also := BuildTree.dependents(features, id).map(func(d): return names[index_of(d)])
-		_table.set_status("Sure? Deleting %s%s. This can't be undone. Press Delete again." % [names[i], (" also removes " + ", ".join(also)) if not also.is_empty() else ""])
+		_armed_until_ms = Time.get_ticks_msec() + ARM_MS
+		var also := features.filter(func(f): return str(f["id"]) != id and gone_too.has(str(f["id"]))).map(func(f): return names[index_of(str(f["id"]))])
+		_table.set_status("Sure? Deleting %s%s. This can't be undone. Press Delete again." % [names[index_of(id)], (" also removes " + ", ".join(also)) if not also.is_empty() else ""])
 		changed.emit()
 		return
 	delete_armed_id = ""

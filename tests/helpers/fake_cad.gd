@@ -48,6 +48,8 @@ func has_api_feature(feature: String) -> bool:
 
 
 var profile_open_chain := false ## the sketch's profile answers `open_chain: true` while there is no closed shape (a thin Revolve's open profile)
+var cascade_preview := true ## false: a server that can not say what a delete takes with it
+var also_go: Array = [] ## what else it says would go (a reference that only it knows)
 var feature_rows := {} ## part id -> the rows GET .../features answers with (and PATCH / cascade DELETE change)
 var origin := false ## whether GET .../sketches/{id} (which creates the sketch's origin point, as the real backend does, lazily) is routed
 var origin_id := ""
@@ -217,6 +219,11 @@ func handle(method: int, path: String, body) -> Dictionary:
 					row["moved_references"] = []
 					row["has_lost_reference"] = false
 		return _ok({"id": path.get_file(), "warnings": feature_warnings})
+	if verb == "GET" and path.ends_with("/cascade-preview"):
+		if not cascade_preview:
+			return {"ok": false, "code": 404, "json": null, "error": "no such route"}
+		var id: String = path.get_slice("/", 5)
+		return _ok({"feature_ids": [id] + load("res://scripts/design_table/build_tree.gd").dependents(feature_rows.get(path.get_slice("/", 3), []), id) + also_go})
 	if verb == "DELETE" and path.ends_with("/cascade"):
 		var owner := path.get_slice("/", 3)
 		var rows: Array = feature_rows.get(owner, [])

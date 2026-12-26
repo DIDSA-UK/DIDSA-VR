@@ -101,6 +101,23 @@ func box_tests() -> void:
 	await rig.frames(3)
 
 
+func fits() -> bool:
+	## Whether the words of the row with the tool's own buttons fit in them, for every tool.
+	for id in ["tool_cancel", "tool_do", "tool_join", "tool_feet", "tool_unbend"]:
+		var button: Button = ts.pad._buttons[id]
+		var words: Array = [button.text]
+		if id == "tool_cancel":
+			words = Drawing.TOOL_WORDS.map(func(w: String) -> String: return "Leave " + w)
+		elif id == "tool_do":
+			words = Drawing.TOOL_WORDS
+		for w in words:
+			var wide := button.get_theme_font("font").get_string_size(w, HORIZONTAL_ALIGNMENT_LEFT, -1, button.get_theme_font_size("font_size")).x
+			if wide > button.custom_minimum_size.x - button.get_theme_stylebox("normal").get_minimum_size().x:
+				print("  (", w, " is ", wide, " wide)")
+				return false
+	return true
+
+
 func pull_tests() -> void:
 	await open_portal()
 	await tip_to([20, 60, 0])
@@ -110,6 +127,8 @@ func pull_tests() -> void:
 	var before: int = state().lines.size()
 	await pad("tool:1")
 	say("Pull: how far apart, and how many", tool() == Drawing.Tool.PULL and text("box:0").begins_with("Apart") and text("box:1") == "Copies  1" and text("auto") != "" and text("plane") == "")
+	say("...its row of buttons has room for the words of every tool", fits())
+	say("...the way out of it has a name of its own beside the sketch's Cancel", text("tool_cancel") == "Leave Pull" and text("cancel") == "Cancel" and ts.options().any(func(o: Dictionary) -> bool: return o["text"] == "Leave Pull"))
 	var from: PackedFloat64Array = ts.session.drawing.base()
 	await tip_to([from[0], from[1], from[2] + 45])
 	say("it goes along the axis the hand goes", ts.session.look().proposal.axis == 2 and said().contains("pull 3 lines"))

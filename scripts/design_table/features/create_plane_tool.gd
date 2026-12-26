@@ -1,6 +1,6 @@
 extends "res://scripts/design_table/features/feature_tool.gd"
 ## Create Plane: a plane offset from a reference plane, a flat face or a plane already made (Offset), halfway between two parallel planes (Middle), parallel to a
-## plane through a corner (On corner), normal to a straight edge through a corner (To edge), or through three corners (3 corners). The plane is not a body, so there
+## plane through a corner (On corner), normal to a straight edge through a corner (To edge), or through three corners or points of 3D sketches (3 corners). The plane is not a body, so there
 ## is no preview; once made it is drawn beside the three reference planes (plane_markers.gd) and can be picked to sketch on, or offset again.
 
 const METHODS := [["offset", "Offset"], ["midplane", "Middle"], ["vertex", "On corner"], ["edge", "To edge"], ["points", "3 corners"]]
@@ -91,7 +91,7 @@ func _enter(ed) -> void:
 			ed.table.set_status("Pick a straight edge, then a corner: the new plane is square to the edge and goes through the corner.")
 		"points":
 			ed.set_pick_mode("vertices")
-			ed.table.set_status("Pick three corners of the part.")
+			ed.table.set_status("Pick three corners of the part, or points of a 3D sketch.")
 	ed._update_options()
 
 

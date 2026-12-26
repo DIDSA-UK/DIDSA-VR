@@ -69,10 +69,20 @@ static func compact_ref(ref: Dictionary) -> Dictionary:
 	return out
 
 
+const AXIS_3D := "3d:" ## how the id of an axis that is a line of a 3D sketch begins
+
+
+static func axis_3d(sketch_3d_feature_id: String, line_id: String) -> String:
+	return "%s%s:%s" % [AXIS_3D, sketch_3d_feature_id, line_id]
+
+
 static func axis_of(sketch_id: String, axis_line_id: String) -> Dictionary:
-	## The AxisRef of a Revolve's axis: `{fixed_axis}` for an Origin axis ("origin:x" / "origin:y" / "origin:z", picked in 3D, O5b), else `{sketch_line_ref}` for a line of a sketch.
+	## The AxisRef of a Revolve's axis: `{fixed_axis}` for an Origin axis ("origin:x" / "origin:y" / "origin:z", picked in 3D, O5b), `{sketch_3d_ref}` for a line of a 3D sketch (axis_3d), else `{sketch_line_ref}` for a line of a sketch.
 	if axis_line_id.begins_with("origin:"):
 		return {"fixed_axis": axis_line_id.trim_prefix("origin:")}
+	if axis_line_id.begins_with(AXIS_3D):
+		var ids := axis_line_id.trim_prefix(AXIS_3D).split(":", true, 1)
+		return {"sketch_3d_ref": {"feature_id": ids[0], "entity_type": "line", "entity_id": ids[1]}}
 	return {"sketch_line_ref": {"sketch_id": sketch_id, "entity_type": "line", "entity_id": axis_line_id}}
 
 
@@ -145,7 +155,7 @@ static func create_plane_request(base: Dictionary, offset: float) -> Dictionary:
 static func create_plane_typed(method: String, bases: Array, edges: Array, vertices: Array) -> Dictionary:
 	## The other construction methods (Phase 7.3). `bases` are plane picks (see plane_ref_of), `edges` / `vertices` are the picked entities {body_id, index}.
 	## midplane: two planes. vertex: a plane and a corner, the new plane parallel to it through the corner. edge: a straight edge and a corner, normal to the edge through the corner.
-	## points: three corners.
+	## points: three corners, each of which can be a point of a 3D sketch (it has its own `ref`).
 	match method:
 		"midplane":
 			if bases.size() < 2:
@@ -169,7 +179,7 @@ static func create_plane_typed(method: String, bases: Array, edges: Array, verti
 		"points":
 			if vertices.size() < 3:
 				return _bad("Pick three corners (%d so far)." % vertices.size())
-			return _good("create-plane-features", {"plane_type": "three_points", "point_refs": vertices.slice(0, 3).map(func(v): return {"vertex_ref": vertex_ref(str(v["body_id"]), int(v["index"]))})})
+			return _good("create-plane-features", {"plane_type": "three_points", "point_refs": vertices.slice(0, 3).map(func(v): return (v["ref"] as Dictionary).duplicate(true) if v.has("ref") else {"vertex_ref": vertex_ref(str(v["body_id"]), int(v["index"]))})})
 	return _bad("That way of making a plane isn't offered.")
 
 
@@ -552,6 +562,12 @@ func update_feature(owner_part_id: String, feature_type: String, feature_id: Str
 	return _result(await api.call(HTTPClient.METHOD_PATCH, "/document/parts/%s/%s/%s" % [owner_part_id, route, feature_id], payload))
 
 
+func would_go(owner_part_id: String, feature_id: String) -> Variant:
+	## The ids of the features that delete_cascade would delete, this one too, in the list's order. null when the backend does not say.
+	var r: Dictionary = await api.call(HTTPClient.METHOD_GET, "/document/parts/%s/features/%s/cascade-preview" % [owner_part_id, feature_id], null)
+	return r["json"]["feature_ids"] if r["ok"] and r["json"] is Dictionary and r["json"].get("feature_ids") is Array else null
+
+
 func delete_cascade(owner_part_id: String, feature_id: String) -> Dictionary:
 	## Deletes the feature and everything built on it (and the sketches they owned). {ok, deleted: Array of feature ids, error}.
 	var r: Dictionary = await api.call(HTTPClient.METHOD_DELETE, "/document/parts/%s/features/%s/cascade" % [owner_part_id, feature_id], null)
@@ -582,6 +598,11 @@ static func _plain(error: String) -> String:
 		"invalid_bore": "The bore can't be negative.",
 		"delete_face_failed": "That face can't be deleted: there is nothing to heal the gap into. Delete Face removes fillets, chamfers, holes and bosses, not a plain wall.",
 	}
+	for what in ["line", "point"]:
+		if error.contains("missing_reference (%s)" % what):
+			return "A %s of a 3D sketch it needs isn't there any more." % what
+	if error.contains("axis_not_in_sketch_plane"):
+		return "The axis must lie in the plane of the sketch. Pick another one."
 	# Extrude and thin Sweep (DIDSA-CAD extrude plan): the type, and for some its reason in brackets
 	if error.contains("thin_extrude_failed") or error.contains("thin_sweep_failed"):
 		if error.contains("too_thick"):

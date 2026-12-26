@@ -1,6 +1,6 @@
 extends "res://scripts/design_table/features/feature_tool.gd"
 ## Move Face: push or pull the picked faces (of one body) along their normals by a distance. Reverse flips the direction. (Direct editing: works on
-## faces of any solid, such as an imported STEP part, with no sketch.) Along: the faces' normals, X / Y / Z, or "Pick axis" (an Origin axis picked in 3D, O5b). A direction made
+## faces of any solid, such as an imported STEP part, with no sketch.) Along: the faces' normals, X / Y / Z, or "Pick axis" (an Origin axis or a line of a 3D sketch, picked in 3D). A direction made
 ## elsewhere (an edge, a round face's axis or a sketch line) is read back and kept as it is.
 
 
@@ -12,7 +12,7 @@ func options(ed) -> Array:
 	var d := str(ed.options["mf_dir"])
 	var list := []
 	if d in ["line", "delta", "edge", "face_axis"]:
-		list.append({"id": "mf_odd", "text": "Direction made elsewhere (kept)", "toggle": true, "pressed": true, "disabled": true}) # a sketch line, an edge, a face's axis or an XYZ shift: shown, not editable here
+		list.append({"id": "mf_odd", "text": "Along: 3D sketch line" if held_line(ed).has("sketch_3d_ref") else "Direction made elsewhere (kept)", "toggle": true, "pressed": true, "disabled": true}) # a sketch line, an edge, a face's axis or an XYZ shift: shown, not editable here
 		list.append({"id": "mf_dir_normal", "text": "Use normals"})
 	else:
 		for k in [["normal", "Normal"], ["x", "X"], ["y", "Y"], ["z", "Z"]]:
@@ -38,6 +38,7 @@ func handle_option(ed, option_id: String) -> bool:
 		_:
 			if option_id.begins_with("mf_dir_"):
 				ed.options["mf_dir"] = option_id.trim_prefix("mf_dir_")
+				ed._refresh_lit()
 			else:
 				return false
 	return true
@@ -48,6 +49,20 @@ func on_origin_pick(ed, axis: String) -> void:
 	ed.options["mf_dir"] = axis
 	ed.options["mf_ref"] = {}
 	ed.table.set_status("Moving along the %s axis. Set the distance, then Apply." % axis.to_upper())
+
+
+func on_line_pick(ed, axis: Dictionary) -> void:
+	ed.options["mf_dir"] = "line"
+	ed.options["mf_ref"] = axis
+	ed.table.set_status("Moving along the line. Set the distance, then Apply.")
+
+
+func line_button(_ed) -> String:
+	return "Pick axis"
+
+
+func held_line(ed) -> Dictionary:
+	return ed.options.get("mf_ref", {}) if ed.options.get("mf_dir") == "line" else {}
 
 
 func on_activated(ed) -> void:
@@ -124,6 +139,8 @@ static func _kind_text(ref: Dictionary) -> String:
 		return "an edge"
 	if ref.get("face_ref") != null:
 		return "a round face's axis"
+	if ref.get("sketch_3d_ref") != null:
+		return AsPicks3D.IN_WORDS
 	return "a line"
 
 
