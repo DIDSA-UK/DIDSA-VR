@@ -161,7 +161,7 @@ This page is what was decided and built, what the code turned out to say, and wh
      what is in view; it stays the same for as long as the stick or the button is held. **While it is larger than the table it only slides:** it leaves by **To arena**, and when you let go with nothing of
      it in view it comes back just far enough (so does a part that fits, when a sketch or a zoom left its middle off the slab: only a part that was over the slab is carried off). A feature that changes the part's size leaves it where and as large as it is, and a 2D sketch opens at what you were looking at (or at its own
      drawing). Planes' squares, axes, names and lit edges keep their size in the world.
-     **How far numbers go:** single precision makes the end of a part of 10 m shake by at most 0.04 mm at 1 cm for one mm, 0.2 mm at 5 cm, 0.4 mm at 10 cm (about a pixel of the headset at half a
+     **How far numbers go:** single precision makes the end of a part of 10 m shake by at most 0.04 mm at 1 cm for one mm, 0.2 mm at 5 cm, 0.3 mm at 10 cm (about a pixel of the headset at half a
      metre, so from there on it may be seen) and 0.8 mm at 25 cm; in proportion for a shorter part (`tests/table_sight_logic.gd` measures it).
    The sketch, plane squares and drawing are children of the part, so they move, turn and scale with it (the sketch window alone stays put).
    **How you know the table has the controls:** it is automatic, with no button. The table is **engaged** while a hand grips the part or
