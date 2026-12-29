@@ -1061,8 +1061,8 @@ func _stands_as_lines() -> bool:
 	if not is_blank():
 		return false
 	if build.loaded_part == "":
-		# Its features are still being read, or could not be: it goes back as it came. Only one made just now, with nothing done to it yet, is known to be empty.
-		return is_instance_valid(seated) and (not seated.has_meta("new_part") or editor.has_drawn() or not editor.feature_stack.is_empty())
+		# Its features are still being read, or could not be: it goes back as it came. Only one made just now, in which no sketch was opened yet, is known to be empty.
+		return is_instance_valid(seated) and (not seated.has_meta("new_part") or editor.has_drawn())
 	return editor.server_has("glb.sketches") and editor.has_drawn()
 
 

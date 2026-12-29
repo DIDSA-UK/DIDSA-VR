@@ -4,6 +4,7 @@ extends "res://tests/design_table_sketch3d.gd"
 ## godot --headless --path . --script res://tests/table_left_at_once.gd
 
 const Glb := preload("res://tests/helpers/sketch_glb.gd")
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const DirtyMates := preload("res://scripts/design_table/dirty_mates.gd")
 const FIXTURE := "res://tests/fixtures/topology_box_cylinder.glb"
 
@@ -38,6 +39,7 @@ func _init() -> void:
 	await not_read_yet()
 	await no_axis_yet()
 	await sketch_open()
+	await only_looked_at()
 	await shape_on_its_way()
 	quit()
 
@@ -79,6 +81,22 @@ func not_read_yet() -> void:
 		await rig.frames(3)
 		say("...on the table and off again before its features are read, by %s: it is kept" % how, is_instance_valid(node) and node.is_in_group("grabbable_parts"))
 	table.open()
+	node.queue_free()
+	rig.fake.sketches_3d = {}
+	rig.fake.feature_rows["PART_NEW"] = []
+	await rig.frames(2)
+	node = blank_part()
+	table.seat(node)
+	await ready_on_table("PART_NEW")
+	await rig.ed.begin_sketch({"fixed": "XY"})
+	table.manager.activate("rectangle")
+	await rig.ed.session.tap({"uv": Vector2(-30, -20), "id": ""})
+	await rig.ed.session.tap({"uv": Vector2(10, 14), "id": ""})
+	await rig.ed.finish_sketch()
+	table.build.clear() # (as when its features could not be read)
+	table.return_to_arena()
+	await rig.frames(3)
+	say("a new part that a 2D sketch was drawn on is kept too", is_instance_valid(node) and node.is_in_group("grabbable_parts"))
 	if is_instance_valid(node):
 		node.queue_free()
 	await rig.frames(2)
@@ -115,7 +133,7 @@ func sketch_open() -> void:
 	table.return_to_arena()
 	await rig.frames(10)
 	say("changed: the body in the world follows it", not shape(rig.box).is_equal_approx(before))
-	say("...and its mates are to be done again", DirtyMates.is_dirty(rig.box))
+	say("...and its mates are to be done again, with the button for that", DirtyMates.is_dirty(rig.box) and table.enforce_button.target == rig.box)
 	say("...and nothing is on the table", table.seated == null and table.table_copy == null)
 
 	# --- 2D
@@ -132,6 +150,42 @@ func sketch_open() -> void:
 	table.return_to_arena()
 	await rig.frames(10)
 	say("the same with a 2D sketch", not shape(rig.box).is_equal_approx(second) and shape(rig.box).is_equal_approx(before))
+
+
+func only_looked_at() -> void:
+	## A sketch is opened and left, and nothing changes: what the world has of the part is left alone, with its paint and with what is picked on it.
+	var table = rig.table
+	var main = rig.main
+	DirtyMates.clear(rig.box)
+	table.enforce_button.hide_button()
+	rig.fake.mesh_bytes = part_of(0, "PART_BOX")
+	var painted := ArrayMesh.new() # (paint puts the triangles of one look together)
+	var surface := rig.box.mesh.surface_get_arrays(0)
+	var corners: PackedInt32Array = surface[Mesh.ARRAY_INDEX]
+	surface[Mesh.ARRAY_INDEX] = corners.slice(6) + corners.slice(0, 6)
+	painted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface)
+	rig.box.mesh = painted
+	for what in ["2D", "3D"]:
+		table.seat(rig.box)
+		await ready_on_table("PART_BOX")
+		if what == "2D":
+			await rig.ed.begin_sketch({"fixed": "XY"})
+			await rig.ed.finish_sketch()
+		else:
+			rig.ed.sketch_changed()
+		table.return_to_arena()
+		await rig.frames(10)
+		say("only looked at (%s): the body in the world is left as it is, with its mates" % what, rig.box.mesh == painted and not DirtyMates.is_dirty(rig.box) and table.enforce_button.target != rig.box)
+	main.hide_bodies_of([rig.box], [str(rig.box.get_meta("body_ids")[0])])
+	say("its body is hidden", HiddenBodies.shows_nothing(rig.box))
+	table.seat(rig.box)
+	await ready_on_table("PART_BOX")
+	rig.ed.sketch_changed()
+	rig.fake.mesh_bytes = part_of(1, "PART_BOX")
+	table.return_to_arena()
+	await rig.frames(10)
+	say("a hidden body that changed counts: its mates are to be done again, and the button for that is there", DirtyMates.is_dirty(rig.box) and table.enforce_button.target == rig.box)
+	main.swap_part_mesh([rig.box], part_of(0, "PART_BOX"))
 
 
 func shape_on_its_way() -> void:

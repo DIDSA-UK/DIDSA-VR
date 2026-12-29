@@ -233,7 +233,7 @@ func set_state(new_state: String) -> void:
 	state_changed.emit(state)
 	_update_options()
 	if was_sketching:
-		_rest_version += 1 # a sketch was just left: it may have changed
+		sketch_changed() # a sketch was just left: it may have changed
 	if table != null and table.build != null:
 		sync_rest_sketches.call_deferred()
 
@@ -4030,6 +4030,8 @@ func hide_in_world(pid: String, seated: MeshInstance3D, shown: Array) -> void:
 func sketch_changed() -> void:
 	## A sketch is not what the world shows any more, whether or not the part is rebuilt after it.
 	_rest_version += 1
+	if is_instance_valid(table.seated):
+		table.seated.remove_meta("new_part")
 
 
 func part_with_new_sketches() -> String:
@@ -4064,7 +4066,7 @@ func show_part_in_world(pid: String, node: Variant = null, quiet := false) -> vo
 		if not quiet:
 			table.set_status("Couldn't read the part again: %s" % str(fetched["error"]))
 		return
-	await _put_shape(pid, node, fetched["bytes"])
+	await _put_shape(pid, node, fetched["bytes"], true)
 	_say_unseen(node)
 
 
@@ -4133,9 +4135,13 @@ func refresh_geometry() -> bool:
 	return true
 
 
-func _put_shape(pid: String, node: Variant, glb: PackedByteArray) -> bool:
-	## The part `pid` as it is now, on every arena node of it (`node`: the one it was asked for), and on the table if it is there.
+func _put_shape(pid: String, node: Variant, glb: PackedByteArray, left := false) -> bool:
+	## The part `pid` as it is now, on every arena node of it (`node`: the one it was asked for), and on the table if it is there. `left`: it was asked for because the part
+	## left the table; then, and if it has left meanwhile, a part whose bodies are the same is only given its sketches, and one that changed has its mates to do again.
 	var nodes := await _copies_with(pid, node)
+	left = left or table.table_copy == null or not nodes.has(table.seated)
+	if left and not nodes.is_empty() and _has_shape(nodes[0], glb):
+		return table._main.show_sketches(nodes, glb) > 0
 	# Which face does each mate of the assembly name on this part? Recorded BEFORE the new mesh goes in: after an edit the backend's face
 	# indices are renumbered, and a mate can end up joining different faces without any error (mate_health.gd).
 	var captured: Array = []
@@ -4150,15 +4156,15 @@ func _put_shape(pid: String, node: Variant, glb: PackedByteArray) -> bool:
 	var on_table: bool = table.table_copy != null and nodes.has(table.seated)
 	var was_blank: bool = table.is_blank()
 	var size_before: Vector3 = table.part_box().size
-	var corners := PackedVector3Array()
-	if not nodes.is_empty() and nodes[0].mesh != null:
-		corners = nodes[0].mesh.get_faces()
 	if table._main.swap_part_mesh(nodes, glb) == 0:
 		return false
 	table.update_mate_drift()
-	if nodes[0].mesh.get_faces() != corners: # (here, not by who asked: the part may have left the table since)
+	if left or not on_table:
 		for one in nodes:
 			DirtyMates.mark(one)
+		table.part_edited.emit(pid)
+		if is_instance_valid(node) and table.seated != node:
+			table.part_put_down(node) # (it was put down before this was known)
 	if not on_table:
 		for one in nodes:
 			if one.get_meta("blank", false):
@@ -4176,6 +4182,25 @@ func _put_shape(pid: String, node: Variant, glb: PackedByteArray) -> bool:
 	bodies.clear()
 	geometry_changed.emit()
 	return true
+
+
+func _has_shape(node: MeshInstance3D, glb: PackedByteArray) -> bool:
+	## Whether the bodies of the part in this glb, hidden ones too, are the ones the node has, with the same numbers for their faces and edges.
+	var parsed: Dictionary = table._main.mesh_from_glb(glb)
+	if not parsed["ok"]:
+		return false
+	var before: Dictionary = {"mesh": null} if node.get_meta("blank", false) else HiddenBodies.whole_of(node)
+	var now: Dictionary = HiddenBodies.whole_in(parsed["mesh"], parsed["metas"])
+	if before["mesh"] == null or now["mesh"] == null:
+		return before["mesh"] == now["mesh"]
+	var were: PackedVector3Array = before["mesh"].get_faces()
+	var are: PackedVector3Array = now["mesh"].get_faces()
+	if were.size() != are.size() or before["topology"] != now["topology"]:
+		return false
+	if were != are: # (paint puts the same triangles in another order)
+		were.sort()
+		are.sort()
+	return were == are
 
 
 func _rebuild_markers() -> void:
