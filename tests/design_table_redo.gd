@@ -78,6 +78,20 @@ func _initialize() -> void:
 	await ed.redo()
 	print("SMOKE a rolled-back part refuses Redo (and keeps the entry): ", ed.redo_stack.size() == stack_before and table.status().contains("rolled back"))
 	table.build.rollback_to = ""
+	# a feature on one of the several bodies of another ("<its id>#1"), both taken back and done again
+	table.manager.deactivate()
+	ed.feature_stack.clear()
+	ed.redo_stack.clear()
+	for made in [["ex", "extrude-features", {"profiles": [{"sketch_id": "sk1"}]}], ["fi", "fillet-features", {"edge_refs": [{"body_id": "ex#1", "shape_type": "edge", "index": 3}, {"body_id": "exo", "shape_type": "edge", "index": 4}]}]]:
+		ed.feature_stack.append(made[0])
+		ed.created_requests[made[0]] = {"type": "x", "route": made[1], "body": made[2]}
+	await ed.undo()
+	await ed.undo()
+	await ed.redo()
+	var again: String = ed.feature_stack.back()
+	await ed.redo()
+	var refs: Array = rig.calls_to("POST /document/parts/PART_BOX/fillet-features").back()[1]["edge_refs"]
+	print("SMOKE redo of a feature on one of several bodies names that body by the new id: ", again != "ex" and refs[0]["body_id"] == again + "#1" and refs[1]["body_id"] == "exo")
 	table.close()
 	await rig.frames(2)
 	print("SMOKE closing the table forgets the redo stack: ", ed.redo_stack.is_empty() and ed.created_requests.is_empty())

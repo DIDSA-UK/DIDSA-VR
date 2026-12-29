@@ -4,6 +4,7 @@ extends SceneTree
 ## fits is as it was. Fake backend. godot --headless --path . --script res://tests/table_zoom.gd
 
 const Rig := preload("res://tests/helpers/table_rig.gd")
+const Glb := preload("res://tests/helpers/sketch_glb.gd")
 const Beam := preload("res://tests/helpers/beam.gd")
 const CutBox := preload("res://scripts/design_table/cut_box.gd")
 const SketchClip := preload("res://scripts/design_table/sketch_clip.gd")
@@ -13,6 +14,7 @@ const SketchPicks := preload("res://scripts/design_table/sketch_picks.gd")
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
 const State := preload("res://scripts/design_table/sketch3d/state.gd")
 const LaserPick := preload("res://scripts/laser_pick.gd")
+const OWN_SETTINGS := "user://settings_table_zoom_test.cfg"
 const END := Vector3(6000, 0, 0)
 
 var rig: Rig
@@ -119,6 +121,8 @@ func round_trip(what: String, spot: Vector3) -> void:
 
 
 func _init() -> void:
+	OS.set_environment("DIDSA_SETTINGS_PATH", OWN_SETTINGS) # (not the size another test left the table in)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(OWN_SETTINGS))
 	rig = Rig.new()
 	await rig.boot(self, false)
 	table = rig.table
@@ -240,6 +244,21 @@ func picking() -> void:
 		await rig.frames(2)
 		var found: Dictionary = pick.call(place[0])
 		say("the world's laser goes on through what is cut off to the part behind it" if place[1] else "...and stops at what is in view", (found.get("part") == arena) == place[1])
+	# From above and along the beam again: first the upper flange, cut off there, then the lower one. A part, and the line of one, just before and just behind that.
+	var there := (world(spot) - from).normalized()
+	var drawn: MeshInstance3D = rig.main.add_blank_part("root", "occ_line", Transform3D.IDENTITY)
+	rig.main.show_sketches([drawn], Glb.alone("PART_LINE", [Glb.sketch("s", [[Vector3(-20, 0, 0), Vector3(20, 0, 0)]])]))
+	var target := func(part: Node3D) -> int: return LaserPick.HIT if part.is_in_group("grabbable_parts") else LaserPick.BLOCK
+	for by in [0.3, -0.05]:
+		var place: Vector3 = world(spot) + there * by
+		drawn.global_position = place
+		await rig.frames(2)
+		var line: Dictionary = LaserPick.ray_or_line(root.world_3d, [drawn], from, there, 4.0, target)
+		say("what is in view of a beam that the laser first meets where it is cut off shields a line behind it" if by > 0.0 else "...and not one before it", (line.get("part") == drawn) == (by < 0.0))
+	drawn.free()
+	arena.global_position += world(spot) + there * 0.3 - arena.global_transform * arena.get_aabb().get_center()
+	await rig.frames(2)
+	say("...and a part behind it", LaserPick.ray(root.world_3d, from, there, 4.0, target).is_empty())
 	arena.global_transform = before
 
 

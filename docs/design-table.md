@@ -175,6 +175,7 @@ This page is what was decided and built, what the code turned out to say, and wh
      and the status line says letting go will send it back. A part held by enforced mates goes back where it came from instead.
    * **To arena** (deck): the real part goes back **exactly where it came from**, nothing moved.
    * Closing the table does the same as To arena.
+   * The arena gets the part as it is then, also with a sketch open or while its new shape is still on its way (`show_part_in_world`, `refresh_geometry` in `table_editor.gd`).
 9. **Edited parts have stale mates.** Every instance of an edited part gets a **warning badge** and stops being steered by its mates.
    When one is put down (or handed back), an **Enforce mates** button floats over it. See below.
 10. **Resize the slab:** it is a pane of glass (rounded corners, a rim that glows when the table is engaged) with a bracket hugging each

@@ -55,3 +55,12 @@ static func alone(part_id: String, sketches: Array) -> PackedByteArray:
 		node["extras"]["part_id"] = part_id
 		json["extras"] = {"sketches": {part_id: sketches}}
 	return with_json(PackedByteArray(), json)
+
+
+static func only(glb: PackedByteArray, node: int, part_id: String) -> PackedByteArray:
+	## A part's own glb, whose body is the one of node `node` in another.
+	var json := json_of(glb)
+	json["nodes"] = [json["nodes"][node]]
+	json["nodes"][0]["extras"] = {"owner_part_id": part_id, "occurrence_id": "", "instance_path": "", "part_id": part_id}
+	json["scenes"][0]["nodes"] = [0]
+	return with_json(glb, json)

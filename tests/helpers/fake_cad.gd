@@ -27,6 +27,7 @@ var failed_ids: Array = [] ## `solver_reported_failed_constraint_ids` the solves
 var occurrences := {}
 var plane_for: Callable = Callable()
 var mesh_bytes := PackedByteArray()
+var mesh_of := {} ## part id -> its own glb, in place of `mesh_bytes`
 var mesh_ok := true
 var configured := true
 var created_parts: Array = [] ## {id, name} for each POST /document/parts
@@ -35,6 +36,7 @@ var track_rows := false ## opt-in: a POST of a feature adds its row to feature_r
 var sketches_3d := {} ## feature id -> fake_sketch3d.gd: what POST .../sketch-3d-features made, or a test put there
 var trouble_3d := Callable() ## (call: "create", "get", "edit" or "state") -> null for the usual, or {"answer": an answer in place of the server's, "done": whether it did it all the same}
 var slow_frames := 0 ## how many frames each answer takes (a load that is left half-way)
+var slow_mesh_frames := 0 ## the same for the answer to a mesh fetch, which is the mesh there is when it comes
 var api_features: Array = [] ## what /health lists (Extrude / Sweep offer only what is here)
 var profile_answer := {} ## the GET .../profile answer ({} = no closed shape, one open chain only if `profile_open_chain`)
 
@@ -108,8 +110,10 @@ func supports_view_filters() -> bool:
 
 func fetch_bytes(path: String) -> Dictionary:
 	calls.append(["GET " + path, null])
+	for i in slow_mesh_frames:
+		await Engine.get_main_loop().process_frame
 	var filtered := path.contains("hidden_feature_ids") or path.contains("rollback_excluded_feature_ids")
-	return {"ok": mesh_ok, "code": 200, "json": null, "bytes": filtered_mesh_bytes if filtered else mesh_bytes, "error": ""}
+	return {"ok": mesh_ok, "code": 200, "json": null, "bytes": filtered_mesh_bytes if filtered else mesh_of.get(path.get_slice("/", 3), mesh_bytes), "error": ""}
 
 
 func next_id(prefix: String) -> String:
