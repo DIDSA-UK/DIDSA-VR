@@ -2076,12 +2076,13 @@ func finish_sketch() -> void:
 		return
 	if session == null:
 		return
-	var changed_it: bool = session.revision > _opened_revision
+	var changed_it := sketch_is_changed()
 	if table.active_tool != "":
 		table.manager.deactivate()
 	end_sketch()
 	if not changed_it or api == null:
 		return
+	table._main.mark_dirty()
 	table.set_status("Rebuilding the part...")
 	var refreshed: bool = await refresh_geometry()
 	if refreshed:
@@ -3998,7 +3999,8 @@ func glb_path(filtered: bool, quality := 0.5) -> String:
 
 func whole_glb_path(pid: String) -> String:
 	## The part with nothing left out (its hidden bodies named), and what is drawn on it: what the world and the rooms show.
-	return "/document/parts/%s/assembly-mesh.glb?quality=0.5&include_hidden_bodies=true&include_sketches=true" % pid
+	var main = table._main
+	return "/document/parts/%s/assembly-mesh.glb?quality=%s&include_hidden_bodies=true&include_sketches=true" % [pid, str(main.quality)] + ("&tier=%s" % main.tier if main.tier != "" else "")
 
 
 func rolled_back_glb_path() -> String:
@@ -4034,6 +4036,11 @@ func sketch_changed() -> void:
 		table.seated.remove_meta("new_part")
 
 
+func sketch_is_changed() -> bool:
+	## Whether something was done in the open 2D sketch. (A 3D sketch knows itself.)
+	return session != null and session.revision > _opened_revision
+
+
 func part_with_new_sketches() -> String:
 	## The part on the table, if something was drawn on it that the parts in the world do not show yet; "" if not.
 	var new_ones: bool = session != null or sketch3d.is_open() or _rest_version != _world_version
@@ -4067,7 +4074,8 @@ func show_part_in_world(pid: String, node: Variant = null, quiet := false) -> vo
 			table.set_status("Couldn't read the part again: %s" % str(fetched["error"]))
 		return
 	await _put_shape(pid, node, fetched["bytes"], true)
-	_say_unseen(node)
+	if not quiet:
+		_say_unseen(node)
 
 
 func _say_unseen(node: Variant) -> void:
@@ -4080,7 +4088,7 @@ func _copies_with(pid: String, node: Variant) -> Array:
 	var nodes := await arena_nodes_of(pid)
 	if is_instance_valid(node) and not nodes.has(node):
 		nodes.append(node)
-	return nodes
+	return nodes.filter(func(n: Variant) -> bool: return is_instance_valid(n)) # (one may have gone while the lists were read)
 
 
 func refresh_view() -> bool:
@@ -4125,10 +4133,12 @@ func refresh_geometry() -> bool:
 	var version := _rest_version
 	var pid := part_id
 	var node: Variant = table.seated
+	var copy: int = table.table_copy.get_instance_id()
 	var fetched: Dictionary = await api.fetch_bytes(whole_glb_path(pid))
 	if not fetched["ok"] or not is_instance_valid(table):
 		return false
-	if not await _put_shape(pid, node, fetched["bytes"]) or table.seated != node or part_id != pid:
+	var left: bool = table.table_copy == null or table.table_copy.get_instance_id() != copy
+	if not await _put_shape(pid, node, fetched["bytes"], left) or table.seated != node or part_id != pid:
 		return false
 	if _rest_version == version + 1:
 		_world_version = _rest_version # (nothing was drawn meanwhile: the world has it all)
@@ -4137,10 +4147,11 @@ func refresh_geometry() -> bool:
 
 func _put_shape(pid: String, node: Variant, glb: PackedByteArray, left := false) -> bool:
 	## The part `pid` as it is now, on every arena node of it (`node`: the one it was asked for), and on the table if it is there. `left`: it was asked for because the part
-	## left the table; then, and if it has left meanwhile, a part whose bodies are the same is only given its sketches, and one that changed has its mates to do again.
+	## left the table; then, and if it has left since, back on the table or not, a part whose bodies are the same is only given its sketches, and one that changed has its
+	## mates to do again.
 	var nodes := await _copies_with(pid, node)
-	left = left or table.table_copy == null or not nodes.has(table.seated)
-	if left and not nodes.is_empty() and _has_shape(nodes[0], glb):
+	left = left or table.seated != node or part_id != pid
+	if left and _have_shape(nodes, glb):
 		return table._main.show_sketches(nodes, glb) > 0
 	# Which face does each mate of the assembly name on this part? Recorded BEFORE the new mesh goes in: after an edit the backend's face
 	# indices are renumbered, and a mate can end up joining different faces without any error (mate_health.gd).
@@ -4162,6 +4173,7 @@ func _put_shape(pid: String, node: Variant, glb: PackedByteArray, left := false)
 	if left or not on_table:
 		for one in nodes:
 			DirtyMates.mark(one)
+		table._main.mark_dirty()
 		table.part_edited.emit(pid)
 		if is_instance_valid(node) and table.seated != node:
 			table.part_put_down(node) # (it was put down before this was known)
@@ -4184,13 +4196,23 @@ func _put_shape(pid: String, node: Variant, glb: PackedByteArray, left := false)
 	return true
 
 
-func _has_shape(node: MeshInstance3D, glb: PackedByteArray) -> bool:
-	## Whether the bodies of the part in this glb, hidden ones too, are the ones the node has, with the same numbers for their faces and edges.
+func _have_shape(nodes: Array, glb: PackedByteArray) -> bool:
+	## Whether the bodies of the part in this glb, hidden ones too, are the ones all these nodes have, with the same numbers for their faces and edges.
 	var parsed: Dictionary = table._main.mesh_from_glb(glb)
 	if not parsed["ok"]:
 		return false
-	var before: Dictionary = {"mesh": null} if node.get_meta("blank", false) else HiddenBodies.whole_of(node)
 	var now: Dictionary = HiddenBodies.whole_in(parsed["mesh"], parsed["metas"])
+	var checked := {} # (the copies of a part share one mesh)
+	for node: MeshInstance3D in nodes:
+		var before: Dictionary = {"mesh": null} if node.get_meta("blank", false) else HiddenBodies.whole_of(node)
+		if not checked.has(before["mesh"]):
+			checked[before["mesh"]] = true
+			if not _same_shape(before, now):
+				return false
+	return true
+
+
+static func _same_shape(before: Dictionary, now: Dictionary) -> bool:
 	if before["mesh"] == null or now["mesh"] == null:
 		return before["mesh"] == now["mesh"]
 	var were: PackedVector3Array = before["mesh"].get_faces()

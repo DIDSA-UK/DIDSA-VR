@@ -50,6 +50,7 @@ var part_pointed: Targets.Caught = null ## Select, with something selected and n
 var dragging := {} ## Select, while the trigger is down on a point: {id, drag (null when it can not move), from (its place), moved}
 
 var _before := "" ## the sketch as it was opened, as JSON: for Undo on the feature
+var _seat: Node3D = null ## the arena node of the part it is drawn on
 var _opening := 0 ## counts, so that a late answer to an earlier request opens nothing
 var _trigger_down := false
 var _flicked := false
@@ -158,6 +159,7 @@ func _enter(opened: Session) -> void:
 	session.drawing.infer = table.infer_enabled
 	_snap_seen = table.snap_enabled
 	_infer_seen = table.infer_enabled
+	_seat = table.seated
 	view = View.new()
 	table.table_copy.add_child(view)
 	view.setup(table.ui.tokens)
@@ -192,9 +194,10 @@ func exit() -> bool:
 	var s := session
 	_drop_drag()
 	_set_busy(true, "Saving the sketch...")
+	var seat: Variant = _seat
 	var saved: bool = await s.save()
 	if s != session:
-		_went_meanwhile(s, saved, "saved whole")
+		_went_meanwhile(s, seat, saved, "saved whole")
 		return false
 	_set_busy(false)
 	if not saved:
@@ -253,9 +256,10 @@ func cancel() -> bool:
 		return false
 	_armed_until = 0
 	_set_busy(true, "Putting the sketch back...")
+	var seat: Variant = _seat
 	var put_back: bool = await s.cancel()
 	if s != session:
-		_went_meanwhile(s, put_back, "put back")
+		_went_meanwhile(s, seat, put_back, "put back")
 		return false
 	_set_busy(false)
 	if not put_back:
@@ -288,10 +292,10 @@ func leave() -> void:
 	_detach()
 	busy = false
 	if not waits: # (else Exit or Cancel is at it already, and goes on)
-		_save_behind(s)
+		_save_behind(s, _seat)
 
 
-func _save_behind(s: Session) -> void:
+func _save_behind(s: Session, seat: Variant) -> void:
 	var changed := s.is_changed()
 	var saved: bool = await s.save()
 	s.close()
@@ -299,18 +303,18 @@ func _save_behind(s: Session) -> void:
 		return
 	if changed:
 		table._main.mark_dirty()
-		editor.show_part_in_world(s.part_id, null, not saved) # (the part went back to the world before this was saved)
+		editor.show_part_in_world(s.part_id, seat, not saved) # (the part went back to the world before this was saved)
 	if not saved:
 		_say_lost(s, "saved whole")
 
 
-func _went_meanwhile(s: Session, done: bool, what: String) -> void:
+func _went_meanwhile(s: Session, seat: Variant, done: bool, what: String) -> void:
 	## The part left the table while Exit or Cancel waited for the server.
 	s.close()
 	if not is_instance_valid(table):
 		return
 	table._main.mark_dirty()
-	editor.show_part_in_world(s.part_id, null, not done) # (what the part took to the world with it was read before this was done)
+	editor.show_part_in_world(s.part_id, seat, not done) # (what the part took to the world with it was read before this was done)
 	if not done:
 		_say_lost(s, what)
 

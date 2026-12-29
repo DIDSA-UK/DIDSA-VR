@@ -1069,6 +1069,8 @@ func _stands_as_lines() -> bool:
 func _clear_seat_of(node: MeshInstance3D) -> void:
 	## The part goes back to the world, and what was drawn on it here, with the bodies made from it, is read again for every copy of it.
 	var drawn_on: String = editor.part_with_new_sketches()
+	if editor.sketch_is_changed():
+		_main.mark_dirty()
 	if is_instance_valid(node):
 		node.remove_meta("new_part")
 	if is_instance_valid(node) and node.get_meta("blank", false):

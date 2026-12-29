@@ -147,7 +147,9 @@ func sketch_open() -> void:
 	await rig.ed.session.tap({"uv": Vector2(10, 14), "id": ""})
 	table.manager.deactivate()
 	rig.fake.mesh_bytes = part_of(0, "PART_BOX")
+	rig.main.document_dirty = false
 	table.return_to_arena()
+	say("a changed 2D sketch that is left open is a change to save", rig.main.document_dirty)
 	await rig.frames(10)
 	say("the same with a 2D sketch", not shape(rig.box).is_equal_approx(second) and shape(rig.box).is_equal_approx(before))
 
@@ -217,6 +219,7 @@ func shape_on_its_way() -> void:
 	first = shape(rig.box)
 	table.return_to_arena()
 	await rig.frames(30)
+	DirtyMates.clear(rig.box)
 	table.seat(rig.box)
 	await ready_on_table("PART_BOX")
 	rig.fake.mesh_bytes = part_of(1, "PART_BOX")
@@ -225,5 +228,27 @@ func shape_on_its_way() -> void:
 	table.return_to_arena()
 	table.seat(rig.box)
 	await rig.frames(40)
+	say("...and its mates are to be done again, though nobody was there to be told", DirtyMates.is_dirty(rig.box))
 	say("put back on the table at once: both show the new one", not shape(rig.box).is_equal_approx(first) and table.table_copy.mesh.get_aabb().size.is_equal_approx(shape(rig.box)))
 	rig.fake.slow_mesh_frames = 0
+	table.return_to_arena()
+
+	# The part goes while Exit waits for the server: the first answer still has the old body.
+	rig.fake.sketches_3d = {"s": FakeSketch.new(small_portal())}
+	rig.fake.feature_rows["PART_BOX"] = [{"id": "s", "type": "sketch_3d", "locked": false, "produces": "none"}]
+	table.seat(rig.box)
+	await ready_on_table("PART_BOX")
+	await ts.reopen("s")
+	first = shape(rig.box)
+	DirtyMates.clear(rig.box)
+	table.enforce_button.hide_button()
+	ts.session.set_size("high", 55.0)
+	rig.fake.slow_frames = 10
+	ts.session.set_size("high", 60.0)
+	ts.exit()
+	table.return_to_arena()
+	var flagged_at_once: bool = DirtyMates.is_dirty(rig.box)
+	rig.fake.mesh_bytes = part_of(0, "PART_BOX")
+	await rig.frames(80)
+	rig.fake.slow_frames = 0
+	say("left while Exit waited: the new body comes later, and the button with it", not flagged_at_once and not shape(rig.box).is_equal_approx(first) and DirtyMates.is_dirty(rig.box) and table.enforce_button.target == rig.box)
