@@ -299,7 +299,7 @@ func _save_behind(s: Session) -> void:
 		return
 	if changed:
 		table._main.mark_dirty()
-		editor.show_sketches_in_world(s.part_id, null, not saved) # (the part went back to the world before this was saved)
+		editor.show_part_in_world(s.part_id, null, not saved) # (the part went back to the world before this was saved)
 	if not saved:
 		_say_lost(s, "saved whole")
 
@@ -310,7 +310,7 @@ func _went_meanwhile(s: Session, done: bool, what: String) -> void:
 	if not is_instance_valid(table):
 		return
 	table._main.mark_dirty()
-	editor.show_sketches_in_world(s.part_id, null, not done) # (what the part took to the world with it was read before this was done)
+	editor.show_part_in_world(s.part_id, null, not done) # (what the part took to the world with it was read before this was done)
 	if not done:
 		_say_lost(s, what)
 

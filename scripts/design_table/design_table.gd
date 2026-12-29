@@ -1061,20 +1061,23 @@ func _stands_as_lines() -> bool:
 	if not is_blank():
 		return false
 	if build.loaded_part == "":
-		return is_instance_valid(seated) and HiddenBodies.WorldSketches.of_part(seated) != null # (its features are still being read: as it came)
+		# Its features are still being read, or could not be: it goes back as it came. Only one made just now, with nothing done to it yet, is known to be empty.
+		return is_instance_valid(seated) and (not seated.has_meta("new_part") or editor.has_drawn() or not editor.feature_stack.is_empty())
 	return editor.server_has("glb.sketches") and editor.has_drawn()
 
 
 func _clear_seat_of(node: MeshInstance3D) -> void:
-	## The part goes back to the world, and what was drawn on it here is read again for every copy of it.
+	## The part goes back to the world, and what was drawn on it here, with the bodies made from it, is read again for every copy of it.
 	var drawn_on: String = editor.part_with_new_sketches()
+	if is_instance_valid(node):
+		node.remove_meta("new_part")
 	if is_instance_valid(node) and node.get_meta("blank", false):
 		_main.stand_in_lines(node) # (no placeholder box in the world)
 		if drawn_on == "" and editor.server_has("glb.sketches") and HiddenBodies.WorldSketches.of_part(node) == null:
 			drawn_on = editor.part_id # (nothing of it shows: read once more, and said)
 	_clear_seat()
 	if drawn_on != "":
-		editor.show_sketches_in_world(drawn_on, node)
+		editor.show_part_in_world(drawn_on, node)
 
 
 func _keeps_sketches() -> bool:

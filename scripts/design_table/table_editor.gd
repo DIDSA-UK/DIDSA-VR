@@ -48,6 +48,7 @@ const FeatureTools := preload("res://scripts/design_table/features/feature_tools
 const FeaturePreview := preload("res://scripts/design_table/feature_preview.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
 const MateHealth := preload("res://scripts/design_table/mate_health.gd")
+const DirtyMates := preload("res://scripts/design_table/dirty_mates.gd")
 const FaceHighlight := preload("res://scripts/face_highlight.gd")
 const SketchSelection := preload("res://scripts/design_table/sketch_selection.gd")
 const SelectionActions := preload("res://scripts/design_table/selection_actions.gd")
@@ -807,7 +808,7 @@ func start_origin_pick() -> void:
 		return
 	_origin_return = state
 	set_state("pick_origin")
-	table.set_status("Aim at the X, Y or Z axis of the part's Origin%s and pull the trigger." % (", or a line of a 3D sketch," if _usable_3d(rest_sketches_3d.lines).size() > 0 else ""))
+	table.set_status("Aim at the X, Y or Z axis of the part's Origin%s and pull the trigger." % (", or a line of a 3D sketch," if is_instance_valid(rest_sketches_3d) and not _usable_3d(rest_sketches_3d.lines).is_empty() else ""))
 
 
 func end_origin_pick() -> void:
@@ -3995,6 +3996,11 @@ func glb_path(filtered: bool, quality := 0.5) -> String:
 	return path
 
 
+func whole_glb_path(pid: String) -> String:
+	## The part with nothing left out (its hidden bodies named), and what is drawn on it: what the world and the rooms show.
+	return "/document/parts/%s/assembly-mesh.glb?quality=0.5&include_hidden_bodies=true&include_sketches=true" % pid
+
+
 func rolled_back_glb_path() -> String:
 	## The part as it is rolled back, with what is hidden left in: a hidden body's see-through picture (table_ghost.gd) is taken from it.
 	var path := glb_path(false)
@@ -4027,29 +4033,52 @@ func sketch_changed() -> void:
 
 
 func part_with_new_sketches() -> String:
-	## The part on the table, if something was drawn on it that the parts in the world do not show yet; "" if not, or if the server does not give the lines.
+	## The part on the table, if something was drawn on it that the parts in the world do not show yet; "" if not.
 	var new_ones: bool = session != null or sketch3d.is_open() or _rest_version != _world_version
-	return part_id if new_ones and server_has("glb.sketches") else ""
+	return part_id if new_ones else ""
 
 
-func show_sketches_in_world(pid: String, node: Variant = null, quiet := false) -> void:
+func show_sketches_in_world(pid: String, node: Variant = null) -> void:
 	## Reads what is drawn on the part `pid` and shows it on every copy of it in the world and in the rooms (main.show_sketches). `node`: the one that was on the table.
-	## `quiet`: the table is saying something that matters more than that this could not be read.
 	if api == null or pid == "" or not server_has("glb.sketches"):
 		return
-	var fetched: Dictionary = await api.fetch_bytes("/document/parts/%s/assembly-mesh.glb?quality=0.5&include_hidden_bodies=true&include_sketches=true" % pid)
+	var fetched: Dictionary = await api.fetch_bytes(whole_glb_path(pid))
+	if not is_instance_valid(table):
+		return
+	if not fetched["ok"]:
+		table.set_status("Couldn't read what is drawn on the part: %s" % str(fetched["error"]))
+		return
+	table._main.show_sketches(await _copies_with(pid, node), fetched["bytes"])
+	_say_unseen(node)
+
+
+func show_part_in_world(pid: String, node: Variant = null, quiet := false) -> void:
+	## The same for a part that has left the table, with the bodies made from what was drawn.
+	## `quiet`: the table is saying something that matters more than that this could not be read.
+	if api == null or pid == "":
+		return
+	var fetched: Dictionary = await api.fetch_bytes(whole_glb_path(pid))
 	if not is_instance_valid(table):
 		return
 	if not fetched["ok"]:
 		if not quiet:
-			table.set_status("Couldn't read what is drawn on the part: %s" % str(fetched["error"]))
+			table.set_status("Couldn't read the part again: %s" % str(fetched["error"]))
 		return
+	await _put_shape(pid, node, fetched["bytes"])
+	_say_unseen(node)
+
+
+func _say_unseen(node: Variant) -> void:
+	if is_instance_valid(node) and table.seated != node and node.get_meta("blank", false) and WorldSketches.of_part(node) == null:
+		table.set_status("%s is kept, but nothing of it shows in the arena: it has only points or construction lines. Its row is in the Assembly Tree." % node.name)
+
+
+func _copies_with(pid: String, node: Variant) -> Array:
+	## Every arena node of the part, and `node` in any case.
 	var nodes := await arena_nodes_of(pid)
 	if is_instance_valid(node) and not nodes.has(node):
 		nodes.append(node)
-	table._main.show_sketches(nodes, fetched["bytes"])
-	if is_instance_valid(node) and table.seated != node and node.get_meta("blank", false) and WorldSketches.of_part(node) == null:
-		table.set_status("%s is kept, but nothing of it shows in the arena: it has only points or construction lines. Its row is in the Assembly Tree." % node.name)
+	return nodes
 
 
 func refresh_view() -> bool:
@@ -4088,17 +4117,25 @@ func forget_features(ids: Array) -> void:
 
 
 func refresh_geometry() -> bool:
-	## Fetches the part's new mesh and puts it on the table AND on every arena instance of the part.
+	## Fetches the part's new mesh and puts it on the table AND on every arena instance of the part. If it leaves the table meanwhile the arena still gets it (then: false).
 	if api == null or table.table_copy == null:
 		return false
 	var version := _rest_version
-	var fetched: Dictionary = await api.fetch_bytes(glb_path(false) + "&include_sketches=true")
-	if not fetched["ok"] or table.table_copy == null:
+	var pid := part_id
+	var node: Variant = table.seated
+	var fetched: Dictionary = await api.fetch_bytes(whole_glb_path(pid))
+	if not fetched["ok"] or not is_instance_valid(table):
 		return false
-	var nodes := await arena_nodes_of(part_id)
-	if table.seated != null and not nodes.has(table.seated):
-		nodes.append(table.seated)
-	_edited_nodes = nodes
+	if not await _put_shape(pid, node, fetched["bytes"]) or table.seated != node or part_id != pid:
+		return false
+	if _rest_version == version + 1:
+		_world_version = _rest_version # (nothing was drawn meanwhile: the world has it all)
+	return true
+
+
+func _put_shape(pid: String, node: Variant, glb: PackedByteArray) -> bool:
+	## The part `pid` as it is now, on every arena node of it (`node`: the one it was asked for), and on the table if it is there.
+	var nodes := await _copies_with(pid, node)
 	# Which face does each mate of the assembly name on this part? Recorded BEFORE the new mesh goes in: after an edit the backend's face
 	# indices are renumbered, and a mate can end up joining different faces without any error (mate_health.gd).
 	var captured: Array = []
@@ -4106,13 +4143,27 @@ func refresh_geometry() -> bool:
 	if mates_tool != null and table._main.current_root_part_id() != "":
 		await mates_tool.refresh_mates(table._main.current_root_part_id())
 		table.prune_mate_baseline(mates_tool.mates) # N1c: the listing after the edit says which references the backend followed, held or lost: those are not ours to judge
+		nodes = nodes.filter(func(n: Variant) -> bool: return is_instance_valid(n))
 		captured = MateHealth.capture(nodes, mates_tool.mates)
 		table.add_mate_baseline(captured)
+	_edited_nodes = nodes
+	var on_table: bool = table.table_copy != null and nodes.has(table.seated)
 	var was_blank: bool = table.is_blank()
 	var size_before: Vector3 = table.part_box().size
-	if table._main.swap_part_mesh(nodes, fetched["bytes"]) == 0:
+	var corners := PackedVector3Array()
+	if not nodes.is_empty() and nodes[0].mesh != null:
+		corners = nodes[0].mesh.get_faces()
+	if table._main.swap_part_mesh(nodes, glb) == 0:
 		return false
 	table.update_mate_drift()
+	if nodes[0].mesh.get_faces() != corners: # (here, not by who asked: the part may have left the table since)
+		for one in nodes:
+			DirtyMates.mark(one)
+	if not on_table:
+		for one in nodes:
+			if one.get_meta("blank", false):
+				table._main.stand_in_lines(one) # (no placeholder box in the world)
+		return true
 	table.sync_copy_from_seated()
 	if was_blank != table.is_blank() or not table.part_box().size.is_equal_approx(size_before):
 		_rebuild_markers() # the part changed size (or a new part got its first feature, or lost it): the plane squares were sized to the old shape
@@ -4124,8 +4175,6 @@ func refresh_geometry() -> bool:
 	faces.clear()
 	bodies.clear()
 	geometry_changed.emit()
-	if _rest_version == version + 1:
-		_world_version = _rest_version # (nothing was drawn meanwhile: the world has it all)
 	return true
 
 
@@ -4262,7 +4311,9 @@ static func _renamed(value: Variant, old: String, new: String) -> Variant:
 		return out
 	if value is Array:
 		return value.map(func(one: Variant) -> Variant: return _renamed(one, old, new))
-	return new if value is String and value == old else value
+	if value is String and (value == old or value.begins_with(old + "#")): # ("<feature>#1": one of the several bodies it made)
+		return new + value.substr(old.length())
+	return value
 
 
 func redo() -> void:

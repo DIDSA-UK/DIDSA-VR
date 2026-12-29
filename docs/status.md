@@ -590,3 +590,9 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Fixed on the way:** an observer of a live session gave every copy of a changed part the shape of the first node in the glb.
 - **Verified:** headless (`world_sketches`), pictures under software GL (`world_sketches_render`), a local backend (`e2e_world_sketches`).
 - **Not verified:** a headset: the reaches, the width and the colour of the lines are guesses, all named at the top of `world_sketches.gd`; nor the time many lines take on a Quest.
+
+## 2026-12-29: whole-plan review of the 3D sketch (DIDSA-CAD `docs/3d-sketch-worker-briefs.md`, "Whole-plan review", R2)
+
+- **Fixed:** a part that leaves the table with a sketch open, or while its new shape is on its way, gets the shape it has now in the world, its bodies too (and no other part gets it); a part with only points or construction lines that leaves before its features are read is kept; Redo of a feature on one of several bodies; asking for an axis before the 3D sketches at rest are there.
+- **Verified:** headless (`table_left_at_once`, `design_table_redo`, `table_zoom`), a local backend (`e2e_table_left_at_once`).
+- **Not verified:** a headset.

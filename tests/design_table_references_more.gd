@@ -10,6 +10,7 @@ extends SceneTree
 ## by an at-midpoint / point-on-line constraint.
 ## Run: "$GODOT" --headless --path . --script res://tests/design_table_references_more.gd  (see tests/README.md)
 
+const Glb := preload("res://tests/helpers/sketch_glb.gd")
 const Fake := preload("res://tests/helpers/fake_cad.gd")
 const PartReferences := preload("res://scripts/design_table/part_references.gd")
 const SketchMath := preload("res://scripts/design_table/sketch_math.gd")
@@ -223,10 +224,12 @@ func _initialize() -> void:
 	fake = Fake.new()
 	fake.occurrences = {owner_id: [{"id": "occ_box", "resolved_part_id": "PART_BOX"}, {"id": "occ_cyl", "resolved_part_id": "PART_CYL"}]}
 	fake.mesh_bytes = bytes
+	fake.mesh_of = {"PART_CYL": Glb.only(bytes, 1, "PART_CYL")} # (it is read again when it leaves the table with a sketch open)
 	fake.origin = true
 	fake.edge_circles = {"body_cyl:2": {"c": hole, "r": 30.0, "full": true}}
 	ed.api = fake
 	table.open()
+	cyl.set_meta("topology", moved)
 	table.seat(cyl)
 	await settle(func() -> bool: return ed.state == "pick_plane")
 	await ed.begin_sketch({"fixed": "XY"})
@@ -282,10 +285,12 @@ func _initialize() -> void:
 	fake = Fake.new()
 	fake.occurrences = {owner_id: [{"id": "occ_box", "resolved_part_id": "PART_BOX"}, {"id": "occ_cyl", "resolved_part_id": "PART_CYL"}]}
 	fake.mesh_bytes = bytes
+	fake.mesh_of = {"PART_CYL": Glb.only(bytes, 1, "PART_CYL")} # (it is read again when it leaves the table with a sketch open)
 	fake.origin = true
 	fake.edge_circles = {"body_cyl:2": {"c": hole, "r": 30.0, "full": true}}
 	ed.api = fake
 	table.open()
+	cyl.set_meta("topology", moved)
 	table.seat(cyl)
 	await settle(func() -> bool: return ed.state == "pick_plane")
 	await ed.begin_sketch({"fixed": "XY"})
