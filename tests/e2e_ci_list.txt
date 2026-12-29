@@ -75,6 +75,7 @@ e2e_sketch_redundancy
 e2e_sketch_axes
 e2e_origin_mate
 e2e_hidden_saved
+e2e_hidden_one_body
 e2e_sketch3d
 e2e_design_table_sketch3d
 e2e_design_table_sketch3d_part
