@@ -73,7 +73,8 @@ static func round_corner(state: State, point_id: String, radius: float) -> Dicti
 
 
 static func round_corners(state: State) -> Array:
-	## The bends that are made. One that has no room, or whose corner is no longer one, is left out, as the server does.
+	## The bends that are made. One that has no room, or whose corner is no longer one, is left out, as the server does. So is one between a line and a construction
+	## line: nothing that uses the sketch gets that arc. It still takes its room.
 	var used := {}
 	var made := []
 	for b in state.bends:
@@ -85,7 +86,8 @@ static func round_corners(state: State) -> Array:
 			continue
 		for l in round["lines"]:
 			used[l["id"]] = used.get(l["id"], 0.0) + back
-		made.append(round)
+		if not round["lines"].any(func(l: Dictionary) -> bool: return l.get("construction", false)):
+			made.append(round)
 	return made
 
 

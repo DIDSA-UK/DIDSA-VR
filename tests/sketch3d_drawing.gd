@@ -554,6 +554,17 @@ func _bend() -> void:
 	_is(h.says(), "No corner of two lines any more: the bend can only be taken off", "straight")
 	h.send(h.drawing.unbend())
 	_is(h.server.state.bends, [], "taken off a straight corner")
+	# As the server makes a path and what the world shows: a corner with a construction line stays sharp, and its bend still takes its room.
+	var made := func(radii: Dictionary, helper: int) -> Array:
+		var frame: Drawing.State = Hand.loose({"a": [0, 0, 0], "b": [0, 0, 600], "c": [600, 0, 600], "d": [600, 0, 0]}, [["a", "b"], ["b", "c"], ["c", "d"]])
+		frame = frame.with({"bends": radii.keys().map(func(id: String) -> Dictionary: return {"point_id": id, "radius": radii[id]}),
+			"lines": range(3).map(func(i: int) -> Dictionary: return frame.lines[i].merged({"construction": i == helper}, true))})
+		var corners := Bends.round_corners(frame)
+		return [corners.map(func(c: Dictionary) -> String: return c["point_id"]), range(3).filter(func(i: int) -> bool: return Bends.bent_lines(frame, corners).has(frame.lines[i]["id"]))]
+	_is(made.call({"b": 100.0, "c": 100.0}, -1), [["b", "c"], [0, 1, 2]], "two bends")
+	_is(made.call({"b": 100.0, "c": 100.0}, 0), [["c"], [1, 2]], "the corner with a construction line is sharp")
+	_is(made.call({"b": 100.0, "c": 100.0}, 1), [[], []], "both, with it between them")
+	_is(made.call({"b": 350.0, "c": 251.0}, 0), [[], []], "no room beside the one that is not made")
 
 
 func _unknown() -> void:
