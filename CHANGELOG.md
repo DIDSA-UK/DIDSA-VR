@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## One body of a feature hidden in the flat app (29 Dec; DIDSA-CAD bug report 29 Dec, brief A; headless and a local backend, **not run on a headset**)
+
+- The flat app can now hide one of several bodies that a feature made. The world shows it so, and a save from here keeps it. On the design table Hide / Show is still of the feature.
+- Fixed: Show all, and a category button that shows, on the design table left such a body hidden.
+- Test: new `e2e_hidden_one_body`.
+
 ## 3D sketch on the design table (26 Dec; DIDSA-CAD 3D sketch plan, brief G2; headless, software render and a local backend, **not run on a headset**)
 
 - "New 3D sketch" beside "New sketch": lines in space with the tip of the right controller, or its laser from farther away. Typed lengths, X, Y, Z locks, planes, sizes and relations, points that can be dragged.

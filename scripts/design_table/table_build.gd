@@ -17,6 +17,7 @@ signal changed ## the list, the selection or a state flag changed: the window re
 
 const FeatureTools := preload("res://scripts/design_table/features/feature_tools.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
+const HiddenBodies := preload("res://scripts/hidden_bodies.gd")
 const Visibility := preload("res://scripts/design_table/visibility.gd")
 const UiFeedback := preload("res://scripts/ui/ui_feedback.gd")
 const ARM_MS := 4000 ## how long a Delete stays armed
@@ -260,7 +261,8 @@ func toggle_category(category: String) -> void:
 	## A category button (batch rule in visibility.gd): all visible -> hide all, otherwise show all.
 	if not view_filters_ok or category_state(category)["total"] == 0:
 		return
-	await set_hidden(Visibility.toggle_category(features, _table._main.hidden_feature_ids(), category, rollback_excluded()))
+	var inside: Array = [] if category_state(category)["state"] == "all" else partly_hidden().filter(func(id): return Visibility.category_of(row(id)) == category)
+	await set_hidden(Visibility.toggle_category(features, _table._main.hidden_feature_ids(), category, rollback_excluded()), inside)
 	changed.emit()
 
 
@@ -268,22 +270,36 @@ func set_all_visible(show: bool) -> void:
 	## The drawer's Show all / Hide all: every feature category (hidden ids) and every session switch.
 	visibility.set_all(show)
 	if view_filters_ok and not features.is_empty():
-		await set_hidden(Visibility.set_all_features(features, _table._main.hidden_feature_ids(), not show, rollback_excluded()))
+		await set_hidden(Visibility.set_all_features(features, _table._main.hidden_feature_ids(), not show, rollback_excluded()), partly_hidden() if show else [])
 	changed.emit()
 
 
 var _changed_while_reading := {} ## ids the user hid or showed since the saved list was last asked for: the answer may be older than that
 
 
-func set_hidden(ids: Array) -> bool:
-	## The user hid or showed features of this part: `ids` is the whole new list. The backend is told what changed (it is saved with the part, and it leaves hidden
+func partly_hidden() -> Array:
+	## The features, not hidden themselves, of which one body is (the flat app hides a single body of several; here Hide / Show is by feature, and showing the feature shows
+	## them all). Read from the part in the arena: it is drawn without them.
+	if not is_instance_valid(_table.seated):
+		return []
+	var out := {}
+	for id in HiddenBodies.missing_from(_table.seated):
+		var maker := str(id).get_slice("#", 0)
+		if index_of(maker) >= 0 and not is_rolled_back(maker) and not _table._main.hidden_feature_ids().has(maker):
+			out[maker] = true
+	return out.keys()
+
+
+func set_hidden(ids: Array, partly: Array = []) -> bool:
+	## The user hid or showed features of this part: `ids` is the whole new list, `partly` the features to show although the list has them shown
+	## (partly_hidden()). The backend is told what changed (it is saved with the part, and it leaves hidden
 	## bodies out of every later mesh), then the arena's copies and the table's follow. If it can't be told, the change is taken back and the status line says why.
 	var main = _table._main
 	var before: Array = main.hidden_feature_ids()
 	var mine: Array = features.map(func(f): return str(f.get("id", "")))
 	ids = before.filter(func(id): return not mine.has(str(id))) + ids.filter(func(id): return mine.has(str(id))) # (another part's stay as they are)
 	var hide: Array = mine.filter(func(id): return ids.has(id) and not before.has(id))
-	var show: Array = mine.filter(func(id): return before.has(id) and not ids.has(id))
+	var show: Array = mine.filter(func(id): return not ids.has(id) and (before.has(id) or partly.has(id)))
 	main.set_hidden_feature_ids(ids)
 	_forget_shown(ids)
 	var pid: String = _table.editor.part_id
@@ -306,7 +322,7 @@ func set_hidden(ids: Array) -> bool:
 			hidden_ok = true
 	if failed != "": # take back what the backend did not do (the show comes last: it is not done either way)
 		var now: Array = main.hidden_feature_ids().filter(func(id): return hidden_ok or not hide.has(id))
-		now.append_array(show.filter(func(id): return not now.has(id)))
+		now.append_array(show.filter(func(id): return before.has(id) and not now.has(id)))
 		main.set_hidden_feature_ids(now)
 	if in_mesh:
 		await _table.editor.hide_in_world(pid, seated if is_instance_valid(seated) else null, show if failed == "" else []) # (also when the part has left the table meanwhile)

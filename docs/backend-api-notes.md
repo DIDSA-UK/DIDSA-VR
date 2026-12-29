@@ -168,7 +168,7 @@ GET /document/parts/{part_id}/assembly-mesh.glb
 - Hidden instances omitted by default; `?include_hidden=true` to include them, with `extras.hidden: true` on the node (VR asks for them since 2026-12-22).
 - **Hidden bodies** (a part's saved `hidden_feature_ids`, and the query's) are left out of the mesh; `?include_hidden_bodies=true` (DIDSA-CAD 2026-12-22) keeps
   them and names them in the first primitive's `extras.hidden_body_ids`. An older backend ignores the parameter and leaves them out. `scripts/hidden_bodies.gd`.
-- `PATCH /parts/{id}/visibility` `{feature_ids, hidden}` is Hide / Show: saved with the part. The design table sends each change the user makes (not the load rule's).
+- `PATCH /parts/{id}/visibility` `{feature_ids, hidden}` is Hide / Show: saved with the part. The flat app also hides one body of several (`body_ids`; `hidden_body_ids` in the answers and the file, `visibility.bodies` in `api_features`); Hide or Show of the feature clears that. The design table sends each change the user makes (not the load rule's).
 - `?quality=0..1` and `?tier=coarse|full` control tessellation density.
 - Accessors are unindexed — vertex welding is deliberately deferred
   server-side, so don't expect shared vertices across triangles.
