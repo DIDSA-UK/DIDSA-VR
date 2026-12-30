@@ -201,6 +201,35 @@ func _initialize() -> void:
 	await s.tap({"uv": Vector2(2, 2)})
 	t = post(rig, "/texts")
 	print("SMOKE a reopened sketch places text as the panel shows it: ", reopened and t[1]["content"] == "AGAIN" and t[1]["font"] == ed.text_style["font"] and t[1]["mirrored"] == true and t[1]["size"] == 12.0, " ", t[1])
+	# --- A text that follows a curve (made in the flat app) is drawn again when the curve changes, also when its anchor stays where it is
+	var texts_were: Array = fake.entities.duplicate()
+	fake.points.merge({"pc": Vector2(0, 0), "pr": Vector2(50, 0), "pa": Vector2(0, 50)}, true)
+	fake.entities.append({"type": "circle", "id": "PC", "center_point_id": "pc", "radius_point_id": "pr"})
+	var on_curve := {"type": "text", "id": "PT", "anchor_point_id": "pa", "content": "HI", "path_entity_ids": ["PC"], "path_reversed": false, "path_spread": false}
+	fake.entities.append(on_curve)
+	await s.refresh(true)
+	var asked := func() -> int:
+		var times: int = fake.calls.filter(func(c): return String(c[0]).ends_with("/texts/PT/preview")).size()
+		fake.calls.clear()
+		return times
+	print("SMOKE a text on a curve: its outlines are fetched once: ", asked.call() == 1)
+	await s.refresh(true)
+	print("SMOKE ...and not again while nothing changes: ", asked.call() == 0)
+	fake.points["pr"] = Vector2(60, 0)
+	await s.refresh(false)
+	print("SMOKE ...again when only the circle changes, as after a dimension edit: ", asked.call() == 1)
+	on_curve["path_reversed"] = true
+	await s.refresh(true)
+	print("SMOKE ...and when it is reversed: ", asked.call() == 1)
+	on_curve["path_entity_ids"] = []
+	await s.refresh(true)
+	print("SMOKE ...and when it follows nothing any more: ", asked.call() == 1)
+	fake.points["pa"] = Vector2(0, 45)
+	await s.refresh(false)
+	print("SMOKE a straight text is drawn again where its anchor was dragged to: ", asked.call() == 1)
+	fake.entities = texts_were
+	for id in ["pc", "pr", "pa"]:
+		fake.points.erase(id)
 	s.points = {"c": Vector2(0, 0), "ma": Vector2(20, 0), "mi": Vector2(0, 10), "es": Vector2(20, 0), "ee": Vector2(-20, 0), "p1": Vector2(0, 0), "p2": Vector2(20, 15), "p3": Vector2(40, 0), "an": Vector2(30, -20)}
 	s._ingest_entities({"entities": [
 		{"type": "ellipse", "id": "E1", "center_point_id": "c", "major_point_id": "ma", "minor_point_id": "mi", "major_constraint_id": "KM", "minor_constraint_id": "KN"},
