@@ -9,8 +9,12 @@ extends RefCounted
 ## .../occurrences), `sketches_3d` / `trouble_3d` (3D sketches, fake_sketch3d.gd), `plane_for` (Callable(body) -> the plane a create-plane call answers with), `mesh_bytes`.
 
 const FakeSketch3D := preload("res://tests/helpers/fake_sketch3d.gd")
+const CadApi := preload("res://scripts/design_table/cad_api.gd")
 
 var calls: Array = [] ## ["POST /path", body]
+var backend_url := "fake://one" ## which server this is (the text fonts are asked once for each)
+var text_fonts := [{"name": "Open Sans", "group": "simple", "bold": true, "italic": true}, {"name": "Roboto", "group": "simple", "bold": true, "italic": true}, {"name": "Rajdhani", "group": "technical", "bold": true, "italic": false}, {"name": "Bungee", "group": "decorative", "bold": false, "italic": false}] ## GET /sketch/text-fonts
+var no_glyph := "日" ## a text with this character (or a font change on one) is refused as the real backend refuses what no bundled font has
 var points := {}
 var entities: Array = [] ## export-shaped dicts
 var cons := {}
@@ -164,6 +168,10 @@ func handle(method: int, path: String, body) -> Dictionary:
 		return _restore_state(body)
 	if fail != "" and path.contains(fail) and (verb == "POST" or verb == "PATCH"):
 		return {"ok": false, "code": 422, "json": {"detail": "nope"}, "error": "nope"}
+	if path == "/sketch/text-fonts":
+		return _ok(text_fonts.duplicate(true))
+	if path.contains("/sketch/sketches/") and (path.ends_with("/texts") or path.contains("/texts/")) and verb in ["POST", "PATCH"]:
+		return _text_write(verb, path, body)
 	if path.contains("/offset-groups/"):
 		var group_id := path.get_file()
 		if not offset_groups.has(group_id):
@@ -196,11 +204,11 @@ func handle(method: int, path: String, body) -> Dictionary:
 		if trim_fails:
 			return {"ok": false, "code": 422, "json": {"detail": "no crossings"}, "error": "no crossings"}
 		return _ok({"line1": {"id": "t1"}, "line2": {"id": "t2"}, "line": {"id": "t1"}, "arc": {"id": "t1"}})
-	if verb == "POST" and path.contains("/sketch/sketches/") and (path.ends_with("/ellipses") or path.ends_with("/ellipse-arcs") or path.ends_with("/splines") or path.ends_with("/texts")):
+	if verb == "POST" and path.contains("/sketch/sketches/") and (path.ends_with("/ellipses") or path.ends_with("/ellipse-arcs") or path.ends_with("/splines")):
 		return _ok({"id": next_id("crv")})
 	if verb == "GET" and path.contains("/sketch/sketches/") and path.ends_with("/preview") and path.contains("/texts/"):
 		return _ok({"contours": [{"outer": [[0, 0], [5, 0], [5, 8], [0, 8]], "holes": []}]})
-	if verb == "PATCH" and path.contains("/sketch/sketches/") and (path.contains("/ellipses/") or path.contains("/ellipse-arcs/") or path.contains("/splines/") or path.contains("/texts/")):
+	if verb == "PATCH" and path.contains("/sketch/sketches/") and (path.contains("/ellipses/") or path.contains("/ellipse-arcs/") or path.contains("/splines/")):
 		return _ok({"id": path.get_file()})
 	if verb == "POST" and path.contains("/coarse-preview"):
 		return _ok(coarse_bodies)
@@ -802,6 +810,26 @@ func _sketch_3d(verb: String, path: String, body) -> Dictionary:
 	elif call == "state":
 		sketch.state = FakeSketch3D.State.from_json(JSON.parse_string(JSON.stringify(body["state"], "", false, true)))
 	return trouble["answer"] if trouble != null else _ok(sketch.answer(id, made))
+
+
+func _text_write(verb: String, path: String, body) -> Dictionary:
+	## POST .../texts and PATCH .../texts/{id}: the text is kept in `entities`, so the export shows it as it now is.
+	var kept: Variant = null
+	for e in entities:
+		if verb == "PATCH" and str(e.get("id", "")) == path.get_file():
+			kept = e
+	var content: String = body.get("content", kept["content"] if kept != null else "")
+	if content.contains(no_glyph) and (body.has("content") or body.has("font")):
+		var json := {"detail": {"type": "text_unsupported_characters", "characters": [no_glyph], "message": "This font has no %s." % no_glyph}}
+		return {"ok": false, "code": 422, "json": json, "error": CadApi.error_text(json)}
+	if verb == "PATCH":
+		if kept != null:
+			(kept as Dictionary).merge(body, true)
+		return _ok({"id": path.get_file()})
+	var made: Dictionary = (body as Dictionary).duplicate()
+	made.merge({"type": "text", "id": next_id("txt")})
+	entities.append(made)
+	return _ok({"id": made["id"]})
 
 
 func _ok(json) -> Dictionary:

@@ -68,13 +68,14 @@ var circles := {} ## id -> {c, p, k, construction} (centre point, radius point, 
 var ellipses := {} ## id -> {c, ma (major point), mi (minor point), km / kn (the size constraints), construction}
 var ellipse_arcs := {} ## id -> {c, ma, mi, s, e, construction}
 var splines := {} ## id -> {through: [point ids], control: [handle point ids], construction}
-var texts := {} ## id -> {anchor, content, font, size, rot, construction}
+## A Text's fields besides its content and anchor, as the backend names them, with its defaults
+const TEXT_DEFAULTS := {"font": "Open Sans", "bold": false, "italic": false, "size": 10.0, "align": "left", "vertical_align": "baseline", "letter_spacing": 0.0, "line_spacing": 1.0, "mirrored": false, "rotation_degrees": 0.0}
+var texts := {} ## id -> {anchor, content, construction, and every field of TEXT_DEFAULTS}
 var text_outlines := {} ## text id -> [glyph polylines], fetched from the backend (its font outlines), keyed by what they were made from
+var text_drawn := 0 ## counts the fetched outlines (an outline changes under the same id; table_sight.gd watches this)
 var _text_keys := {}
 var text_content := "" ## what the Text tool places next
-var text_font := "Open Sans"
-var text_size := 10.0
-var text_rotation := 0.0
+var text_style := TEXT_DEFAULTS.duplicate() ## ...and how
 var arcs := {} ## id -> {c, s, e, k, construction}
 var shapes := {} ## rectangle / polygon id -> {kind, point_ids}
 var _structure := {} ## shape id -> its structural constraint ids, as the last press read them (kept across refreshes, which rebuild `shape_records`)
@@ -477,7 +478,10 @@ func _ingest_entities(json: Dictionary) -> void:
 			"spline":
 				splines[id] = {"through": e.get("through_point_ids", []), "control": e.get("control_point_ids", []), "construction": bool(e.get("construction", false))}
 			"text":
-				texts[id] = {"anchor": str(e["anchor_point_id"]), "content": str(e.get("content", "")), "font": str(e.get("font", "")), "size": float(e.get("size", 10.0)), "rot": float(e.get("rotation_degrees", 0.0)), "construction": bool(e.get("construction", false))}
+				var text := {"anchor": str(e["anchor_point_id"]), "content": str(e.get("content", "")), "construction": bool(e.get("construction", false))}
+				for key in TEXT_DEFAULTS:
+					text[key] = type_convert(e.get(key, TEXT_DEFAULTS[key]), typeof(TEXT_DEFAULTS[key]))
+				texts[id] = text
 			"rectangle":
 				shapes[id] = {"kind": "rectangle", "point_ids": e.get("corner_point_ids", []), "own_point_ids": _strings(e.get("corner_point_ids", [])) + _strings([e.get("center_point_id", "")])}
 			"polygon":
@@ -842,18 +846,45 @@ func _make_text(taps: Array) -> Dictionary:
 	var anchor := await _point(taps[0], created)
 	if anchor == "":
 		return {"ok": false, "message": "Couldn't place the text there."}
-	var r := await _post(SKETCH + sketch_id + "/texts", {"content": text_content, "anchor_point_id": anchor, "font": text_font, "size": text_size, "rotation_degrees": text_rotation})
+	var body := {"content": text_content, "anchor_point_id": anchor}
+	body.merge(text_style)
+	var r := await _post(SKETCH + sketch_id + "/texts", body)
 	if not r["ok"]:
 		await _cleanup(created)
 		return {"ok": false, "message": "Couldn't make that text: %s" % str(r["error"])}
 	return await _finish("text", [[HTTPClient.METHOD_DELETE, SKETCH + sketch_id + "/texts/" + str(r["json"]["id"])]])
 
 
+func change_text(id: String, changes: Dictionary) -> Dictionary:
+	## Changes a placed text (some of `content` and the TEXT_DEFAULTS fields), as one undo step that puts the old values back. {ok, message};
+	## nothing is sent when nothing differs.
+	if busy or not texts.has(id):
+		return {"ok": false, "message": ""}
+	var now := {}
+	var old := {}
+	for key in changes:
+		if texts[id].get(key) != changes[key]:
+			now[key] = changes[key]
+			old[key] = texts[id][key]
+	if now.is_empty():
+		return {"ok": true, "message": ""}
+	busy = true
+	var path := SKETCH + sketch_id + "/texts/" + id
+	var r: Dictionary = await api.call(HTTPClient.METHOD_PATCH, path, now)
+	var result := {"ok": true, "message": ""}
+	if r["ok"]:
+		result = await _finish("text change", [[HTTPClient.METHOD_PATCH, path, old]])
+	else:
+		result = {"ok": false, "message": "Couldn't change that text: %s" % str(r["error"])}
+	busy = false
+	return result
+
+
 func _fetch_text_outlines() -> void:
-	## The glyph outlines of every text, from the backend (it owns the fonts), once per content / font / size / rotation / place.
+	## The glyph outlines of every text, from the backend (it owns the fonts), once per content / every field of TEXT_DEFAULTS / place.
 	for id in texts:
 		var t: Dictionary = texts[id]
-		var key := "%s|%s|%s|%s|%s" % [t["content"], t["font"], t["size"], t["rot"], str(points.get(t["anchor"], Vector2.ZERO))]
+		var key := var_to_str([t["content"], TEXT_DEFAULTS.keys().map(func(field): return t.get(field)), points.get(t["anchor"], Vector2.ZERO)])
 		if _text_keys.get(id, "") == key and text_outlines.has(id):
 			continue
 		var r: Dictionary = await api.call(HTTPClient.METHOD_GET, SKETCH + sketch_id + "/texts/" + id + "/preview", null)
@@ -865,6 +896,7 @@ func _fetch_text_outlines() -> void:
 			for hole in contour.get("holes", []):
 				polys.append((hole as Array).map(func(p): return Vector2(float(p[0]), float(p[1]))))
 		text_outlines[id] = polys
+		text_drawn += 1
 		_text_keys[id] = key
 	for id in text_outlines.keys():
 		if not texts.has(id):
@@ -4661,8 +4693,11 @@ func undo() -> bool:
 	busy = true
 	var labels: Dictionary = step.get("labels", {})
 	var index := 0
+	var lost := "" # why the old words of a text could not be put back
 	for entry in step["calls"]:
 		var done: Dictionary = await api.call(int(entry[0]), str(entry[1]), entry[2] if entry.size() > 2 else null)
+		if str(step["label"]) == "text change" and not done["ok"]:
+			lost = str(done["error"]) # (a PATCH refuses characters no font has, even old ones out of a file: said, as nothing else would show it)
 		if labels.has(index) and done["ok"] and done["json"] is Dictionary and (done["json"] as Dictionary).has("id"):
 			await api.call(HTTPClient.METHOD_PUT, SKETCH + sketch_id + "/constraints/" + str(done["json"]["id"]) + "/label", labels[index])
 		index += 1
@@ -4672,4 +4707,6 @@ func undo() -> bool:
 	ghosts.clear()
 	await refresh(true)
 	busy = was_busy
+	if lost != "":
+		status.emit("Couldn't put the old text back: %s" % lost)
 	return true

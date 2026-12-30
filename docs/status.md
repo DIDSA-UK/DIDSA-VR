@@ -596,3 +596,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Fixed:** a part that leaves the table with a sketch open, or while its new shape is on its way, gets the shape it has now in the world, its bodies too (and no other part gets it); a part with only points or construction lines that leaves before its features are read is kept; Redo of a feature on one of several bodies; asking for an axis before the 3D sketches at rest are there; a bend between a line and a construction line is drawn sharp, as the server makes it.
 - **Verified:** headless (`table_left_at_once`, `design_table_redo`, `table_zoom`, `sketch3d_drawing`), a local backend (`e2e_table_left_at_once`).
 - **Not verified:** a headset.
+
+## 2026-12-30: the Text tool's full settings, and changing a placed text (DIDSA-CAD `docs/text-tool-worker-briefs.md` C)
+
+- **Built:** the server's 20 fonts as a list; bold, italic, alignment, anchor height, letter and line spacing, mirrored; one text picked in Select shows its values and is changed with Undo. The words are now typed on the full keyboard (the button opened the number pad). How it works: `design-table.md`, "Text".
+- **Verified:** headless (`design_table_curves`), a local backend (`e2e_curves`).
+- **Not verified:** a headset: whether the panel's rows and the font list are easy to press, and where the full keyboard docks at the table.
+- **Open:** no line break on the popup keyboard; no preview before placing.

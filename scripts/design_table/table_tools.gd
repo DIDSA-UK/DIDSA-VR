@@ -101,7 +101,7 @@ const HINTS := {
 	"ellipse": "Pick the centre, the end of the long axis, then a point as far from that axis as the short radius.",
 	"ellipse_arc": "Pick the centre, the end of the long axis, a point for the short radius, then the start and the end of the arc (counter-clockwise).",
 	"spline": "Pick the points the curve passes through, in order, then press Finish spline.",
-	"text": "Press Text and type the words, choose the font and size below, then pick where it goes.",
+	"text": "Press Text and type the words, choose the font and height below, then pick where it goes.",
 	"trim": "Aim at the part of a line, circle or arc to cut away (it must cross another line or curve) and pull the trigger. A line's end can also be pulled out to the next crossing.",
 	"offset": "Set the distance below, then pick a line or arc: a copy is made that far to one side (Reverse for the other).",
 	"dimension": "Pick a line, a circle, or points; the dimension follows the laser. Stick left / right or the row below changes its kind; pull on empty sheet to drop it and type the value. B steps back.",

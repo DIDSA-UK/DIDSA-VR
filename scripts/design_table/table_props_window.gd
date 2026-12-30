@@ -13,7 +13,8 @@ signal option_pressed(option_id: String)
 ## An option may carry "wide": true for a line of its own, and "group": "<name>" for a caption over a run of related options. Apply and any text
 ## longer than HALF_LINE_CHARS always take a whole line. A toggle may carry "per_row": n: the run of toggles is then a grid n to a line at 1/n of the
 ## panel's width (a KIND list, whose labels must be readable: a 110 px chip clips "Horizontal length"), not chips that wrap. Not verified on a headset: the
-## row height is about 2.6 cm on the 0.40 m panel.
+## row height is about 2.6 cm on the 0.40 m panel. A toggle with "held": true is moved only by the next option list (a press that changes nothing, or is
+## refused, must not flip it); an option with "setting": true is one of a tool's own settings and does not count towards LONG_MENU.
 const ROW_HEIGHT := 38.0 ## 2.2 cm on the 0.30 m panel (it was 44: with 6 px gaps a picked line's Select menu needed 361 px of the 263 the scroll area had)
 const ROW_GAP := 4
 const LONG_MENU := 8 ## a menu of this many captioned options (the Select menu; Extrude and the like are not) drops the tool's idle instruction from the tip (a status phrase, a warning or an error stays): the list is what the panel is for then
@@ -154,7 +155,7 @@ func set_wanted(wanted: bool) -> void:
 func _grouped_count() -> int:
 	var n := 0
 	for o in _options:
-		if str(o.get("group", "")) != "":
+		if str(o.get("group", "")) != "" and not bool(o.get("setting", false)):
 			n += 1
 	return n
 
@@ -258,6 +259,8 @@ func _make_button(o: Dictionary) -> Button:
 		b.custom_minimum_size = Vector2(CHIP_WIDTH, ROW_HEIGHT)
 	var id := str(o.get("id", ""))
 	b.pressed.connect(func() -> void:
+		if bool(o.get("held", false)):
+			b.set_pressed_no_signal(bool(o.get("pressed", false)))
 		UiFeedback.haptic(_right, "tick")
 		option_pressed.emit(id))
 	return b

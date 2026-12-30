@@ -191,6 +191,8 @@ static func error_text(parsed) -> String:
 	if parsed is Dictionary and parsed.has("detail"):
 		var detail = parsed["detail"]
 		if detail is Dictionary:
+			if str(detail.get("type", "")) == "text_unsupported_characters":
+				return str(detail.get("message", "This font has no such characters.")) # the backend names them
 			if str(detail.get("type", "")) in ["invalid_guide_curve_ref", "invalid_spring_parameters", "spring_failed"] and detail.has("detail"):
 				return str(detail["detail"]) # the backend's words: a loft guide names the guide and the section, a spring says why (e.g. its solid length)
 			var named := str(detail.get("type", detail.get("message", JSON.stringify(detail))))
