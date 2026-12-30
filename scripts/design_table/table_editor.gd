@@ -47,6 +47,7 @@ const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 const FeatureTools := preload("res://scripts/design_table/features/feature_tools.gd")
 const FeaturePreview := preload("res://scripts/design_table/feature_preview.gd")
 const BuildTree := preload("res://scripts/design_table/build_tree.gd")
+const TextOptions := preload("res://scripts/design_table/text_options.gd")
 const MateHealth := preload("res://scripts/design_table/mate_health.gd")
 const DirtyMates := preload("res://scripts/design_table/dirty_mates.gd")
 const FaceHighlight := preload("res://scripts/face_highlight.gd")
@@ -69,14 +70,13 @@ const PICK_FROM_STATES := ["sketch", "pick_plane", "extrude", "pick_edges", "pic
 const CURVE_REACH := 0.012 ## world metres around the laser in which a curve of an earlier sketch is picked
 const ON_FACE := 0.05 ## mm: a line or axis this near the plane of the face the laser hit lies on it
 const ORIGIN_DIRECTIONS := {"x": Vector3(1, 0, 0), "y": Vector3(0, 1, 0), "z": Vector3(0, 0, 1)}
-const SIGNED_OPTIONS := ["mb_dx", "mb_dy", "mb_dz", "mb_rot_angle", "text_rot", "g_helix", "g_shift"] ## settings that may be negative or zero (a move along an axis, a helix hand)
+const SIGNED_OPTIONS := ["mb_dx", "mb_dy", "mb_dz", "mb_rot_angle", "g_helix", "g_shift"] ## settings that may be negative or zero (a move along an axis, a helix hand)
 const NONNEGATIVE_OPTIONS := ["g_bore", "g_fillet", "g_backlash", "r_backlash", "r_backing", "b_bore", "b_spiral"] ## settings that may be zero (none) but not negative
 const REFIT_AT := 0.08 ## how much larger or smaller (a natural logarithm) the part gets before lines of a set thickness are made again, when the zoom rests...
 const REFIT_REST_MS := 120
 const REFIT_FAR := 0.4 ## ...and while it goes on
 const PICK_RANGE := 4.0 ## metres: how far the laser reaches onto the table
 const SNAP_RADIUS := 0.012 ## world metres around the laser in which a snap is taken
-const FONTS := ["Open Sans", "Roboto", "Lato", "Fira Sans", "Barlow", "PT Sans", "IBM Plex Serif", "IBM Plex Mono", "Space Mono", "Rajdhani"] ## the backend's bundled fonts (app/sketch/text_fonts.py FONT_ALLOWLIST)
 const DOUBLE_PULL_MS := 500
 
 var table ## design_table.gd
@@ -106,10 +106,15 @@ var vertices: Array = [] ## picked vertex entities {kind: "vertex", body_id, ind
 var edge_limit := 0 ## how many edges one pick may hold (0 = any number); the oldest goes when it is exceeded
 var vertex_limit := 0 ## likewise for vertices
 var plane_base2: Dictionary = {} ## the second plane of a midplane (the first is plane_base)
+var text_style: Dictionary = SketchSession.TEXT_DEFAULTS.duplicate() ## how the Text tool's next text is made (kept from sketch to sketch)
+var text_fonts: Array = [] ## GET /sketch/text-fonts, of the server `_fonts_server` (text_options.gd)
+var _fonts_server: Variant = null
+var _fonts_asking: Variant = null
+var _font_list_open := false ## the Text options are showing the list of fonts
 var redo_stack: Array = [] ## what Undo took back, newest last: {kind: "create", type, route, body} (the create request, sent again by Redo: the feature gets a new id) or {kind: "edit", entry} (a Build-tree edit: its new value is put back). Any new action clears it
 var created_requests := {} ## id of a feature made here -> {type, route, body}: how to make it again
 var feature_stack: Array = [] ## what Undo takes back after the sketch is spent, newest last: the id of a feature made here (taken back by deleting it), or {kind: "edit", id, type, payload} for a value changed in the Build tree (taken back by putting the old value back)
-var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "sw_thin": false, "sw_wall": 2.0, "sw_dir": "outward", "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "text_font": "Open Sans", "text_size": 10.0, "text_rot": 0.0, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
+var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "sw_thin": false, "sw_wall": 2.0, "sw_dir": "outward", "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
 	"pat_type": "rectangular", "pat_dir1": "x", "pat_count1": 3.0, "pat_spacing1": 20.0, "pat_rev1": false, "pat_dir2": "none", "pat_count2": 2.0, "pat_spacing2": 20.0, "pat_rev2": false,
 	"pat_count_ang": 4.0, "pat_angle": 360.0, "pat_rev_ang": false, "pat_merge": false, "pat_pick": "bodies"}
 var faces: Array = [] ## picked face entities (Shell)
@@ -2035,6 +2040,7 @@ func reopen_sketch(feature_id: String) -> bool:
 			set_state("pick_plane")
 		return false
 	session = new_session
+	_sync_text_settings()
 	_opened_revision = session.revision
 	session.changed.connect(_on_session_changed)
 	session.fully_constrained.connect(_on_fully_constrained)
@@ -2273,6 +2279,7 @@ func _on_session_changed() -> void:
 	var selection_key := str(session.selection.map(func(e): return "%s:%s" % [e["kind"], e["id"]])) if session != null else ""
 	if selection_key != _menu_key:
 		_menu_key = selection_key
+		_font_list_open = false
 	_refresh_view()
 	_update_options()
 	sync_undo_redo()
@@ -2964,6 +2971,7 @@ func on_tool_changed(tool_id: String) -> void:
 			sketch_3d_blocks("choose a tool")
 			table.manager.deactivate.call_deferred()
 		return
+	_font_list_open = false
 	bodies.clear() # the bodies another tool picked are not this tool's targets
 	edge_limit = 0 # (Create Plane limits how many edges / corners it holds; no other tool does)
 	vertex_limit = 0
@@ -3046,6 +3054,9 @@ func _update_option_list() -> void:
 		SELECT_TOOL:
 			if session != null:
 				list = _menu_options()
+				var picked := _selected_text()
+				if picked != "" and repick_point == "":
+					list = _text_panel(session.texts[picked]) + ([] if _font_list_open else list)
 				if repick_point != "":
 					list = [{"id": "refs_next", "text": "Skip", "disabled": _repick_queue.size() < 2}, {"id": "refs_cancel", "text": "Stop fixing"}]
 				elif list.is_empty() and not session.flagged_references().is_empty():
@@ -3073,9 +3084,7 @@ func _update_option_list() -> void:
 		"spline":
 			list = [{"id": "finish_spline", "text": "Finish spline (%d points)" % (session.pending.size() if session != null else 0), "disabled": session == null or session.pending.size() < 2}]
 		"text":
-			list = [{"id": "text_edit", "text": "Text: %s" % (session.text_content if session != null and session.text_content != "" else "type it")},
-				{"id": "text_font", "text": "Font: %s" % str(options["text_font"])}, {"id": "text_size", "text": "Size %.1f mm" % float(options["text_size"])},
-				{"id": "text_rot", "text": "Turn %s deg" % BuildTree.number(float(options["text_rot"]))}]
+			list = _text_panel(_new_text_values())
 		"offset":
 			list = [{"id": "offset_dist", "text": "Distance %.2f mm" % float(options["offset_dist"])}, {"id": "offset_flip", "text": "Reverse", "toggle": true, "pressed": bool(options["offset_flip"])}]
 	table.ui.set_options(list)
@@ -3089,6 +3098,9 @@ func _menu_options() -> Array:
 func on_option(option_id: String) -> void:
 	if sketch3d.is_open():
 		sketch3d.on_option(option_id)
+		return
+	if option_id.begins_with("text_") or option_id.begins_with("font:"):
+		await _on_text_option(option_id)
 		return
 	if option_id == "fix_apply":
 		await _finish_fix()
@@ -3193,20 +3205,6 @@ func on_option(option_id: String) -> void:
 		"finish_spline":
 			if session != null:
 				await session.finish_spline()
-		"text_edit":
-			if session != null:
-				table.open_keyboard(session.text_content, func(text: String) -> void:
-					session.text_content = text.strip_edges()
-					_update_options(), {"title": "Text to place"})
-		"text_font":
-			var fonts: Array = FONTS
-			options["text_font"] = fonts[(fonts.find(str(options["text_font"])) + 1) % fonts.size()]
-			if session != null:
-				session.text_font = str(options["text_font"])
-		"text_size":
-			type_option("text_size", "Text height (mm)")
-		"text_rot":
-			type_option("text_rot", "Turn the text (degrees, negative the other way)")
 		"offset_dist":
 			type_option("offset_dist", "Offset distance (mm)")
 		"offset_flip":
@@ -3221,6 +3219,9 @@ func type_option(key: String, title: String) -> void:
 
 
 func option_typed(key: String, text: String) -> void:
+	if TextOptions.NUMBERS.has(key):
+		await _text_number_typed(key, text, _selected_text())
+		return
 	var cleaned := text.strip_edges()
 	if NONNEGATIVE_OPTIONS.has(key):
 		if not cleaned.is_valid_float() or cleaned.to_float() < 0.0:
@@ -3241,7 +3242,6 @@ func option_typed(key: String, text: String) -> void:
 			UiFeedback.haptic(table._right, "error")
 			return
 		options[key] = cleaned.to_float()
-		_sync_text_settings()
 		_update_options()
 		schedule_preview()
 		return
@@ -3270,9 +3270,130 @@ func option_typed(key: String, text: String) -> void:
 		UiFeedback.haptic(table._right, "error")
 		return
 	options[key] = cleaned.to_float()
-	_sync_text_settings()
 	_update_options()
 	schedule_preview()
+
+
+# --- Text: the Text tool's settings, and a placed text picked in Select -------------------------------------------
+
+func _selected_text() -> String:
+	## The one text the Select tool has picked, or "" (two things picked, or a label, is not one text).
+	if session == null or table == null or table.active_tool != SELECT_TOOL or session.selection.size() != 1 or not session.annotations.is_empty():
+		return ""
+	var picked: Dictionary = session.selection[0]
+	return str(picked["id"]) if str(picked["kind"]) == "text" and session.texts.has(str(picked["id"])) else ""
+
+
+func _new_text_values() -> Dictionary:
+	var values := text_style.duplicate()
+	values["content"] = session.text_content if session != null else ""
+	return values
+
+
+func _text_panel(values: Dictionary) -> Array:
+	var server := _server_name()
+	if api != null and _fonts_server != server:
+		_load_text_fonts.call_deferred() # not from inside the list being built
+	var fonts: Array = text_fonts if _fonts_server == server else []
+	return TextOptions.font_list(values, fonts) if _font_list_open and not fonts.is_empty() else TextOptions.options(values, fonts)
+
+
+func _server_name() -> String:
+	return str(api.get("backend_url")) if api != null else ""
+
+
+func _load_text_fonts() -> void:
+	## The backend's fonts, asked once for each server. A failed question is asked again the next time the Text options are shown.
+	var server := _server_name()
+	if api == null or _fonts_server == server or _fonts_asking == server:
+		return
+	_fonts_asking = server
+	var r: Dictionary = await _call(HTTPClient.METHOD_GET, "/sketch/text-fonts", null)
+	if _fonts_asking == server:
+		_fonts_asking = null
+	if server != _server_name():
+		return # another server's answer
+	if not r["ok"] or not (r["json"] is Array):
+		table.set_status("Couldn't get the fonts: %s" % str(r["error"]))
+		return
+	text_fonts = r["json"]
+	_fonts_server = server
+	_update_options()
+
+
+func _on_text_option(option_id: String) -> void:
+	var target := _selected_text()
+	var values: Dictionary = session.texts[target] if target != "" else _new_text_values()
+	if option_id == "text_font":
+		_font_list_open = true
+	elif option_id == "text_font_back":
+		_font_list_open = false
+	elif option_id == "text_edit":
+		_type_text_content(target)
+	elif TextOptions.NUMBERS.has(option_id):
+		var shown := BuildTree.number(float(values[TextOptions.NUMBERS[option_id]["field"]]))
+		var asked_of: RefCounted = session
+		table.open_keyboard(shown, func(text: String) -> void:
+			if text != shown and session == asked_of: # OK on the untouched value changes nothing (it may be rounded)
+				_text_number_typed(option_id, text, target), {"title": str(TextOptions.NUMBERS[option_id]["title"])})
+	else:
+		var changes := TextOptions.change_for(option_id, values, text_fonts)
+		if option_id.begins_with("font:"):
+			_font_list_open = false
+		await _change_text(target, changes)
+	_update_options()
+
+
+func _type_text_content(target: String) -> void:
+	## The words, on the full keyboard. A text of several lines (the flat app makes them; this keyboard has no line break) is shown with " / "
+	## between them, and only typing replaces it.
+	if session == null:
+		return
+	var asked_of: RefCounted = session
+	var content: String = session.texts[target]["content"] if target != "" else session.text_content
+	var shown := content.replace("\n", " / ")
+	var title := "Text to place" if target == "" else "Change the text"
+	if content.contains("\n"):
+		title += " (typing replaces its lines with one)"
+	table.open_keyboard(shown, func(text: String) -> void:
+		if text == shown or session != asked_of:
+			return
+		if text.strip_edges() == "" and target != "":
+			table.set_status("A text can't be empty. Delete takes it away.")
+			UiFeedback.haptic(table._right, "error")
+			return
+		_change_text(target, {"content": text.strip_edges()}), {"mode": "full", "title": title})
+
+
+func _text_number_typed(option_id: String, text: String, target: String) -> void:
+	var read := TextOptions.typed(option_id, text)
+	if not read["ok"]:
+		table.set_status(str(read["message"]))
+		UiFeedback.haptic(table._right, "error")
+		return
+	await _change_text(target, read["change"])
+
+
+func _change_text(target: String, changes: Dictionary) -> void:
+	## `target` "" is the text still to be placed; else the placed one of that id.
+	if changes.is_empty():
+		return
+	if target == "":
+		if changes.has("content") and session != null:
+			session.text_content = changes["content"]
+			changes = changes.duplicate()
+			changes.erase("content")
+		text_style.merge(changes, true)
+		_sync_text_settings()
+	elif session != null:
+		var result: Dictionary = await session.change_text(target, changes)
+		if result["ok"]:
+			UiFeedback.haptic(table._right, "confirm")
+		elif str(result["message"]) != "":
+			table.set_status(str(result["message"]))
+			UiFeedback.haptic(table._right, "error")
+		sync_undo_redo()
+	_update_options()
 
 
 # --- Edges (Fillet / Chamfer) -----------------------------------------------------------------
@@ -3818,9 +3939,7 @@ func apply_feature() -> void:
 
 func _sync_text_settings() -> void:
 	if session != null:
-		session.text_font = str(options["text_font"])
-		session.text_size = float(options["text_size"])
-		session.text_rotation = float(options["text_rot"])
+		session.text_style = text_style.duplicate()
 
 
 func _plane_name(spec: Dictionary) -> String:

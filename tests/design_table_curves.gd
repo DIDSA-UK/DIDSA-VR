@@ -1,7 +1,8 @@
 extends SceneTree
 ## The Ellipse, Ellipse Arc, Spline and Text sketch tools (Phase 6.6) at the session level, fake backend. Taps become the right create bodies (the ellipse's short radius is the
 ## third tap's distance off the long axis, clamped to the long radius; the arc's start / end are parametric angles); a spline waits for Finish and refuses fewer than two points;
-## Text refuses empty content and sends content / font / size / turn; one Undo step each (the delete of that entity). Ingest: the entity lists are read from the export, their
+## Text refuses empty content and sends content and every field; its fonts are the server's, asked once for each server; a placed text picked in Select
+## is changed by PATCH (with Undo, and its outlines fetched again); one Undo step each (the delete of that entity, or the old values). Ingest: the entity lists are read from the export, their
 ## outlines are sampled (an ellipse's extremes, an arc's half, a spline's through-points), the laser's nearest search finds them (a point wins over a curve), Select's menu offers
 ## Construction and Delete for them, Delete and Construction use the right routes, an ellipse's Dimension offers major / minor radius from its constraints.
 ## Run: "$GODOT" --headless --path . --script res://tests/design_table_curves.gd  (see tests/README.md)
@@ -60,19 +61,132 @@ func _initialize() -> void:
 	# --- Text
 	table.manager.activate("text")
 	await rig.frames(2)
-	print("SMOKE Text's panel shows the words, font, size and turn: ", table.props.option_ids() == ["text_edit", "text_font", "text_size", "text_rot"])
+	var fake = rig.fake
+	print("SMOKE Text's panel shows the words, the font, the cuts it has, both alignments and the numbers: ", table.props.option_ids() == ["text_edit", "text_font", "text_bold", "text_italic", "text_align:left", "text_align:center", "text_align:right", "text_valign:baseline", "text_valign:top", "text_valign:middle", "text_valign:bottom", "text_size", "text_rot", "text_letter", "text_line", "text_mirror"], " ", table.props.option_ids())
 	r = await s.tap({"uv": Vector2(5, 5)})
 	print("SMOKE placing with nothing typed is refused, and says why: ", not r["ok"] and String(r["message"]).contains("Type the text") and post(rig, "/texts").is_empty())
-	s.text_content = "HELLO"
+	# the words are typed on the full keyboard (letters), not the number pad
+	await ed.on_option("text_edit")
+	var keyboard = rig.main._keyboard
+	print("SMOKE the words are typed on the full keyboard: ", keyboard.current_mode() == "full")
+	for key in ["H", "E", "L", "L", "O", "OK"]:
+		keyboard._key_pressed(key)
+	await rig.frames(2)
+	print("SMOKE ...and kept for the next tap, shown on the Text button: ", s.text_content == "HELLO" and table.props.option_button("text_edit").text == "Text: HELLO")
+	await ed.on_option("text_font")
+	print("SMOKE Font shows a list to choose from, grouped, with a way back: ", table.props.option_ids() == ["text_font_back", "font:Open Sans", "font:Roboto", "font:Rajdhani", "font:Bungee"] and table.props.option_button("font:Open Sans").button_pressed, " ", table.props.option_ids())
+	await ed.on_option("text_font_back")
+	print("SMOKE ...Back leaves the font as it was: ", table.props.option_ids()[0] == "text_edit" and ed.text_style["font"] == "Open Sans")
+	await ed.on_option("text_bold")
+	await ed.on_option("text_italic")
+	await ed.on_option("text_font")
+	await ed.on_option("font:Rajdhani")
+	print("SMOKE a font with no italic switches it off and hides it, and keeps bold: ", ed.text_style["bold"] and not ed.text_style["italic"] and table.props.option_button("text_italic") == null and table.props.option_button("text_bold") != null)
+	await ed.on_option("text_font")
+	await ed.on_option("font:Bungee")
+	print("SMOKE ...one with neither has no Bold or Italic button: ", not ed.text_style["bold"] and table.props.option_button("text_bold") == null and table.props.option_button("text_italic") == null)
+	await ed.on_option("text_font")
+	await ed.on_option("font:Roboto")
+	await ed.on_option("text_bold")
+	await ed.on_option("text_italic")
+	await ed.on_option("text_align:center")
+	await ed.on_option("text_valign:middle")
+	await ed.on_option("text_mirror")
 	ed.option_typed("text_size", "12")
 	ed.option_typed("text_rot", "-30")
-	await ed.on_option("text_font")
-	await ed.on_option("text_font")
+	ed.option_typed("text_letter", "-10")
+	ed.option_typed("text_line", "1.5")
+	ed.option_typed("text_line", "9")
+	ed.option_typed("text_size", "0")
+	print("SMOKE a value the backend would refuse is refused here, and says the range: ", ed.text_style["line_spacing"] == 1.5 and ed.text_style["size"] == 12.0 and table.status().contains("from 0.001 to 100000"), " ", table.status())
 	r = await s.tap({"uv": Vector2(5, 5)})
 	var t := post(rig, "/texts")
-	print("SMOKE a tap posts the text: content, font (the second in the list), size 12, turn -30 (a negative turn is allowed): ", r["done"] and t[1]["content"] == "HELLO" and t[1]["font"] == "Lato" and t[1]["size"] == 12.0 and t[1]["rotation_degrees"] == -30.0 and t[1].has("anchor_point_id"), " ", t)
-	print("SMOKE the fonts are the backend's allow-list names: ", ed.FONTS.size() == 10 and ed.FONTS[0] == "Open Sans")
-	# --- Ingest and pick
+	var sent: Dictionary = (t[1] as Dictionary).duplicate()
+	sent.erase("anchor_point_id")
+	print("SMOKE a tap posts the text with every field: ", r["done"] and t[1].has("anchor_point_id") and sent == {"content": "HELLO", "font": "Roboto", "bold": true, "italic": true, "size": 12.0, "align": "center", "vertical_align": "middle", "letter_spacing": -10.0, "line_spacing": 1.5, "mirrored": true, "rotation_degrees": -30.0}, " ", t)
+	var asks: int = fake.calls.filter(func(c): return String(c[0]) == "GET /sketch/text-fonts").size()
+	print("SMOKE the fonts were asked for once: ", asks == 1, " ", asks)
+	# --- A placed text is changed
+	var tid: String = s.texts.keys()[0]
+	table.manager.activate(ed.SELECT_TOOL)
+	s.clear_selection()
+	await s.select({"kind": "text", "id": tid})
+	await rig.frames(2)
+	print("SMOKE one text picked in Select shows its values, and Select's own menu under them: ", table.props.option_button("text_edit").text == "Text: HELLO" and table.props.option_button("text_size").text == "Height 12 mm" and table.props.option_button("text_bold").button_pressed and table.props.option_button("text_align:center").button_pressed and table.props.option_button("delete") != null, " ", table.props.option_ids())
+	var previews := func() -> int: return fake.calls.filter(func(c): return String(c[0]).ends_with("/texts/" + tid + "/preview")).size()
+	var before: int = previews.call()
+	var drawn: int = s.text_drawn
+	fake.calls.clear()
+	await ed.on_option("text_bold")
+	var sent_patches: Array = fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH"))
+	print("SMOKE Bold patches only what changed, and the text stays picked: ", sent_patches.size() == 1 and String(sent_patches[0][0]).ends_with("/texts/" + tid) and sent_patches[0][1] == {"bold": false} and not s.texts[tid]["bold"] and s.selection.size() == 1 and not table.props.option_button("text_bold").button_pressed, " ", sent_patches)
+	print("SMOKE ...and its outlines are asked for again: ", previews.call() == 1 and before >= 1 and s.text_drawn == drawn + 1)
+	print("SMOKE ...the Text tool's next text is not changed with it: ", ed.text_style["bold"])
+	await ed.undo()
+	sent_patches = fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH"))
+	print("SMOKE Undo patches the old value back, and the outlines follow: ", sent_patches.back()[1] == {"bold": true} and s.texts[tid]["bold"] and previews.call() == 2, " ", sent_patches.back())
+	await s.select({"kind": "text", "id": tid})
+	fake.calls.clear()
+	await ed.on_option("text_align:center")
+	print("SMOKE pressing what is already on sends nothing: ", fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH")).is_empty())
+	await ed.on_option("text_edit")
+	keyboard._key_pressed("OK")
+	await rig.frames(2)
+	print("SMOKE OK on the untouched words sends nothing: ", fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH")).is_empty())
+	s.texts[tid]["content"] = "ONE\nTWO"
+	s.changed.emit()
+	await ed.on_option("text_edit")
+	print("SMOKE several lines are shown with a mark between them: ", table.props.option_button("text_edit").text == "Text: ONE / TWO")
+	keyboard._key_pressed("OK")
+	await rig.frames(2)
+	print("SMOKE ...and OK leaves them as they are: ", fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH")).is_empty())
+	await ed.on_option("text_edit")
+	for key in ["N", "E", "W", "OK"]:
+		keyboard._key_pressed(key)
+	await rig.frames(3)
+	sent_patches = fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH"))
+	print("SMOKE typing new words patches them: ", sent_patches.size() == 1 and sent_patches[0][1] == {"content": "NEW"}, " ", sent_patches)
+	fake.calls.clear()
+	await ed.on_option("text_size")
+	keyboard._key_pressed("2")
+	keyboard._key_pressed("0")
+	keyboard._key_pressed("OK")
+	await rig.frames(3)
+	sent_patches = fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH"))
+	print("SMOKE a height typed on the number pad patches it: ", sent_patches.size() == 1 and sent_patches[0][1] == {"size": 20.0}, " ", sent_patches)
+	for kept in fake.entities:
+		if str(kept["id"]) == tid:
+			kept["content"] = "日" # (a text out of a file may hold characters no font here has)
+	await ed.on_option("text_font")
+	await ed.on_option("font:Open Sans")
+	print("SMOKE a character the font has not is named in the backend's words, and nothing changes: ", table.status() == "Couldn't change that text: This font has no 日." and s.texts[tid]["font"] == "Roboto", " ", table.status())
+	table.manager.activate("text")
+	s.text_content = "日"
+	r = await s.tap({"uv": Vector2(30, 30)})
+	print("SMOKE ...and on placing too: ", not r["ok"] and r["message"] == "Couldn't make that text: This font has no 日.", " ", r["message"])
+	s.text_content = "HELLO"
+	fake.backend_url = "fake://two"
+	fake.text_fonts = [{"name": "Lato", "group": "simple", "bold": true, "italic": true}]
+	ed._update_options()
+	await rig.frames(3)
+	await ed.on_option("text_font")
+	print("SMOKE another server is asked for its own fonts: ", table.props.option_ids() == ["text_font_back", "font:Lato"], " ", table.props.option_ids())
+	await ed.on_option("text_font_back")
+	# a sketch the part already has, reopened: the tap posts what the panel shows, not the defaults
+	ed.end_sketch()
+	await rig.frames(2)
+	fake.feature_rows = {"PART_BOX": [{"type": "sketch", "id": "skOld", "sketch_id": "s9", "plane_feature_id": null, "locked": false, "has_lost_reference": false, "resolved_frame_origin": [0, 0, 0], "resolved_x_axis": [1, 0, 0], "resolved_y_axis": [0, 1, 0], "resolved_normal": [0, 0, 1]}]}
+	table.seat(rig.box)
+	table.build.clear()
+	await table.build.reload()
+	await rig.settle(func() -> bool: return table.build.features.size() == 1)
+	var reopened: bool = await ed.reopen_sketch("skOld")
+	s = ed.session
+	s.text_content = "AGAIN"
+	table.manager.activate("text")
+	await s.tap({"uv": Vector2(2, 2)})
+	t = post(rig, "/texts")
+	print("SMOKE a reopened sketch places text as the panel shows it: ", reopened and t[1]["content"] == "AGAIN" and t[1]["font"] == ed.text_style["font"] and t[1]["mirrored"] == true and t[1]["size"] == 12.0, " ", t[1])
 	s.points = {"c": Vector2(0, 0), "ma": Vector2(20, 0), "mi": Vector2(0, 10), "es": Vector2(20, 0), "ee": Vector2(-20, 0), "p1": Vector2(0, 0), "p2": Vector2(20, 15), "p3": Vector2(40, 0), "an": Vector2(30, -20)}
 	s._ingest_entities({"entities": [
 		{"type": "ellipse", "id": "E1", "center_point_id": "c", "major_point_id": "ma", "minor_point_id": "mi", "major_constraint_id": "KM", "minor_constraint_id": "KN"},

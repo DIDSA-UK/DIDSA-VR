@@ -121,9 +121,12 @@ func _initialize() -> void:
 	var refused: Dictionary = await s.tap({"uv": Vector2(0, 0)})
 	print("SMOKE placing text with nothing typed is refused with a reason: ", not refused["ok"] and s.texts.is_empty())
 	s.text_content = "AB"
-	s.text_size = 20.0
+	ed.option_typed("text_size", "20")
+	await wait_for(func() -> bool: return not ed.text_fonts.is_empty(), 300)
 	await ed.on_option("text_font")
-	print("SMOKE the Font button steps to the next bundled font: ", ed.options["text_font"] == "Roboto" and s.text_font == "Roboto")
+	print("SMOKE the Font list is the backend's own (20 fonts, grouped): ", ed.text_fonts.size() == 20 and table.props.option_button("font:Roboto") != null and table.props.option_button("font:Marcellus") != null, " ", ed.text_fonts.size())
+	await ed.on_option("font:Roboto")
+	print("SMOKE ...a font picked from it is the Text tool's: ", s.text_style["font"] == "Roboto")
 	await s.tap({"uv": Vector2(0, 0)})
 	print("SMOKE a tap places the text (real route, the font name accepted): ", s.texts.size() == 1)
 	var tid: String = s.texts.keys()[0] if not s.texts.is_empty() else ""
@@ -131,6 +134,32 @@ func _initialize() -> void:
 	print("SMOKE ...the backend's glyph outlines are fetched (two letters, each with its contours): ", fetched and (s.text_outlines[tid] as Array).size() >= 2, " ", (s.text_outlines.get(tid, []) as Array).size())
 	var near: Vector2 = (s.text_outlines[tid][0] as Array)[0] if fetched else Vector2.ZERO
 	print("SMOKE ...the laser finds the text near a glyph edge: ", s.nearest_entity(near, 1.0).get("kind", "") == "text")
+	# --- ...changed (every kind of field), read back from the backend, and put back by Undo
+	var height := func() -> float:
+		var ys_now: Array = []
+		for poly in s.text_outlines.get(tid, []):
+			ys_now.append_array((poly as Array).map(func(p): return p.y))
+		return ys_now.max() - ys_now.min() if not ys_now.is_empty() else 0.0
+	var tall: float = height.call()
+	table.manager.activate(ed.SELECT_TOOL)
+	await s.select({"kind": "text", "id": tid})
+	for option in ["text_bold", "text_italic", "text_align:center", "text_valign:top", "text_mirror"]:
+		await ed.on_option(option)
+	await ed.option_typed("text_size", "10")
+	await ed.option_typed("text_letter", "25")
+	await ed.option_typed("text_line", "2")
+	await ed.option_typed("text_rot", "-15")
+	var back: Dictionary = await ed.api.request(HTTPClient.METHOD_GET, "/sketch/sketches/%s/texts/%s" % [s.sketch_id, tid], null)
+	var got: Dictionary = back["json"] if back["ok"] else {}
+	print("SMOKE ...changed in Select and read back from the backend: ", got.get("bold") == true and got.get("italic") == true and got.get("align") == "center" and got.get("vertical_align") == "top" and got.get("mirrored") == true and got.get("size") == 10.0 and got.get("letter_spacing") == 25.0 and got.get("line_spacing") == 2.0 and got.get("rotation_degrees") == -15.0 and got.get("content") == "AB" and got.get("font") == "Roboto", " ", got)
+	print("SMOKE ...and drawn as it now is (half the height, turned): ", height.call() < tall * 0.8, " ", tall, " -> ", height.call())
+	var refused_change: Dictionary = await s.change_text(tid, {"content": "日"})
+	print("SMOKE ...a character no font has is refused in the backend's words: ", not refused_change["ok"] and String(refused_change["message"]).ends_with("This font has no 日."), " ", refused_change["message"])
+	for i in 9:
+		await ed.undo()
+	back = await ed.api.request(HTTPClient.METHOD_GET, "/sketch/sketches/%s/texts/%s" % [s.sketch_id, tid], null)
+	got = back["json"] if back["ok"] else {}
+	print("SMOKE ...Undo puts every old value back: ", got.get("bold") == false and got.get("italic") == false and got.get("align") == "left" and got.get("vertical_align") == "baseline" and got.get("mirrored") == false and got.get("size") == 20.0 and got.get("letter_spacing") == 0.0 and got.get("line_spacing") == 1.0 and got.get("rotation_degrees") == 0.0 and absf(height.call() - tall) < 0.01, " ", got)
 	s.set_tool("")
 	table.manager.activate("extrude")
 	ed.options["boss"] = true

@@ -171,7 +171,7 @@ func _sketch_lines() -> PartLines:
 		content_box()
 		key = _box_key
 	else: # (it changes in place while it is drawn)
-		key = [session, session.text_outlines.size()]
+		key = [session, session.text_outlines.size(), session.text_drawn]
 		for kind in ["points", "lines", "circles", "arcs", "ellipses", "ellipse_arcs", "splines", "texts"]:
 			key.append((session.get(kind) as Dictionary).hash())
 	if _drawn == null or _drawn_key != key:
