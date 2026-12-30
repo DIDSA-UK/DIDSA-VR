@@ -3,6 +3,12 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Text drawn where it is (30 Dec; DIDSA-CAD text tool plan, whole-plan review; headless, **not run on a headset**)
+
+- Fixed: the letters of a text that follows a curve stayed on the old curve when only the curve changed; a straight text stayed in its old place after a drag or a dimension edit moved its anchor.
+- A text whose curve is trimmed stays on it: DIDSA-CAD's server does that now.
+- Test: `design_table_curves`.
+
 ## One body of a feature hidden in the flat app (29 Dec; DIDSA-CAD bug report 29 Dec, brief A; headless and a local backend, **not run on a headset**)
 
 - The flat app can now hide one of several bodies that a feature made. The world shows it so, and a save from here keeps it. On the design table Hide / Show is still of the feature.

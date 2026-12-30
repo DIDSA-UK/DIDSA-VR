@@ -70,7 +70,7 @@ var ellipse_arcs := {} ## id -> {c, ma, mi, s, e, construction}
 var splines := {} ## id -> {through: [point ids], control: [handle point ids], construction}
 ## A Text's fields besides its content and anchor, as the backend names them, with its defaults
 const TEXT_DEFAULTS := {"font": "Open Sans", "bold": false, "italic": false, "size": 10.0, "align": "left", "vertical_align": "baseline", "letter_spacing": 0.0, "line_spacing": 1.0, "mirrored": false, "rotation_degrees": 0.0}
-var texts := {} ## id -> {anchor, content, construction, and every field of TEXT_DEFAULTS}
+var texts := {} ## id -> {anchor, content, construction, path_entity_ids (the curves it follows, if any), path_reversed, path_spread, and every field of TEXT_DEFAULTS}
 var text_outlines := {} ## text id -> [glyph polylines], fetched from the backend (its font outlines), keyed by what they were made from
 var text_drawn := 0 ## counts the fetched outlines (an outline changes under the same id; table_sight.gd watches this)
 var _text_keys := {}
@@ -370,8 +370,8 @@ func refresh(with_entities: bool = true, solve_body: Variant = null) -> bool:
 		var exported: Dictionary = await api.call(HTTPClient.METHOD_GET, SKETCH + sketch_id + "/export", null)
 		if exported["ok"]:
 			_ingest_entities(exported["json"])
-			if not texts.is_empty() or not text_outlines.is_empty():
-				await _fetch_text_outlines()
+	if not texts.is_empty() or not text_outlines.is_empty(): # also when only points moved: a text stands on its anchor, or on a curve
+		await _fetch_text_outlines()
 	_note_state()
 	changed.emit()
 	return true
@@ -478,7 +478,8 @@ func _ingest_entities(json: Dictionary) -> void:
 			"spline":
 				splines[id] = {"through": e.get("through_point_ids", []), "control": e.get("control_point_ids", []), "construction": bool(e.get("construction", false))}
 			"text":
-				var text := {"anchor": str(e["anchor_point_id"]), "content": str(e.get("content", "")), "construction": bool(e.get("construction", false))}
+				var text := {"anchor": str(e["anchor_point_id"]), "content": str(e.get("content", "")), "construction": bool(e.get("construction", false)),
+					"path_entity_ids": _strings(e.get("path_entity_ids", [])), "path_reversed": bool(e.get("path_reversed", false)), "path_spread": bool(e.get("path_spread", false))}
 				for key in TEXT_DEFAULTS:
 					text[key] = type_convert(e.get(key, TEXT_DEFAULTS[key]), typeof(TEXT_DEFAULTS[key]))
 				texts[id] = text
@@ -880,11 +881,26 @@ func change_text(id: String, changes: Dictionary) -> Dictionary:
 	return result
 
 
+func _curves_now(ids: Array) -> Array:
+	## The curves a text follows as they are now: each one's points in their places. Changes whenever the letters on them would.
+	var out: Array = []
+	for id in ids:
+		for curves in [lines, circles, arcs, ellipses, ellipse_arcs, splines]:
+			if curves.has(id):
+				for value in (curves[id] as Dictionary).values():
+					for point in (value if value is Array else [value]):
+						if points.has(point):
+							out.append(points[point])
+				out.append(id)
+	return out
+
+
 func _fetch_text_outlines() -> void:
-	## The glyph outlines of every text, from the backend (it owns the fonts), once per content / every field of TEXT_DEFAULTS / place.
+	## The glyph outlines of every text, from the backend (it owns the fonts), once per content / every field of TEXT_DEFAULTS / place / the curves it follows.
 	for id in texts:
 		var t: Dictionary = texts[id]
-		var key := var_to_str([t["content"], TEXT_DEFAULTS.keys().map(func(field): return t.get(field)), points.get(t["anchor"], Vector2.ZERO)])
+		var key := var_to_str([t["content"], TEXT_DEFAULTS.keys().map(func(field): return t.get(field)), points.get(t["anchor"], Vector2.ZERO),
+			t.get("path_entity_ids", []), t.get("path_reversed", false), t.get("path_spread", false), _curves_now(t.get("path_entity_ids", []))])
 		if _text_keys.get(id, "") == key and text_outlines.has(id):
 			continue
 		var r: Dictionary = await api.call(HTTPClient.METHOD_GET, SKETCH + sketch_id + "/texts/" + id + "/preview", null)
