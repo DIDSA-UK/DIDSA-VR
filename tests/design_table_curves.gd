@@ -63,6 +63,12 @@ func _initialize() -> void:
 	await rig.frames(2)
 	var fake = rig.fake
 	print("SMOKE Text's panel shows the words, the font, the cuts it has, both alignments and the numbers: ", table.props.option_ids() == ["text_edit", "text_font", "text_bold", "text_italic", "text_align:left", "text_align:center", "text_align:right", "text_valign:baseline", "text_valign:top", "text_valign:middle", "text_valign:bottom", "text_size", "text_rot", "text_letter", "text_line", "text_mirror"], " ", table.props.option_ids())
+	print("SMOKE ...with the tool's instructions still above them: ", table.props.tip_text().contains("pick where it goes"), " ", table.props.tip_text())
+	var on_already: Button = table.props.option_button("text_align:left")
+	on_already.set_pressed_no_signal(false) # what a real press does to a toggle before it says it was pressed
+	on_already.pressed.emit()
+	await rig.frames(2)
+	print("SMOKE pressing the alignment that is already on leaves it lit: ", table.props.option_button("text_align:left").button_pressed)
 	r = await s.tap({"uv": Vector2(5, 5)})
 	print("SMOKE placing with nothing typed is refused, and says why: ", not r["ok"] and String(r["message"]).contains("Type the text") and post(rig, "/texts").is_empty())
 	# the words are typed on the full keyboard (letters), not the number pad
@@ -129,6 +135,10 @@ func _initialize() -> void:
 	fake.calls.clear()
 	await ed.on_option("text_align:center")
 	print("SMOKE pressing what is already on sends nothing: ", fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH")).is_empty())
+	s.busy = true
+	await ed.on_option("text_bold")
+	s.busy = false
+	print("SMOKE a change while the sketch is still saving is not sent, and says so: ", fake.calls.filter(func(c): return String(c[0]).begins_with("PATCH")).is_empty() and table.status() == ed.BUSY_NOTE and table.props.option_button("text_bold").button_pressed, " ", table.status())
 	await ed.on_option("text_edit")
 	keyboard._key_pressed("OK")
 	await rig.frames(2)
@@ -160,6 +170,10 @@ func _initialize() -> void:
 	await ed.on_option("text_font")
 	await ed.on_option("font:Open Sans")
 	print("SMOKE a character the font has not is named in the backend's words, and nothing changes: ", table.status() == "Couldn't change that text: This font has no 日." and s.texts[tid]["font"] == "Roboto", " ", table.status())
+	await s.refresh() # the sketch now reads the characters out of the file
+	await s.change_text(tid, {"content": "X"})
+	await ed.undo()
+	print("SMOKE an Undo the backend refuses (old words out of a file) says so: ", table.status() == "Couldn't put the old text back: This font has no 日.", " ", table.status())
 	table.manager.activate("text")
 	s.text_content = "日"
 	r = await s.tap({"uv": Vector2(30, 30)})

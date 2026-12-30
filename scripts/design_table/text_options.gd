@@ -32,16 +32,16 @@ static func options(values: Dictionary, fonts: Array) -> Array:
 	]
 	var font := font_row(fonts, str(values["font"]))
 	if bool(font.get("bold", false)):
-		list.append({"id": "text_bold", "text": "Bold", "toggle": true, "pressed": bool(values["bold"]), "group": "Text"})
+		list.append({"id": "text_bold", "text": "Bold", "toggle": true, "held": true, "pressed": bool(values["bold"]), "group": "Text"})
 	if bool(font.get("italic", false)):
-		list.append({"id": "text_italic", "text": "Italic", "toggle": true, "pressed": bool(values["italic"]), "group": "Text"})
+		list.append({"id": "text_italic", "text": "Italic", "toggle": true, "held": true, "pressed": bool(values["italic"]), "group": "Text"})
 	for a in ALIGNS:
-		list.append({"id": "text_align:" + a, "text": ALIGNS[a], "toggle": true, "pressed": str(values["align"]) == a, "per_row": 3, "group": "Align"})
+		list.append({"id": "text_align:" + a, "text": ALIGNS[a], "toggle": true, "held": true, "pressed": str(values["align"]) == a, "per_row": 3, "group": "Align"})
 	for a in VERTICAL_ALIGNS:
-		list.append({"id": "text_valign:" + a, "text": VERTICAL_ALIGNS[a], "toggle": true, "pressed": str(values["vertical_align"]) == a, "per_row": 4, "group": "Anchor height"})
+		list.append({"id": "text_valign:" + a, "text": VERTICAL_ALIGNS[a], "toggle": true, "held": true, "pressed": str(values["vertical_align"]) == a, "per_row": 4, "group": "Anchor height"})
 	for id in NUMBERS:
 		list.append({"id": id, "text": str(NUMBERS[id]["label"]) % BuildTree.number(float(values[NUMBERS[id]["field"]])), "group": "Size and spacing"})
-	list.append({"id": "text_mirror", "text": "Mirrored", "toggle": true, "pressed": bool(values["mirrored"]), "group": "Size and spacing"})
+	list.append({"id": "text_mirror", "text": "Mirrored", "toggle": true, "held": true, "pressed": bool(values["mirrored"]), "group": "Size and spacing"})
 	return list
 
 
@@ -51,7 +51,7 @@ static func font_list(values: Dictionary, fonts: Array) -> Array:
 	for f in fonts:
 		var name := str(f.get("name", ""))
 		var group := str(f.get("group", ""))
-		list.append({"id": "font:" + name, "text": name, "toggle": true, "pressed": str(values["font"]) == name, "per_row": 2, "group": FONT_GROUPS.get(group, group)})
+		list.append({"id": "font:" + name, "text": name, "toggle": true, "held": true, "pressed": str(values["font"]) == name, "per_row": 2, "group": FONT_GROUPS.get(group, group)})
 	return list
 
 

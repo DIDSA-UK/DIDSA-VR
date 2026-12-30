@@ -4693,8 +4693,11 @@ func undo() -> bool:
 	busy = true
 	var labels: Dictionary = step.get("labels", {})
 	var index := 0
+	var lost := "" # why the old words of a text could not be put back
 	for entry in step["calls"]:
 		var done: Dictionary = await api.call(int(entry[0]), str(entry[1]), entry[2] if entry.size() > 2 else null)
+		if str(step["label"]) == "text change" and not done["ok"]:
+			lost = str(done["error"]) # (a PATCH refuses characters no font has, even old ones out of a file: said, as nothing else would show it)
 		if labels.has(index) and done["ok"] and done["json"] is Dictionary and (done["json"] as Dictionary).has("id"):
 			await api.call(HTTPClient.METHOD_PUT, SKETCH + sketch_id + "/constraints/" + str(done["json"]["id"]) + "/label", labels[index])
 		index += 1
@@ -4704,4 +4707,6 @@ func undo() -> bool:
 	ghosts.clear()
 	await refresh(true)
 	busy = was_busy
+	if lost != "":
+		status.emit("Couldn't put the old text back: %s" % lost)
 	return true

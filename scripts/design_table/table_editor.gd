@@ -3085,6 +3085,8 @@ func _update_option_list() -> void:
 			list = [{"id": "finish_spline", "text": "Finish spline (%d points)" % (session.pending.size() if session != null else 0), "disabled": session == null or session.pending.size() < 2}]
 		"text":
 			list = _text_panel(_new_text_values())
+			for o in list:
+				o["setting"] = true # (the tool's instructions stay above them)
 		"offset":
 			list = [{"id": "offset_dist", "text": "Distance %.2f mm" % float(options["offset_dist"])}, {"id": "offset_flip", "text": "Reverse", "toggle": true, "pressed": bool(options["offset_flip"])}]
 	table.ui.set_options(list)
@@ -3386,6 +3388,10 @@ func _change_text(target: String, changes: Dictionary) -> void:
 		text_style.merge(changes, true)
 		_sync_text_settings()
 	elif session != null:
+		if session.busy:
+			table.set_status(BUSY_NOTE)
+			UiFeedback.haptic(table._right, "error")
+			return
 		var result: Dictionary = await session.change_text(target, changes)
 		if result["ok"]:
 			UiFeedback.haptic(table._right, "confirm")
