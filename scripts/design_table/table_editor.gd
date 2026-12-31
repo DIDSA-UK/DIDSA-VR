@@ -42,6 +42,8 @@ const Visibility := preload("res://scripts/design_table/visibility.gd")
 const PartFeatures := preload("res://scripts/design_table/part_features.gd")
 const WorldSketches := preload("res://scripts/world_sketches.gd")
 const TableSketch3D := preload("res://scripts/design_table/sketch3d/table_sketch.gd")
+const TableFrame := preload("res://scripts/design_table/fabrication/table_frame.gd")
+const FrameState := preload("res://scripts/design_table/fabrication/frame_state.gd")
 const AtRest3D := preload("res://scripts/design_table/sketch3d/at_rest.gd")
 const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 const FeatureTools := preload("res://scripts/design_table/features/feature_tools.gd")
@@ -85,6 +87,7 @@ var state := "idle"
 var session: RefCounted = null ## sketch_session.gd while a sketch is open
 var features: RefCounted = null ## part_features.gd
 var sketch3d := TableSketch3D.new() ## a 3D sketch on the part, from New 3D sketch to Exit sketch (sketch3d/table_sketch.gd): `session` stays null while one is open
+var frame := TableFrame.new() ## a fabrication on the part, from its tile to Done (fabrication/table_frame.gd)
 var rest_sketches_3d: Node3D = null ## sketch3d/at_rest.gd: the closed ones, drawn on the copy
 var tools: Dictionary = FeatureTools.make_all() ## tool id -> features/feature_tool.gd: what each feature tool shows, does on a pick and sends
 var view: Node3D = null ## sketch_view.gd, a child of the table's copy
@@ -114,7 +117,7 @@ var _font_list_open := false ## the Text options are showing the list of fonts
 var redo_stack: Array = [] ## what Undo took back, newest last: {kind: "create", type, route, body} (the create request, sent again by Redo: the feature gets a new id) or {kind: "edit", entry} (a Build-tree edit: its new value is put back). Any new action clears it
 var created_requests := {} ## id of a feature made here -> {type, route, body}: how to make it again
 var feature_stack: Array = [] ## what Undo takes back after the sketch is spent, newest last: the id of a feature made here (taken back by deleting it), or {kind: "edit", id, type, payload} for a value changed in the Build tree (taken back by putting the old value back)
-var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "sw_thin": false, "sw_wall": 2.0, "sw_dir": "outward", "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
+var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "pl_at": 0.5, "pl_from_end": false, "pl_in_mm": false, "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "sw_thin": false, "sw_wall": 2.0, "sw_dir": "outward", "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
 	"pat_type": "rectangular", "pat_dir1": "x", "pat_count1": 3.0, "pat_spacing1": 20.0, "pat_rev1": false, "pat_dir2": "none", "pat_count2": 2.0, "pat_spacing2": 20.0, "pat_rev2": false,
 	"pat_count_ang": 4.0, "pat_angle": 360.0, "pat_rev_ang": false, "pat_merge": false, "pat_pick": "bodies"}
 var faces: Array = [] ## picked face entities (Shell)
@@ -197,6 +200,7 @@ func setup(p_table, p_api) -> void:
 	api = p_api
 	features = PartFeatures.new(Callable(self, "_call"))
 	sketch3d.setup(self, table)
+	frame.setup(self, table)
 	table._right.button_pressed.connect(_on_right_pressed)
 	table._right.button_released.connect(_on_right_released)
 	geometry_changed.connect(func() -> void: _rest_version += 1)
@@ -340,6 +344,7 @@ func on_cleared() -> void:
 
 func _reset() -> void:
 	sketch3d.leave()
+	frame.leave()
 	rest_sketches_3d = null # (a child of the copy, which goes)
 	cancel_preview()
 	_clear_editing()
@@ -431,6 +436,8 @@ func _process(_delta: float) -> void:
 			_hover_pick_plane(origin, dir)
 		"sketch_3d":
 			sketch3d.hover()
+		"fabrication":
+			frame.hover()
 		"sketch":
 			_follow_window()
 			if view != null and is_instance_valid(view):
@@ -900,6 +907,11 @@ static func _closest_on(points: PackedVector3Array, to: Vector3) -> Dictionary:
 	return best
 
 
+func part_went_on() -> bool:
+	## A feature is being changed that others come after: an edge or a corner has another number in the part on the table than in the part that the feature is made on.
+	return not editing.is_empty() and not table.build.features.is_empty() and str(table.build.features[-1]["id"]) != str(editing["id"])
+
+
 func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 	_hover_face = {}
 	if sketch_picks == null or not is_instance_valid(sketch_picks):
@@ -909,7 +921,8 @@ func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 		var other: Dictionary = SketchPicks.nearest_of(sketch_picks.candidates().filter(func(c: Dictionary) -> bool: return not c.has("in_3d")), table.table_copy, origin, dir, CURVE_REACH)
 		hit = hit if other.is_empty() else other
 	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
-	var edge_hit := _edge_under_laser(origin, dir) if picks.edges_offered() else {} # Extrude's direction takes an edge too: the nearest of the three
+	var for_line: bool = tools.has(table.active_tool) and tools[table.active_tool].takes_line() and not part_went_on()
+	var edge_hit := _edge_under_laser(origin, dir) if for_line or picks.edges_offered() else {} # Extrude's direction takes an edge too: the nearest of the three
 	if not edge_hit.is_empty(): # it has to beat both
 		var beats: bool = hit.is_empty() or _edge_beats(edge_hit, hit["points"], float(hit["distance"]))
 		if beats and not origin_hit.is_empty():
@@ -940,7 +953,7 @@ func _hover_vertices(origin: Vector3, dir: Vector3) -> void:
 	## A point of a 3D sketch counts too, unless the part hides it; where both are, the corner is taken.
 	var hit := _copy_ray(origin, dir)
 	_hover_face = {}
-	var found := LaserPick.entity_for(table.table_copy, hit, origin) if not hit.is_empty() else {}
+	var found := LaserPick.entity_for(table.table_copy, hit, origin) if not hit.is_empty() and not part_went_on() else {}
 	var distance := float(hit.get("distance", INF))
 	if str(found.get("kind", "")) != "vertex":
 		found = AsPicks3D.nearest_point(_usable_3d(rest_sketches_3d.points), table.table_copy, origin, dir, CURVE_REACH) if rest_sketches_3d != null and is_instance_valid(rest_sketches_3d) else {}
@@ -958,7 +971,7 @@ func _hover_vertices(origin: Vector3, dir: Vector3) -> void:
 func _toggle_vertex() -> void:
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "vertex":
 		return
-	if _hover_face.has("in_3d") and str(options["pl_method"]) != "points":
+	if _hover_face.has("in_3d") and not str(options["pl_method"]) in ["points", "line"]:
 		_not_taken_3d("point")
 		return
 	for i in vertices.size():
@@ -1006,7 +1019,7 @@ func _on_right_pressed(action: String) -> void:
 	if action == "by_button" and table.is_open() and table.drawer != null and table.drawer.shown:
 		clear_part_selection() # B closes the drawer, like its X
 		return
-	if action == "by_button" and table.is_open() and sketch3d.back():
+	if action == "by_button" and table.is_open() and (sketch3d.back() or frame.back()):
 		return
 	if action == "by_button" and table.is_open() and intent_back():
 		return # F4: one step back in the dimension flow
@@ -1033,6 +1046,8 @@ func _on_right_pressed(action: String) -> void:
 			await intent_select()
 		"sketch_3d":
 			sketch3d.press()
+		"fabrication":
+			frame.press()
 		"pick_edges":
 			_toggle_edge()
 		"pick_vertices":
@@ -1094,7 +1109,7 @@ func set_part_selection(list: Array) -> void:
 
 func select_build_row(feature_id: String) -> void:
 	## A Build tree row selected on the tree window: the drawer offers what a sketch or a feature can do (selection_actions.gd).
-	if not selection_first or table.build == null or table.build.index_of(feature_id) < 0 or session != null or sketch3d.is_open():
+	if not selection_first or table.build == null or table.build.index_of(feature_id) < 0 or session != null or sketch3d.is_open() or frame.is_open():
 		return
 	part_selection.clear()
 	set_part_selection([{"kind": "feature", "feature_id": feature_id}])
@@ -1170,7 +1185,7 @@ func _sync_part_selection() -> void:
 		highlight.set_set(table.table_copy, part_selection) # (a selected Build row keeps the faces build.select() lit)
 	var selection := current_selection()
 	var tool_running: bool = str(table.active_tool) != "" and session == null
-	if selection.is_empty() or tool_running or sketch3d.is_open() or not table.is_open() or not selection_first or state in ["opening", "pick_curves", "pick_sketch"]:
+	if selection.is_empty() or tool_running or sketch3d.is_open() or frame.is_open() or not table.is_open() or not selection_first or state in ["opening", "pick_curves", "pick_sketch"]:
 		table.drawer.hide_drawer()
 		return
 	var ctx := _drawer_context()
@@ -1845,7 +1860,7 @@ func work_key() -> Array:
 	## Changes with everything that is done to the part: the same twice means that nothing was done in between.
 	return [part_id, _rest_version, state, table.active_tool, feature_stack.duplicate(), redo_stack.size(), table.build.features.map(func(f: Dictionary) -> String: return str(f["id"])),
 			[session.feature_id, session.revision] if session != null else [],
-			[sketch3d.session.drawing.state, sketch3d.session.drawing.base()] if sketch3d.is_open() else []]
+			[sketch3d.session.drawing.state, sketch3d.session.drawing.base()] if sketch3d.is_open() else [], [frame.run, frame.run.steps] if frame.is_open() else []]
 
 
 func sync_rest_sketches() -> void:
@@ -1885,7 +1900,7 @@ func sync_rest_sketches() -> void:
 			rest_sketches.queue_free()
 		rest_sketches = fresh
 		_rest_read = signature
-	rest_sketches.apply_hidden(table.build.hidden_ids())
+	rest_sketches.apply_hidden(table.build.hidden_ids() + frame.left_out())
 	rest_sketches.visible = not (state in ["sketch", "pick_curves"])
 	table.ghost.sync() # (a hidden sketch that is selected: its curves may only have been read now)
 	if state == "pick_sketch":
@@ -1906,15 +1921,23 @@ func _sync_rest_sketches_3d() -> void:
 	if rest_sketches_3d == null or not is_instance_valid(rest_sketches_3d) or rest_sketches_3d.get_parent() != table.table_copy:
 		rest_sketches_3d = AtRest3D.new()
 		table.table_copy.add_child(rest_sketches_3d)
-	rest_sketches_3d.show_rows(table.build.features, table.build.hidden_ids() + table.build.rollback_excluded(), sketch3d.session.feature_id if sketch3d.is_open() else "")
+	rest_sketches_3d.show_rows(table.build.features, table.build.hidden_ids() + left_out(), sketch3d.session.feature_id if sketch3d.is_open() else "")
 	rest_sketches_3d.visible = not (state in ["sketch", "pick_curves"])
 
 
 func sketch_3d_blocks(then: String) -> bool:
-	## A 3D sketch is open, and only one sketch is at a time: says so.
+	## A 3D sketch or a frame is open, and only one is at a time: says so.
 	if sketch3d.is_open():
 		table.set_status("A 3D sketch is open. Press Exit sketch first, then %s." % then)
-	return sketch3d.is_open()
+	elif frame.is_open():
+		table.set_status("A frame is open. Press Done first, then %s." % then)
+	return sketch3d.is_open() or frame.is_open()
+
+
+func left_out() -> Array:
+	## The features the table's copy is drawn without: those that are rolled back, and while a frame is open that one and what comes after it.
+	var out: Array = table.build.rollback_excluded()
+	return out + frame.left_out().filter(func(id: String) -> bool: return not out.has(id))
 
 
 func mirror_across(spec: Dictionary) -> bool:
@@ -2971,6 +2994,11 @@ func on_tool_changed(tool_id: String) -> void:
 			sketch_3d_blocks("choose a tool")
 			table.manager.deactivate.call_deferred()
 		return
+	if frame.is_open():
+		frame.tool_changed(tool_id)
+		return
+	if tool_id != TableFrame.TOOL:
+		frame.forget_start()
 	_font_list_open = false
 	bodies.clear() # the bodies another tool picked are not this tool's targets
 	edge_limit = 0 # (Create Plane limits how many edges / corners it holds; no other tool does)
@@ -3031,6 +3059,14 @@ func _update_options() -> void:
 		return
 	_update_option_list()
 	table.props.set_selection(selection_summary())
+	if markers != null and is_instance_valid(markers):
+		markers.show_new(tools[table.active_tool].new_plane(self) if tools.has(table.active_tool) and session == null and not frame.is_open() else {})
+
+
+func on_option_slid(option_id: String, to: float) -> void:
+	if tools.has(table.active_tool) and not frame.is_open() and not sketch3d.is_open():
+		tools[table.active_tool].handle_slide(self, option_id, to)
+		_update_options()
 
 
 func _update_option_list() -> void:
@@ -3038,6 +3074,9 @@ func _update_option_list() -> void:
 	var list: Array = []
 	if sketch3d.is_open():
 		table.ui.set_options(sketch3d.options())
+		return
+	if frame.is_open():
+		table.ui.set_options(frame.options())
 		return
 	if not fixing.is_empty():
 		var wanted: int = (fixing["paths"] as Array).size()
@@ -3100,6 +3139,9 @@ func _menu_options() -> Array:
 func on_option(option_id: String) -> void:
 	if sketch3d.is_open():
 		sketch3d.on_option(option_id)
+		return
+	if frame.is_open():
+		await frame.on_option(option_id)
 		return
 	if option_id.begins_with("text_") or option_id.begins_with("font:"):
 		await _on_text_option(option_id)
@@ -3519,6 +3561,14 @@ static func _is_gone(picked: Dictionary) -> bool:
 
 
 func _toggle_curve() -> void:
+	var one_line: bool = tools.has(table.active_tool) and tools[table.active_tool].takes_line()
+	if one_line and not _hover_face.is_empty(): # (a line or an edge: one takes the other's place)
+		if str(_hover_face["kind"]) == "edge":
+			curve_picks.clear()
+			_toggle_edge()
+			tools[table.active_tool].on_pick(self, "line")
+			return
+		edges.clear()
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "curve":
 		return
 	if _guide_return != "":
@@ -3544,6 +3594,8 @@ func _toggle_curve() -> void:
 		curve_picks.pop_front()
 	_refresh_lit()
 	table.set_status("%d curve(s) picked." % curve_picks.size())
+	if one_line:
+		tools[table.active_tool].on_pick(self, "line")
 	_update_options()
 	schedule_preview()
 
@@ -3960,6 +4012,8 @@ func selection_summary() -> Array:
 	## What the active tool has picked so far, one line per kind, for the Properties panel's "Selected" list.
 	if sketch3d.is_open():
 		return sketch3d.summary()
+	if frame.is_open():
+		return frame.summary()
 	var lines: Array = []
 	if session != null and not session.selection.is_empty() and table.active_tool == SELECT_TOOL:
 		var counts := {}
@@ -4115,7 +4169,7 @@ func glb_path(filtered: bool, quality := 0.5) -> String:
 	if filtered:
 		for id in table.build.mesh_hidden_ids():
 			path += "&hidden_feature_ids=%s" % str(id).uri_encode()
-		for id in table.build.rollback_excluded():
+		for id in left_out():
 			path += "&rollback_excluded_feature_ids=%s" % str(id).uri_encode()
 	else:
 		path += "&include_hidden_bodies=true" # the whole part, its hidden bodies named (hidden_bodies.gd takes them out of what is drawn)
@@ -4142,7 +4196,7 @@ func at_rest() -> bool:
 
 
 func view_is_filtered() -> bool:
-	return not table.build.mesh_hidden_ids().is_empty() or not table.build.rollback_excluded().is_empty()
+	return not table.build.mesh_hidden_ids().is_empty() or not table.build.rollback_excluded().is_empty() or frame.editing()
 
 
 func hide_in_world(pid: String, seated: MeshInstance3D, shown: Array) -> void:
@@ -4168,7 +4222,7 @@ func sketch_is_changed() -> bool:
 
 func part_with_new_sketches() -> String:
 	## The part on the table, if something was drawn on it that the parts in the world do not show yet; "" if not.
-	var new_ones: bool = session != null or sketch3d.is_open() or _rest_version != _world_version
+	var new_ones: bool = session != null or sketch3d.is_open() or frame.is_open() or _rest_version != _world_version
 	return part_id if new_ones else ""
 
 
@@ -4246,6 +4300,7 @@ func forget_features(ids: Array) -> void:
 		var entry_id: String = str(entry["id"]) if entry is Dictionary else str(entry)
 		return not ids.has(entry_id))
 	sketch3d.dropped(ids)
+	frame.dropped(ids)
 	if session != null and ids.has(session.feature_id):
 		end_sketch() # the sketch it was drawing on is gone
 	sync_undo_redo()
@@ -4417,18 +4472,25 @@ func sync_undo_redo() -> void:
 func can_undo() -> bool:
 	if sketch3d.is_open():
 		return sketch3d.session.can_undo()
+	if frame.is_open():
+		return frame.run.can_undo()
 	return (session != null and session.can_undo()) or not feature_stack.is_empty()
 
 
 func can_redo() -> bool:
 	if sketch3d.is_open():
 		return sketch3d.session.can_redo()
+	if frame.is_open():
+		return frame.run.can_redo()
 	return not redo_stack.is_empty()
 
 
 func undo() -> void:
 	if sketch3d.is_open():
 		sketch3d.undo()
+		return
+	if frame.is_open():
+		frame.run.undo()
 		return
 	if session != null and session.can_undo():
 		await session.undo()
@@ -4494,6 +4556,9 @@ func redo() -> void:
 	if sketch3d.is_open():
 		sketch3d.redo()
 		return
+	if frame.is_open():
+		frame.run.redo()
+		return
 	if redo_stack.is_empty() or api == null or table.table_copy == null:
 		return
 	if table.build.is_rolled_back_any():
@@ -4508,6 +4573,8 @@ func redo() -> void:
 			created_requests[str(result["id"])] = {"type": entry["type"], "route": entry["route"], "body": entry["body"]}
 			for i in redo_stack.size(): # what was changed on it after it was made is put back on the new one, and what was made from it is made from the new one
 				redo_stack[i] = _renamed(redo_stack[i], str(entry["was"]), str(result["id"]))
+			if redo_stack.any(func(e: Dictionary) -> bool: return str(e.get("type", e.get("entry", {}).get("type", ""))) == "fabrication"):
+				redo_stack = FrameState.members_renamed(redo_stack, entry["body"], str(entry["was"]), str(result["id"]))
 			await table.build.note_applied(str(result["id"])) # made again: the sketches it consumes hide again
 	else:
 		var edit: Dictionary = entry["entry"]

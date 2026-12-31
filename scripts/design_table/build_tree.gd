@@ -14,7 +14,7 @@ const LABELS := {
 	"revolve": "Revolve", "sweep": "Sweep", "loft": "Loft", "surface": "Surface", "mirror": "Mirror", "pattern": "Pattern",
 	"merge": "Merge", "split": "Split", "shell": "Shell", "import": "Import", "delete_body": "Delete Body",
 	"scale_body": "Scale", "move_body": "Move Body", "delete_face": "Delete Face", "move_face": "Move Face",
-	"gear": "Gear", "rack": "Rack", "bevel_gear": "Bevel Gear", "curve": "Curve", "spring": "Spring",
+	"gear": "Gear", "rack": "Rack", "bevel_gear": "Bevel Gear", "curve": "Curve", "spring": "Spring", "fabrication": "Fabrication",
 }
 const EDITABLE := ["extrude", "revolve", "shell", "fillet", "chamfer"] ## the types whose value the table can change (a PATCH of one number)
 
@@ -76,6 +76,8 @@ static func glyph(type: String) -> String:
 			return "tool_spring"
 		"bevel_gear":
 			return "tool_bevel_gear"
+		"fabrication":
+			return "tool_fabrication"
 	return "cat_feature"
 
 
@@ -346,6 +348,20 @@ static func dependencies(feature: Dictionary) -> Array:
 		out.append(base_id(str(body_id)))
 	for key in ["path_refs", "guide_curves", "axis", "direction_ref", "direction_1", "direction_2", "rotation_axis", "point_refs", "origin"]:
 		_sketches_3d_in(feature.get(key), out)
+	for ref in [feature.get("along"), feature.get("through")]: # a plane square to a line (a 2D sketch is named by its own id there, which is not seen here)
+		if ref is Dictionary:
+			_sketches_3d_in(ref, out)
+			for key in ["edge_ref", "vertex_ref"]:
+				if ref.get(key) is Dictionary:
+					out.append(base_id(str(ref[key]["body_id"])))
+	if feature.get("type") == "fabrication" and feature.get("state") is Dictionary:
+		for source in feature["state"].get("sources", []):
+			if source.get("sketch_feature_id") != null:
+				out.append(str(source["sketch_feature_id"]))
+			elif source.get("line") is Dictionary:
+				_sketches_3d_in(source["line"], out)
+				if source["line"].get("edge_ref") is Dictionary:
+					out.append(base_id(str(source["line"]["edge_ref"]["body_id"])))
 	for ref in feature.get("face_refs", []):
 		var inner = (ref as Dictionary).get("face_ref", ref)
 		out.append(base_id(str((inner as Dictionary).get("body_id", ""))))
@@ -509,7 +525,7 @@ static func _bucket_of(f: Dictionary) -> String:
 	return "bodies"
 
 
-const BODY_MAKERS := ["extrude", "revolve", "loft", "sweep", "import", "gear", "rack", "bevel_gear", "spring", "surface", "curve", "curve_3d", "spline_3d"]
+const BODY_MAKERS := ["extrude", "revolve", "loft", "sweep", "import", "gear", "rack", "bevel_gear", "spring", "fabrication", "surface", "curve", "curve_3d", "spline_3d"]
 
 
 static func _makes_body(f: Dictionary) -> bool:

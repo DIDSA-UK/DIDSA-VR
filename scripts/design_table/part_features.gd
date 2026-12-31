@@ -556,6 +556,8 @@ func update_feature(owner_part_id: String, feature_type: String, feature_id: Str
 		if put["ok"]:
 			put["warnings"] = (put["warnings"] as Array).map(Sketch3DWords.warning)
 		return put
+	if feature_type == "fabrication": # as a 3D sketch
+		return _result(await api.call(HTTPClient.METHOD_PUT, "/document/parts/%s/fabrication-features/%s/state" % [owner_part_id, feature_id], payload))
 	var route: String = "%s-features" % str(ROUTE_TYPES.get(feature_type, feature_type)).replace("_", "-") # every feature type's routes are named after it (a tool whose id is not its backend type is mapped)
 	if feature_type == "":
 		return {"ok": false, "id": "", "error": "That kind of feature can't be edited here."}

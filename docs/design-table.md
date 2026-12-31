@@ -396,6 +396,32 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
   a 2D one does. When a used line is deleted, the status line and the Build row say "lost reference"; Edit the feature and pick another line, which takes its place
   (for a Loft's guide: Mend guide). Undo and Redo of a sketch and what was made along it work, though the sketch comes back under another id.
 
+## Fabrication: a frame of steel or aluminium sections (DIDSA-CAD fabrications plan, H1)
+
+The **Fabrication** tile is in the Feature tab when the backend has `fabrication`. A line of a sketch (2D or 3D) or a straight or round edge becomes a member with a section; where members meet is a joint. The entry is
+`scripts/design_table/fabrication/table_frame.gd`; the other files there each say what they are for, and most are the flat app's `client/lib/fabrication/` in GDScript.
+
+- **Lines.** Choose a section in the window over the table (recent, or a metal, a family and a size, with a drawing), then pull on lines to put them in; **Whole sketch** takes a sketch, and what is drawn in it later. A pull on
+  a member's line opens the member; taking it out is in there.
+- **Joints.** A dot at each. A pull on one shows the ways to make that corner as small models over the table's back edge, and a pull on a model takes it. The panel has the order, the gap, and "the same for the others like this".
+- **Members.** Section, turn, mirror, up, shift and where the line runs in the section: pull on a corner or a point of its drawing.
+- **Cut list.** A window: the rows, the bars to buy, the weight. A row lights its pieces up. Saving it as a file is the flat app's.
+- **Drawing.** The frame is left out of the part's glb while it is open, and its members come from `POST .../mesh` with the keys that are here already. The whole glb is fetched at Done.
+- **Not here:** typed sizes, the user's own sections (one that a frame has is shown), a search. A patterned copy of a line can only come in with its whole sketch.
+
+Measured with 200 members of SHS 50x50x3 (79 joints, 51,570 triangles; cloud machine, software renderer, so not a headset's times): the whole glb takes 3.7 to 4.7 s and has 8.2 MB, half of it topology; all meshes 1.1 s and 13.5 MB;
+after a change of one joint 0.15 s and 0.41 MB for 3 bodies. In Godot reading the glb takes 254 ms, all meshes 346 ms, the changed ones 87 ms. A picture of 1500 x 1000: 178 ms with the rack on the table against 92 ms without (56 and
+57 draws, 68,000 and 20,000 primitives), 200 ms with its edges; in the world at full size 471 ms against 69 ms.
+
+Every guessed size, colour and place is in `fabrication/look.gd`.
+
+## Create Plane: square to a line (DIDSA-CAD fabrications plan, H1)
+
+**Square to line** in Create Plane, when the backend has `plane.square_to_line`: pick a line, arc or spline of a sketch or an edge, then slide the plane along it, or press Start, Middle or End, or type a percentage or mm, from either end;
+or pick a point for it to go through. A yellow square shows where it is going to be, worked out here (`features/square_plane.gd`). Such a plane opens again with Edit; there an edge or a corner can only be picked while no feature comes after the plane
+(each feature numbers them anew), and one it stands on is then not shown before Apply. A curve feature can not be picked, but a plane on one made in the flat app is shown and can be moved.
+The slider is the Properties panel's first: an option with `"slider"`. It is kept while only words change, so that a drag goes on.
+
 ## Sketches in the world (DIDSA-CAD 3D sketch plan, G4)
 
 `scripts/world_sketches.gd`; the lines come with the glb (`include_sketches=true`, `backend-api-notes.md`).

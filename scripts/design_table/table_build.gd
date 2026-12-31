@@ -491,6 +491,9 @@ func edit_selected() -> void:
 	if str(f.get("type", "")) == "sketch_3d":
 		await _table.editor.sketch3d.reopen(selected_id)
 		return
+	if str(f.get("type", "")) == "fabrication":
+		_table.editor.frame.reopen(selected_id)
+		return
 	var in_tool = FeatureTools.for_type(str(f.get("type", "")))
 	if in_tool != null and in_tool.edits_in_tool() and in_tool.edits_row(f):
 		await _table.editor.begin_tool_edit(selected_id)
@@ -575,7 +578,7 @@ func note_removed(feature_id: String) -> void:
 
 func edit_begun(feature_id: String) -> void:
 	## A feature is opened for editing: its seed sketches show while the edit is open.
-	_edit_shown = Visibility.seeds_of_feature(features, feature_id)
+	_edit_shown = Visibility.seeds_of_feature(features, feature_id) + Visibility.sketches_lain_on(features, feature_id)
 	changed.emit()
 
 

@@ -82,6 +82,8 @@ func process() -> void:
 				distance = right.global_position.distance_to(hit)
 	if corner >= 0 and _table.sight.large and not _table.editing_sketch() and _table.sight.meets(right.global_position, -right.global_transform.basis.z):
 		corner = -1 # (a part larger than the table stands in front of its corners)
+	if corner >= 0 and _table.editor.frame.stands_before(right.global_position, -right.global_transform.basis.z.normalized(), distance):
+		corner = -1 # (so does a frame)
 	if corner >= 0 and not bool(right.get_meta("ui_hover", false)):
 		right.set_meta("ui_hover", true)
 		right.set_meta("ui_hit_distance", distance)

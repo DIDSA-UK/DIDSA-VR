@@ -116,6 +116,7 @@ const _ICONS := {
 	"tool_sweep": '<circle cx="12" cy="34" r="5"/><path d="M14 30C20 10 30 40 38 12"/>',
 	"tool_pattern": '<rect x="6" y="6" width="12" height="12"/><rect x="28" y="6" width="12" height="12"/><rect x="6" y="28" width="12" height="12"/><rect x="28" y="28" width="12" height="12"/>',
 	"tool_boolean": '<circle cx="18" cy="24" r="12"/><circle cx="30" cy="24" r="12"/>',
+	"tool_fabrication": '<path d="M8 41V9H40V41H33V16H15V41Z"/><path d="M15 28H33"/>',
 	"tool_merge": '<path d="M6 14H22V34H6Z"/><path d="M26 14H42V34H26Z"/><path d="M22 24H26"/>',
 	"tool_gear": '<circle cx="24" cy="24" r="9"/><circle cx="24" cy="24" r="3"/><path d="M24 4V10M24 38V44M4 24H10M38 24H44M10 10L14 14M34 34L38 38M38 10L34 14M14 34L10 38"/>',
 	"tool_helix": '<path d="M10 40C10 34 38 34 38 28C38 22 10 22 10 16C10 10 38 10 38 6"/><path d="M10 40V44M38 6V4"/>',

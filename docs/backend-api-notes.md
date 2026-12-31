@@ -979,3 +979,10 @@ Brief F, part 1 (24 Dec 2026):
 - **`restore: true`** on an Extrude or Sweep PATCH saves without building, for putting old values back (`api_features`: `extrude.restore`). Only Undo sends it, and only when listed; an older backend gets the plain PATCH.
 - **422 `reference_not_upstream`** (`field`: `end_ref` | `direction_ref`): a new or changed end or direction that comes after the feature in the tree. In an Edit such planes and sketches are not offered, and a direction's `edge_ref` is picked on the part rolled back to before the feature (the server numbers it that way).
 - `SweepFeatureResponse.warnings`: as Extrude's. An older backend sends none, and then the Build row says nothing.
+
+Brief H1 of the fabrications plan (31 Dec 2026):
+
+- **`PUT .../fabrication-features/{id}/state`** takes the whole state each time. `"numbered": false` leaves the piece numbers out, which the table sends while a panel is open.
+- **`POST .../mesh`** answers body by body; a body whose key is in `known` comes without its mesh. **`.../joint-options`** gives the ways to make one corner, each with its meshes.
+- **`plane_type: "square_to_line"`** (`api_features`: `plane.square_to_line`): `along` as a sweep's path, and one of `through`, `at_fraction` (0 to 1, by length), `at_distance` (mm; 422 past the end). A PATCH that names one of the three lets go of the other two.
+  `line_length`, `fraction_in_use` and `distance_in_use` come back; an edge's points in the glb run the way the server counts (checked by `e2e_square_plane`).

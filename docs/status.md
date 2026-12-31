@@ -603,3 +603,10 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Verified:** headless (`design_table_curves`), a local backend (`e2e_curves`).
 - **Not verified:** a headset: whether the panel's rows and the font list are easy to press, and where the full keyboard docks at the table.
 - **Open:** no line break on the popup keyboard; no preview before placing.
+
+## 2026-12-31: Fabrication on the design table, and a plane square to a line (DIDSA-CAD `docs/fabrications-worker-briefs.md` H1)
+
+- **Built:** the frame tool on the table (sections, lines, joints as small models, members, cut list) and Create Plane's "Square to line" with a slider. How they work, and what 200 members cost: `design-table.md`. In the world the rack is in the part's glb as any body.
+- **Verified:** headless (`fabrication_logic`, `design_table_fabrication`, `design_table_square_plane`), pictures under software GL (`design_table_fabrication_render`), a local backend (`e2e_design_table_fabrication`, `e2e_square_plane`).
+- **Not verified:** a headset: the reaches, sizes and colours (`fabrication/look.gd`, `plane_markers.gd` `show_new`), whether the small models can be told apart, how well a slider is dragged with the laser, and the times on a Quest.
+- **Open:** H2 (a frame at true size in a room, and for the guests of a live session); typed sizes, own sections, a search and saving the cut list are the flat app's.

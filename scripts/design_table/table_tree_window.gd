@@ -406,7 +406,7 @@ func _build_text(srow: Dictionary, build) -> String:
 	var i: int = build.index_of(id)
 	if i < 0:
 		return str(srow["label"])
-	var is_open: bool = table.editor.sketch3d.is_open() and table.editor.sketch3d.session.feature_id == id # (its row is as it was when it was opened)
+	var is_open: bool = table.editor.sketch3d.is_open() and table.editor.sketch3d.session.feature_id == id or table.editor.frame.is_open() and table.editor.frame.run.feature_id == id # (its row is as it was when it was opened)
 	var text := "%s   %s" % [srow["label"], "open" if is_open else BuildTree.summary(build.features, i)]
 	if bool(srow["hidden"]):
 		var seed_note: String = build.auto_note(id)

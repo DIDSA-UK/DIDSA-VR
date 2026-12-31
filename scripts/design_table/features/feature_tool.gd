@@ -36,6 +36,21 @@ func handle_option(_ed, _option_id: String) -> bool:
 	return false
 
 
+func handle_slide(_ed, _option_id: String, _to: float) -> void:
+	## a slider of the panel (an option with "slider": where it is, 0 to 1) was moved
+	pass
+
+
+func takes_line() -> bool:
+	## true: while the laser picks lines of sketches ("curves"), it picks the part's straight or round edges for this tool, too (they go to `ed.edges`, and take the line's place)
+	return false
+
+
+func new_plane(_ed) -> Dictionary:
+	## {at, way}: where a plane this tool is about to make is, and what it is square to; drawn on the part ({} for none)
+	return {}
+
+
 func on_activated(_ed) -> void:
 	pass
 
