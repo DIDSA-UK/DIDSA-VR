@@ -145,4 +145,37 @@ func again() -> void:
 	var calls: Array = rig.calls_to("create-plane-features/SQ")
 	say("Apply sends where it goes, not what it is", calls.size() == 1 and calls[0][0].begins_with("PATCH") and calls[0][1] == {"along": along_ab(), "from_end": true, "at_distance": 45.0})
 	var step: Variant = rig.ed.feature_stack.back()
+	await gone_on(row)
 	say("...and Undo has where it was", step is Dictionary and step["payload"] == {"along": along_ab(), "from_end": true, "at_distance": 18.0})
+
+
+func gone_on(row: Dictionary) -> void:
+	## Other features come after the plane: an edge or a corner of the part on the table has another number than in the part the plane is made on.
+	var on_edge := row.duplicate(true)
+	on_edge["id"] = "SQ2"
+	on_edge["along"] = {"edge_ref": {"body_id": rig.table.table_copy.get_meta("topology").keys()[0], "shape_type": "edge", "index": rig.table.table_copy.get_meta("topology").values()[0]["edges"].keys()[0]}}
+	rig.fake.feature_rows["PART_BOX"].append(on_edge)
+	for last in [true, false]:
+		if not last:
+			rig.fake.feature_rows["PART_BOX"].append({"id": "F9", "type": "fillet", "edge_refs": []})
+		await rig.table.build.reload()
+		await rig.table.build.select("SQ2")
+		await rig.table.build.edit_selected()
+		await rig.frames(6)
+		var is_shown := new_at().is_finite()
+		await option("pl_pick_vertex")
+		var caught := false
+		var box: AABB = rig.table.table_copy.get_aabb()
+		for i in 8: # (some of its corners are behind it)
+			var corner := box.get_endpoint(i)
+			corner = corner.move_toward(box.get_center(), 1.0)
+			await laser_to([corner.x, corner.y, corner.z])
+			caught = caught or rig.ed._hover_face.get("kind", "") == "vertex" and not rig.ed._hover_face.has("in_3d")
+		if last:
+			say("a plane on an edge, with nothing after it: it is shown, and a corner can be picked", is_shown and caught and not rig.ed.part_went_on())
+		else:
+			say("...with a feature after it: not shown on a wrong edge, and no corner is taken", not is_shown and not caught and ids().has("pl_info"))
+			await laser_to(points["e"])
+			say("...a point of a 3D sketch still is", rig.ed._hover_face.get("in_3d", false))
+		rig.table.manager.deactivate()
+		await rig.frames(4)

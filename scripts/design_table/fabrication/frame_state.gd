@@ -95,6 +95,46 @@ static func member_id(of: String) -> String:
 	return "m" + of.sha1_text().left(12)
 
 
+static func _texts(value: Variant, out: Dictionary) -> void:
+	if value is Dictionary:
+		for key in value:
+			_texts(key, out)
+			_texts(value[key], out)
+	elif value is Array:
+		for one in value:
+			_texts(one, out)
+	elif value is String and value.length() < 100:
+		out[value] = true
+
+
+static func members_renamed(value: Variant, made: Variant, old: String, new: String) -> Variant:
+	## A copy of `value` (requests that name members) for when a sketch was made again (Redo) and is `new` in place of `old`: a member's id is worked out from its sketch's, so
+	## it is another one now. Which line an id was for can not be read from it: every word of `made` (what the sketch was made from) and of `value` (its later changes) is tried.
+	var words := {}
+	_texts(made, words)
+	_texts(value, words)
+	var now := {}
+	for word in words:
+		now[member_id(line_key(old, word))] = member_id(line_key(new, word))
+	return _swapped(value, now, RegEx.create_from_string("m[0-9a-f]{12}"))
+
+
+static func _swapped(value: Variant, now: Dictionary, ids: RegEx) -> Variant:
+	if value is Dictionary:
+		var out := {}
+		for key in value:
+			out[_swapped(key, now, ids)] = _swapped(value[key], now, ids)
+		return out
+	if value is Array:
+		return value.map(func(one: Variant) -> Variant: return _swapped(one, now, ids))
+	if value is String:
+		var out: String = value
+		for m in ids.search_all(value): # (alone, with an end, or in the name of a body)
+			out = out.replace(m.get_string(), now.get(m.get_string(), m.get_string()))
+		return out
+	return value
+
+
 static func line_key(sketch: Variant, line: Variant) -> String:
 	return "%s/%s" % [sketch, line]
 

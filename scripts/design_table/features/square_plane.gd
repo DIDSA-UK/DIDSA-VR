@@ -33,11 +33,13 @@ static func along(ed) -> Dictionary:
 
 
 static func way(ed) -> PackedVector3Array:
-	## The line in the part's mm, from its start; empty when it is not on the table (its sketch is gone, or it is a curve that is no sketch's).
+	## The line in the part's mm, from its start; empty when it is not on the table (its sketch is gone, it is a curve that is no sketch's, or an edge of a part that has gone on since).
 	var its := line(ed)
 	if its.is_empty():
 		return PackedVector3Array()
 	if its["kind"] == "edge":
+		if ed.part_went_on():
+			return PackedVector3Array()
 		var out := PackedVector3Array()
 		var pairs := TopologyPick.edge_points(ed.table.table_copy, str(its["body_id"]), int(its["index"]))
 		for i in pairs.size():
@@ -103,7 +105,7 @@ static func shown(ed) -> Dictionary:
 	if ed.vertices.is_empty():
 		return place(points, float(ed.options["pl_at"]), bool(ed.options["pl_from_end"]))
 	var through: Variant = ed.vertices[0].get("at")
-	if not ed.vertices[0].has("ref"):
+	if not ed.vertices[0].has("ref") and not ed.part_went_on():
 		through = TopologyPick.vertex_point(ed.table.table_copy, str(ed.vertices[0]["body_id"]), int(ed.vertices[0]["index"]))
 	return nearest(points, through) if through is Vector3 else {}
 
@@ -115,6 +117,8 @@ static func rows(ed) -> Array:
 		{"id": "pl_pick_line", "text": "Line (%d)" % (0 if its.is_empty() else 1), "toggle": true, "held": true, "pressed": ed.state == "pick_curves", "group": "Pick"},
 		{"id": "pl_pick_vertex", "text": "Point (%d)" % ed.vertices.size(), "toggle": true, "held": true, "pressed": ed.state == "pick_vertices", "group": "Pick"},
 	]
+	if not its.is_empty() and shown(ed).is_empty():
+		out.append({"id": "pl_info", "text": "Seen after Apply", "disabled": true})
 	if on_point:
 		out.append({"id": "pl_let_go", "text": "Let go of the point", "group": "Pick"})
 		return out

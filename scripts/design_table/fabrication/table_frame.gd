@@ -56,7 +56,7 @@ var _lines_key := []
 var _armed_until := 0
 var _said := ""
 var _option_words := []
-var _for_members := false ## the section window is to change the members in focus, not what lines taken next are made of
+var _for_members: Array = [] ## the members that the section window was opened for; empty: it is for the lines that are taken next
 
 
 func setup(of_editor: Node, of_table: Node3D) -> void:
@@ -223,13 +223,13 @@ func exit() -> bool:
 		return false
 	var changed := r.is_changed()
 	var gone := r.feature_id == ""
+	if r.before != null and not r.went.is_empty():
+		editor.forget_features(r.went)
 	var made := r.before == null and not gone
 	if made:
 		editor.feature_stack.append(r.feature_id)
 		editor.created_requests[r.feature_id] = {"type": TOOL, "route": FrameApi.ROUTE, "body": {"state": r.state.json}}
-	elif gone and r.before != null:
-		editor.forget_features([str(r.answer["id"])])
-	elif changed:
+	elif changed and not gone:
 		editor.feature_stack.append({"kind": "edit", "id": r.feature_id, "type": TOOL, "payload": {"state": r.before.json}, "redo_payload": {"state": r.state.json}})
 	if made or changed:
 		editor.redo_stack.clear() # a new action: what was taken back can't be put back any more
@@ -274,6 +274,8 @@ func _show_as_it_was(r: Run) -> void:
 	if r.before != null:
 		editor.refresh_view()
 	table.build.reload()
+	if cut_list != null and cut_list.is_open():
+		cut_list.refresh()
 
 
 func _rebuilt(said: String) -> void:
@@ -468,6 +470,8 @@ func _sync_cards() -> void:
 	member = MemberCard.new(run, its, catalogue, ids) if its != null and not ids.is_empty() else null
 	if view != null:
 		view.light(member.body_ids() if member != null else (cut_list._bodies_of(cut_list.chosen) if cut_list != null and cut_list.is_open() else []))
+	if section_window != null and section_window.is_open() and not section_window.placing and not _for_members.is_empty() and (member == null or member.ids != _for_members):
+		section_window.close() # it was opened for members that are left now
 	if section_window != null and section_window.is_open() and section_window.placing:
 		if member == null:
 			section_window.close()
@@ -696,7 +700,7 @@ func _take_out(ids: Array) -> void:
 func ask_section() -> void:
 	## The section of the lines that are taken next, or of the members in focus.
 	_make_section_window()
-	_for_members = member != null
+	_for_members = member.ids.duplicate() if member != null else []
 	var used := run.state.sections().map(func(s: Dictionary) -> Dictionary: return FrameState.choice_of_section(s))
 	section_window.ask(api, catalogue, store, member.section_of(member.ids[0]) if member != null else run.section, used)
 
@@ -717,7 +721,7 @@ func _make_section_window() -> void:
 func _on_section(choice: Dictionary) -> void:
 	if run == null:
 		return
-	if _for_members and member != null:
+	if not _for_members.is_empty() and member != null:
 		member.set_section(choice)
 	else:
 		run.set_section(choice)
@@ -852,10 +856,10 @@ func _type_number(title: String, now: float, least: float, done: Callable) -> vo
 
 func _type_usual(title: String, now: Variant, key: String, least: float) -> void:
 	var r := run
-	var its := joint
+	var focus := run.focus
 	_type(title, "" if now == null else Sections.mm_text(now), func(text: String) -> void:
 		var typed := text.strip_edges().replace(",", ".")
-		if r != run or its != joint:
+		if r != run or not FrameState.same_json(focus, run.focus):
 			return
 		if typed == "" or typed.is_valid_float() and typed.to_float() >= least:
 			joint.set_one(key, null if typed == "" else typed.to_float())

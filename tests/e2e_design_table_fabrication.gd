@@ -172,6 +172,25 @@ func _init() -> void:
 	row = await on_server()
 	say("...Redo makes it again", row["members"].size() == 3 and row["warnings"].is_empty())
 
+
+	# The sketch made again too, as one that was drawn on the table is: the corners and the beam are as they were, though every member has another id.
+	var kinds := func(of: Dictionary) -> Array: return of["joints"].map(func(j: Dictionary) -> Array: return [j["kind"], j["chosen"]])
+	var beams := func(of: Dictionary) -> Array: return of["members"].map(func(m: Dictionary) -> Array: return [m["section"], m["up"], snappedf(m["length_mm"], 0.01)])
+	var drawn_as: Dictionary = (await ask(HTTPClient.METHOD_GET, "/features")).filter(func(f: Dictionary) -> bool: return f["id"] == sketch)[0]
+	rig.ed.created_requests[sketch] = {"type": "sketch_3d", "route": "sketch-3d-features", "body": {"state": drawn_as["state"]}}
+	rig.ed.feature_stack.push_front(sketch)
+	await rig.ed.undo()
+	await rig.ed.undo()
+	say("Undo of the frame and of its sketch", (await ask(HTTPClient.METHOD_GET, "/features")).all(func(f: Dictionary) -> bool: return not f["type"] in ["sketch_3d", "fabrication"]))
+	await rig.ed.redo()
+	await rig.ed.redo()
+	var new_row := await on_server()
+	sketch = rig.ed.feature_stack[0]
+	say("...Redo of both has every choice again", sketch != drawn_as["id"] and new_row["members"].map(func(m: Dictionary) -> String: return m["id"]).has(id_of("bc")) and kinds.call(new_row) == kinds.call(row) and beams.call(new_row) == beams.call(row)
+			and kinds.call(row).has(["through", true]))
+	row = new_row
+	await rig.settle(func() -> bool: return rig.ed.rest_sketches_3d != null and not rig.ed.rest_sketches_3d.lines.is_empty(), 900)
+
 	await rig.table.build.reload()
 	frame.reopen(row["id"])
 	await rig.settle(opened_now, 1500)

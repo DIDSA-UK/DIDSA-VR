@@ -43,6 +43,7 @@ const PartFeatures := preload("res://scripts/design_table/part_features.gd")
 const WorldSketches := preload("res://scripts/world_sketches.gd")
 const TableSketch3D := preload("res://scripts/design_table/sketch3d/table_sketch.gd")
 const TableFrame := preload("res://scripts/design_table/fabrication/table_frame.gd")
+const FrameState := preload("res://scripts/design_table/fabrication/frame_state.gd")
 const AtRest3D := preload("res://scripts/design_table/sketch3d/at_rest.gd")
 const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 const FeatureTools := preload("res://scripts/design_table/features/feature_tools.gd")
@@ -906,6 +907,11 @@ static func _closest_on(points: PackedVector3Array, to: Vector3) -> Dictionary:
 	return best
 
 
+func part_went_on() -> bool:
+	## A feature is being changed that others come after: an edge or a corner has another number in the part on the table than in the part that the feature is made on.
+	return not editing.is_empty() and not table.build.features.is_empty() and str(table.build.features[-1]["id"]) != str(editing["id"])
+
+
 func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 	_hover_face = {}
 	if sketch_picks == null or not is_instance_valid(sketch_picks):
@@ -915,7 +921,7 @@ func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 		var other: Dictionary = SketchPicks.nearest_of(sketch_picks.candidates().filter(func(c: Dictionary) -> bool: return not c.has("in_3d")), table.table_copy, origin, dir, CURVE_REACH)
 		hit = hit if other.is_empty() else other
 	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
-	var for_line: bool = editing.is_empty() and tools.has(table.active_tool) and tools[table.active_tool].takes_line() # (an edge of a part that has gone on since has another number)
+	var for_line: bool = tools.has(table.active_tool) and tools[table.active_tool].takes_line() and not part_went_on()
 	var edge_hit := _edge_under_laser(origin, dir) if for_line or picks.edges_offered() else {} # Extrude's direction takes an edge too: the nearest of the three
 	if not edge_hit.is_empty(): # it has to beat both
 		var beats: bool = hit.is_empty() or _edge_beats(edge_hit, hit["points"], float(hit["distance"]))
@@ -947,7 +953,7 @@ func _hover_vertices(origin: Vector3, dir: Vector3) -> void:
 	## A point of a 3D sketch counts too, unless the part hides it; where both are, the corner is taken.
 	var hit := _copy_ray(origin, dir)
 	_hover_face = {}
-	var found := LaserPick.entity_for(table.table_copy, hit, origin) if not hit.is_empty() else {}
+	var found := LaserPick.entity_for(table.table_copy, hit, origin) if not hit.is_empty() and not part_went_on() else {}
 	var distance := float(hit.get("distance", INF))
 	if str(found.get("kind", "")) != "vertex":
 		found = AsPicks3D.nearest_point(_usable_3d(rest_sketches_3d.points), table.table_copy, origin, dir, CURVE_REACH) if rest_sketches_3d != null and is_instance_valid(rest_sketches_3d) else {}
@@ -4567,6 +4573,8 @@ func redo() -> void:
 			created_requests[str(result["id"])] = {"type": entry["type"], "route": entry["route"], "body": entry["body"]}
 			for i in redo_stack.size(): # what was changed on it after it was made is put back on the new one, and what was made from it is made from the new one
 				redo_stack[i] = _renamed(redo_stack[i], str(entry["was"]), str(result["id"]))
+			if redo_stack.any(func(e: Dictionary) -> bool: return str(e.get("type", e.get("entry", {}).get("type", ""))) == "fabrication"):
+				redo_stack = FrameState.members_renamed(redo_stack, entry["body"], str(entry["was"]), str(result["id"]))
 			await table.build.note_applied(str(result["id"])) # made again: the sketches it consumes hide again
 	else:
 		var edit: Dictionary = entry["entry"]

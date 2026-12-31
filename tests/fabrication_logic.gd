@@ -35,6 +35,7 @@ func _init() -> void:
 func _go() -> void:
 	_state()
 	_choices()
+	_made_again()
 	_lines()
 	_layout()
 	_sections()
@@ -131,6 +132,21 @@ func _state() -> void:
 	var lost := FrameLayout.new(recorded["lost"])
 	same("a lost line is told with its reason", lost.lost_sources(), {"src-3": "line_missing"})
 	same("and can be taken out", lost.state.without_source("src-3").sources().map(func(s: Dictionary) -> String: return s["id"]), ["src-2"])
+
+
+func _made_again() -> void:
+	## Redo makes a sketch again, with another id: what is still to be done again names the members by the new one.
+	var end := func(sketch: String, l: String) -> String: return FrameState.member_id(sketch + "/" + l)
+	var stack := func(sketch: String) -> Array:
+		return [{"kind": "create", "type": "fabrication", "body": {"state": {"sources": [{"id": "s1", "sketch_feature_id": sketch}], "members": {end.call(sketch, "l1"): {"turn": 90.0}},
+				"joints": [{"ends": [end.call(sketch, "l1") + ":p", end.call(sketch, "l2") + ":p"], "order": [end.call(sketch, "l2")]}]}}},
+				{"kind": "create", "type": "fillet", "body": {"edge_refs": [{"body_id": "frame-1#" + end.call(sketch, "l2"), "index": 3}]}}]
+	var body := {"state": {"lines": [{"id": "l1"}, {"id": "l2"}]}}
+	var again: Variant = FrameState.members_renamed(stack.call("old"), body, "old", "new")
+	var want: Array = stack.call("new")
+	want[0]["body"]["state"]["sources"][0]["sketch_feature_id"] = "old" # (the ids of features themselves are the table's)
+	same("the members of a sketch that is made again are found by its new id", again, want)
+	same("...those of another sketch are left", FrameState.members_renamed(stack.call("other"), body, "old", "new"), stack.call("other"))
 
 
 func _choices() -> void:
@@ -574,3 +590,33 @@ func _no_answers() -> void:
 		if how == "finish":
 			b.run.undo()
 		say("nor left behind by %s" % how, await b.run.call(how) and b.server.frames.is_empty())
+
+	# Taking away and putting back.
+	b = Bench.new(tube)
+	b.tap("a")
+	b.tap("a")
+	b.server.also_go = ["x"]
+	b.server.lost = ["preview"]
+	say("when it can not be known what else would go, nothing goes", not await b.run.finish() and b.server.frames.size() == 1 and b.run.error != "" and not b.server.calls.has("delete"))
+	b.server.lost = []
+	say("...then it is asked", not await b.run.finish() and b.run.error.contains("1 other feature is") and await b.run.finish())
+	same("...and what went with it is known", b.run.went, ["frame-1", "x", "frame-1"])
+
+	b = Bench.new(tube)
+	b.tap("a")
+	b.tap("a")
+	b.server.lost = ["delete"]
+	say("a frame that was taken away without an answer", not await b.run.finish() and b.server.frames.is_empty())
+	b.server.lost = []
+	b.tap("b")
+	await b.run.settled()
+	same("...is made again when the user goes on with it", [b.server.frames.keys(), b.stored(), b.run.feature_id, b.run.went, b.run.error], [["frame-2"], ["b"], "frame-2", ["frame-1", "frame-1"], ""])
+
+	b = Bench.new(tube)
+	b.tap("a")
+	var edit := Bench.new(tube, b.server.feature("frame-1"), b.server)
+	edit.tap("c")
+	b.server.after = none
+	say("an edit that was put back without an answer stays open", not await edit.run.cancel() and edit.wanted() == ["a", "c"] and b.stored() == ["a"])
+	b.server.after = Callable()
+	say("...and Done sends it again", await edit.run.finish() and b.stored() == ["a", "c"])

@@ -120,6 +120,24 @@ func boot_fake(size := 1.0) -> void:
 	await rig.table.build.reload()
 	await rig.frames(6)
 
+class SlowOutline:
+	extends "res://scripts/design_table/fabrication/frame_api.gd"
+	var real
+	var hold: Dictionary
+	var tree: SceneTree
+
+	func _init(p_real, p_hold: Dictionary, p_tree: SceneTree) -> void:
+		super(p_real.cad)
+		real = p_real
+		hold = p_hold
+		tree = p_tree
+
+	func outline(shape: String, dims: Dictionary) -> Dictionary:
+		while hold["hold"]:
+			await tree.process_frame
+		return await real.outline(shape, dims)
+
+
 func _init() -> void:
 	await boot_fake()
 	await no_server()
@@ -172,6 +190,18 @@ func in_and_section() -> void:
 	w._use.pressed.emit()
 	await rig.frames(2)
 	say("Use it: the panel names it, and the window goes", not w.is_open() and text_of("frame_section") == "Section: SHS 50x50x3")
+	var slow := {"hold": true}
+	var real_api = w.api
+	w.api = SlowOutline.new(real_api, slow, self)
+	var was: Dictionary = w._outline_of["section"]
+	var other: Dictionary = was.duplicate(true)
+	other["name"] = "Another"
+	w._draw_section(other)
+	w._draw_section(was)
+	slow["hold"] = false
+	await rig.frames(4)
+	say("a drawing that comes late does not take the place of the one chosen since", w._outline_of["section"] == was)
+	w.api = real_api
 	say("...it is the first of those used last", frame.store.recent.size() == 1 and frame.store.recent[0]["section"]["name"] == "SHS 50x50x3")
 
 
@@ -243,6 +273,13 @@ func joints() -> void:
 	await option("joint_gap")
 	await type("3")
 	say("a gap is typed for it", fake.feature("frame-1")["joints"][0]["gap"] == 3.0)
+	await option("joint_gap")
+	frame.run.set_focus({"joint": fake.feature("frame-1")["joints"][1]["ends"]})
+	await rig.frames(2)
+	await type("7")
+	say("...and one that is typed for a joint that was left meanwhile is no other's", fake.feature("frame-1")["joints"].all(func(j: Dictionary) -> bool: return j["gap"] != 7.0))
+	frame.run.set_focus({"joint": fake.feature("frame-1")["joints"][0]["ends"]})
+	await rig.frames(2)
 	say("B is the frame's while a joint is in hand", frame.owns_b())
 	await b()
 	say("...and goes back to the frame", frame.joint == null and options().has("frame_section") and frame.is_open() and frame.models.plates.is_empty())
@@ -263,6 +300,14 @@ func member() -> void:
 	await option("size:1")
 	var its: Array = fake.feature("frame-1")["members"].filter(func(m: Dictionary) -> bool: return m["id"] == id_of("bc"))
 	say("Size up gives it the next size, and only it", its[0]["section"] != fake.feature("frame-1")["members"][0]["section"])
+	frame.ask_section()
+	await rig.frames(2)
+	var open_for_it: bool = frame.section_window.is_open()
+	frame.run.set_focus({"members": [id_of("ab")]})
+	await rig.frames(2)
+	say("the section window for a member goes when another is taken", open_for_it and not frame.section_window.is_open())
+	frame.run.set_focus({"members": [id_of("bc")]})
+	await rig.frames(2)
 	await option("turn:90")
 	await option("member_turn")
 	await type("30")
@@ -368,7 +413,14 @@ func cancelled() -> void:
 	await type("9")
 	await option("frame_cancel")
 	say("Cancel asks once more when something was changed", frame.is_open() and said("Press Cancel again"))
+	await option("frame_cut_list")
+	await rig.settle(func() -> bool: return frame.cut_list.list != null)
+	await rig.frames(4)
+	var asked: int = fake.listed.size()
 	await option("frame_cancel")
+	await rig.settle(func() -> bool: return fake.listed.size() > asked)
+	say("...the cut list is fetched again", fake.listed.size() > asked)
+	frame.cut_list.close()
 	say("...and then it is as it was", await shut() and FrameState.new(fake.frames["frame-1"]).same(was) and rig.table.active_tool == "")
 	rig.table.manager.activate("fabrication")
 	await opened()

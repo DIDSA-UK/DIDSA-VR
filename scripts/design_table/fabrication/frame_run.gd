@@ -36,6 +36,9 @@ var _accepted := FrameState.new()
 var _undo: Array = []
 var _redo: Array = []
 var _cancelling := false
+var went: Array = [] ## the features that are gone since the frame was taken away: itself, and what was built on it
+var _would_go: Array = [] ## what the server says would go with it
+var _perhaps_gone := false ## taking the frame away got no answer
 var _unsure := false ## a call got no answer, so it may have been done all the same
 var _sent_ids := []
 var _running := false
@@ -198,7 +201,14 @@ func _send(sent: FrameState) -> Dictionary:
 		r = await api.create(part_id, sent.json)
 	else:
 		r = await api.put_state(part_id, feature_id, sent.json)
+		if r["code"] == 404 and _perhaps_gone and not ended: # it did go, and the user went on with it: it is made again
+			went = _would_go + [feature_id]
+			feature_id = ""
+			_unsure = false
+			_perhaps_gone = false
+			return await _send(sent)
 	if r["ok"] and not ended:
+		_perhaps_gone = false
 		_take(r["value"])
 		_unsure = false
 		if is_new:
@@ -328,7 +338,7 @@ func cancel() -> bool:
 		error = r["words"]
 		if done:
 			_take(r["value"])
-			_unsure = false
+		_unsure = not done and (_unsure or r["unsure"]) # (it may have been put back all the same: then what is here is sent again)
 	if not done:
 		closing = false
 		_cancelling = false
@@ -346,14 +356,22 @@ func _remove() -> bool:
 		return true
 	if not _agreed:
 		var going: Dictionary = await api.goes_with(part_id, feature_id)
-		var others: int = going["value"].get("feature_ids", []).size() - 1 if going["ok"] else 0
+		if not going["ok"] and going["code"] != 404:
+			error = going["words"]
+			return false
+		_would_go = going["value"].get("feature_ids", []) if going["ok"] else []
+		var others := _would_go.size() - 1
 		if others > 0:
 			_agreed = true
 			error = "%d other %s built on this frame and would go too. Press it again to take all of it away." % [others, "feature is" if others == 1 else "features are"]
 			return false
 	var r: Dictionary = await api.delete(part_id, feature_id)
 	if r["ok"] or r["code"] == 404: # (gone already)
+		went = _would_go + [feature_id]
 		feature_id = ""
 		return true
 	error = r["words"]
+	if r["unsure"]:
+		_unsure = true
+		_perhaps_gone = true
 	return false

@@ -246,12 +246,12 @@ func ask_place(with: FrameApi, section: Dictionary, member: Dictionary, one_sect
 
 func _draw_section(section: Dictionary) -> void:
 	_facts.text = ""
+	_asks += 1 # (an outline that is still on its way is for another section)
 	if section.is_empty():
 		_drawing.say("")
 		return
 	var outline := _outline_of
 	if _outline_of.get("section") != section:
-		_asks += 1
 		var mine := _asks
 		if section["shape"] == "own":
 			outline = Sections.outline_of_own(section)

@@ -418,8 +418,8 @@ Every guessed size, colour and place is in `fabrication/look.gd`.
 ## Create Plane: square to a line (DIDSA-CAD fabrications plan, H1)
 
 **Square to line** in Create Plane, when the backend has `plane.square_to_line`: pick a line, arc or spline of a sketch or an edge, then slide the plane along it, or press Start, Middle or End, or type a percentage or mm, from either end;
-or pick a point for it to go through. A yellow square shows where it is going to be, worked out here (`features/square_plane.gd`). Such a plane opens again with Edit; there its line can be changed for a line of a sketch, not for an edge
-(edges are numbered anew with each feature). A curve feature can not be picked, but a plane on one made in the flat app is shown and can be moved.
+or pick a point for it to go through. A yellow square shows where it is going to be, worked out here (`features/square_plane.gd`). Such a plane opens again with Edit; there an edge or a corner can only be picked while no feature comes after the plane
+(each feature numbers them anew), and one it stands on is then not shown before Apply. A curve feature can not be picked, but a plane on one made in the flat app is shown and can be moved.
 The slider is the Properties panel's first: an option with `"slider"`. It is kept while only words change, so that a drag goes on.
 
 ## Sketches in the world (DIDSA-CAD 3D sketch plan, G4)

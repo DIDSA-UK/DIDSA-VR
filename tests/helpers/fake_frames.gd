@@ -16,6 +16,7 @@ var kinds: Array = ["mitre", "through", "open"]
 var warnings: Array = []
 var bent: Array = [] ## members that are one piece with others
 var also_go: Array = [] ## what is built on a frame
+var lost: Array = [] ## "preview" and "delete" (taking a frame away): done, but not answered
 var listed: Array = [] ## what the cut list was asked for
 var meshed: Array = [] ## what was asked of POST .../mesh
 var before := Callable() ## (call) -> null for the usual, or an answer in its place; it may wait
@@ -150,9 +151,14 @@ func handle(method: int, path: String, body: Variant) -> Dictionary:
 		return ok(_meshes(body))
 	if path.contains("/cascade"):
 		var id := path.get_slice("/features/", 1).get_slice("/", 0)
+		var is_lost := lost.has("delete" if method == HTTPClient.METHOD_DELETE else "preview")
 		if method == HTTPClient.METHOD_DELETE:
 			calls.append("delete")
+			if not frames.has(id):
+				return refusal("Unknown feature", 404)
 			frames.erase(id)
+		if is_lost:
+			return no_answer
 		return ok({"feature_ids": [id] + also_go, "deleted_feature_ids": [id] + also_go})
 	if path.contains("/features/") and method == HTTPClient.METHOD_DELETE: # the last feature (the table's Undo)
 		calls.append("delete")
