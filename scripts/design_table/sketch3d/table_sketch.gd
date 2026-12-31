@@ -108,6 +108,8 @@ func _may_open(button: String) -> bool:
 	if editor.session != null or is_open():
 		table.set_status("A sketch is open. Press Exit sketch first, then %s." % button)
 		return false
+	if editor.sketch_3d_blocks(button): # (a frame is)
+		return false
 	await editor.load_server_features()
 	if not can_start():
 		table.set_status(NO_SERVER)

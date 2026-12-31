@@ -50,7 +50,7 @@ func sync() -> void:
 	var editor = _table.editor
 	var build = _table.build
 	var copy: MeshInstance3D = _table.table_copy
-	var on: bool = copy != null and is_instance_valid(copy) and build.selection_lit and editor.session == null and not editor.sketch3d.is_open() and editor.state in STATES
+	var on: bool = copy != null and is_instance_valid(copy) and build.selection_lit and editor.session == null and not editor.sketch3d.is_open() and not editor.frame.is_open() and editor.state in STATES
 	var plane := ""
 	var origin := ""
 	var feature_id := ""

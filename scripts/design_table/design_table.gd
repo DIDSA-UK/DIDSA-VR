@@ -862,8 +862,8 @@ func editing_sketch() -> bool:
 
 
 func sketch_open() -> bool:
-	## The same, or a 3D one. A 3D sketch has no sheet: the part is free to turn under it.
-	return editing_sketch() or editor != null and editor.sketch3d.is_open()
+	## The same, or a 3D one or a frame. These have no sheet: the part is free to turn under them.
+	return editing_sketch() or editor != null and (editor.sketch3d.is_open() or editor.frame.is_open())
 
 
 func sketch_locked() -> bool:

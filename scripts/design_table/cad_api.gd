@@ -159,6 +159,32 @@ func fetch_bytes(path: String) -> Dictionary:
 	return result
 
 
+func request_read(method: int, path: String, body_dict, reader: Callable) -> Dictionary:
+	## As `request`, for an answer too large to read between two frames (the meshes of a frame's members): `reader.call(json)` works in another thread, and what it
+	## gives is the `json` of the answer.
+	var ticket := _next_ticket
+	_next_ticket += 1
+	while _serving != ticket:
+		await _turn
+	var result := await _send(method, path, body_dict, true)
+	_serving += 1
+	_turn.emit()
+	var bytes: PackedByteArray = result["bytes"]
+	var got := [null]
+	var ok: bool = result["ok"]
+	var task := WorkerThreadPool.add_task(func() -> void:
+		var json: Variant = JSON.parse_string(bytes.get_string_from_utf8()) if not bytes.is_empty() else null
+		got[0] = reader.call(json) if ok and json != null else json)
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	result["json"] = got[0]
+	if not ok and not bytes.is_empty():
+		result["error"] = error_text(got[0])
+	result["bytes"] = PackedByteArray()
+	return result
+
+
 func _send(method: int, path: String, body_dict, want_bytes: bool = false) -> Dictionary:
 	if not is_configured():
 		return {"ok": false, "code": 0, "json": null, "bytes": PackedByteArray(), "error": "no backend configured"}

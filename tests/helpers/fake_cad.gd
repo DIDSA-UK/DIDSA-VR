@@ -8,6 +8,7 @@ extends RefCounted
 ## Knobs: `fail` (a path fragment whose POSTs fail with a 422), `converge`, `occurrences` (owner id -> rows for GET
 ## .../occurrences), `sketches_3d` / `trouble_3d` (3D sketches, fake_sketch3d.gd), `plane_for` (Callable(body) -> the plane a create-plane call answers with), `mesh_bytes`.
 
+const FakeFrames := preload("res://tests/helpers/fake_frames.gd")
 const FakeSketch3D := preload("res://tests/helpers/fake_sketch3d.gd")
 const CadApi := preload("res://scripts/design_table/cad_api.gd")
 
@@ -39,6 +40,7 @@ var feature_warnings: Array = [] ## the non-blocking notes a feature POST / PATC
 var track_rows := false ## opt-in: a POST of a feature adds its row to feature_rows (the request body merged in) and a DELETE of it takes the row away, like the real backend
 var sketches_3d := {} ## feature id -> fake_sketch3d.gd: what POST .../sketch-3d-features made, or a test put there
 var trouble_3d := Callable() ## (call: "create", "get", "edit" or "state") -> null for the usual, or {"answer": an answer in place of the server's, "done": whether it did it all the same}
+var frames := FakeFrames.new() ## the fabrications of the part (fake_frames.gd)
 var slow_frames := 0 ## how many frames each answer takes (a load that is left half-way)
 var slow_mesh_frames := 0 ## the same for the answer to a mesh fetch, which is the mesh there is when it comes
 var api_features: Array = [] ## what /health lists (Extrude / Sweep offer only what is here)
@@ -104,7 +106,13 @@ func is_configured() -> bool:
 func request(method: int, path: String, body = null) -> Dictionary:
 	for i in slow_frames:
 		await Engine.get_main_loop().process_frame
-	return handle(method, path, body)
+	if frames.is_mine(path):
+		calls.append(["%s %s" % [{HTTPClient.METHOD_GET: "GET", HTTPClient.METHOD_POST: "POST", HTTPClient.METHOD_PUT: "PUT", HTTPClient.METHOD_DELETE: "DELETE"}[method], path], body])
+		return await frames.handle(method, path, null if body == null else JSON.parse_string(JSON.stringify(body)))
+	var answer := handle(method, path, body)
+	if path.ends_with("/features") and method == HTTPClient.METHOD_GET and not frames.frames.is_empty():
+		answer["json"] = answer["json"] + frames.frames.keys().map(frames.feature)
+	return answer
 
 
 func supports_view_filters() -> bool:

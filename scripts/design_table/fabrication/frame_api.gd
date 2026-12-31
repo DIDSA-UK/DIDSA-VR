@@ -4,6 +4,7 @@ extends RefCounted
 ## have been done all the same. As DIDSA-CAD's `client/lib/api/fabrication_api.dart`.
 
 const Sections := preload("res://scripts/design_table/fabrication/sections.gd")
+const BodyMesh := preload("res://scripts/design_table/fabrication/body_mesh.gd")
 const TYPE := "fabrication"
 const ROUTE := "fabrication-features"
 const REFUSALS := {
@@ -48,12 +49,26 @@ func _ask(method: int, path: String, body: Variant = null) -> Dictionary:
 	return read_answer(await cad.request(method, path, body))
 
 
+func _ask_and_read(path: String, body: Dictionary, reader: Callable) -> Dictionary:
+	## For the answers with meshes in them.
+	if cad.has_method("request_read"):
+		return read_answer(await cad.request_read(HTTPClient.METHOD_POST, path, body, reader))
+	var r := await _ask(HTTPClient.METHOD_POST, path, body)
+	if r["ok"]:
+		r["value"] = reader.call(r["value"])
+	return r
+
+
 static func _path(part_id: String, rest: String) -> String:
 	return "/document/parts/%s/%s" % [part_id, rest]
 
 
 func create(part_id: String, state: Dictionary) -> Dictionary:
 	return await _ask(HTTPClient.METHOD_POST, _path(part_id, "fabrication-features"), {"state": state})
+
+
+func read(part_id: String, feature_id: String) -> Dictionary:
+	return await _ask(HTTPClient.METHOD_GET, _path(part_id, "fabrication-features/%s" % feature_id))
 
 
 func put_state(part_id: String, feature_id: String, state: Dictionary) -> Dictionary:
@@ -63,8 +78,13 @@ func put_state(part_id: String, feature_id: String, state: Dictionary) -> Dictio
 
 
 func joint_options(part_id: String, feature_id: String, ends: Array) -> Dictionary:
-	## The ways to make the corner where `ends` meet. None when they do not meet any more.
-	return await _ask(HTTPClient.METHOD_POST, _path(part_id, "fabrication-features/%s/joint-options" % feature_id), {"ends": ends})
+	## The ways to make the corner where `ends` meet, each with a `mesh` for each of its `bodies` as body_mesh.gd reads one. None when they do not meet any more.
+	return await _ask_and_read(_path(part_id, "fabrication-features/%s/joint-options" % feature_id), {"ends": ends}, BodyMesh.of_options)
+
+
+func meshes(part_id: String, known: Array, rolled_back: Array, quality: float) -> Dictionary:
+	## Every body of the part, those of `known` mesh keys without their mesh (body_mesh.gd). `rolled_back`: the features it is to be built without.
+	return await _ask_and_read(_path(part_id, "mesh"), {"known": known, "rollback_excluded_feature_ids": rolled_back, "quality": quality}, BodyMesh.of_bodies)
 
 
 func cut_list(part_id: String, buying: Dictionary) -> Dictionary:

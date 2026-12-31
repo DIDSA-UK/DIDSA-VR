@@ -159,6 +159,19 @@ static func seeds_of_feature(features: Array, feature_id: String) -> Array:
 	return []
 
 
+static func sketches_of_frame(features: Array, feature_id: String) -> Array:
+	## The sketches with the lines of a fabrication. It does not consume them (they are not hidden for it), but they show while it is edited.
+	var by_sketch_id := _sketch_index(features)
+	var out: Array = []
+	for f in features:
+		if str(f.get("id", "")) == feature_id and f.get("type") == "fabrication" and f.get("state") is Dictionary:
+			for source in f["state"].get("sources", []):
+				var sketch := str(source["sketch_feature_id"]) if source.get("sketch_feature_id") != null else _sketch_of(source["line"], by_sketch_id) if source.get("line") is Dictionary else ""
+				if sketch != "" and not out.has(sketch):
+					out.append(sketch)
+	return out
+
+
 static func load_hidden(features: Array, saved_hidden: Array, excluded: Array = []) -> Array:
 	## The load rule: the hidden list a freshly loaded part starts from. Sketches follow the seed rule (consumed ones hidden, the rest shown, whatever the
 	## file said); every other id the file hid stays hidden (created planes included: they start visible unless the file hid them), as do ids of other parts.

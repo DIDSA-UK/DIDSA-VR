@@ -154,6 +154,10 @@ func handle(method: int, path: String, body: Variant) -> Dictionary:
 			calls.append("delete")
 			frames.erase(id)
 		return ok({"feature_ids": [id] + also_go, "deleted_feature_ids": [id] + also_go})
+	if path.contains("/features/") and method == HTTPClient.METHOD_DELETE: # the last feature (the table's Undo)
+		calls.append("delete")
+		frames.erase(path.get_file())
+		return ok({"id": path.get_file()})
 	var rest := path.get_slice("/fabrication-features", 1).split("/", false)
 	var id: String = "" if rest.is_empty() else rest[0]
 	if rest.size() == 2 and rest[1] == "joint-options":

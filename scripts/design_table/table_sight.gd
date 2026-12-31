@@ -121,12 +121,15 @@ func content_box() -> AABB:
 				any = true
 		if any:
 			_box = more if bare else _box.merge(more)
+		var frame: Variant = editor.frame.drawn_box()
+		if frame != null:
+			_box = frame if bare and not any else _box.merge(frame)
 	return _box
 
 
 func _content_key(state, rest, curves) -> Array:
 	## Changes when what is drawn besides an open 2D sketch does.
-	return [_table.part_box(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.get_instance_id(), 0 if curves == null else curves.built]
+	return [_table.part_box(), _table.editor.frame.drawn_box(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.get_instance_id(), 0 if curves == null else curves.built]
 
 
 # What there is, in the part's mm.
