@@ -578,7 +578,7 @@ func note_removed(feature_id: String) -> void:
 
 func edit_begun(feature_id: String) -> void:
 	## A feature is opened for editing: its seed sketches show while the edit is open.
-	_edit_shown = Visibility.seeds_of_feature(features, feature_id) + Visibility.sketches_of_frame(features, feature_id)
+	_edit_shown = Visibility.seeds_of_feature(features, feature_id) + Visibility.sketches_lain_on(features, feature_id)
 	changed.emit()
 
 

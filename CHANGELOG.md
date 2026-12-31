@@ -3,6 +3,13 @@
 Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
 
+## Fabrication on the design table (31 Dec; DIDSA-CAD fabrications plan, brief H1; headless, software render and a local backend, **not run on a headset**)
+
+- **Fabrication** in the Feature tab: lines of sketches and edges become members with a section; joints are changed by picking one of the small models of the corner; members are turned, mirrored and shifted; the cut list is a window.
+- **Create Plane, Square to line:** a plane square to a line or an edge, slid along it, or through a point. It can be changed later.
+- Fit takes in the 3D sketches at rest while a frame is open.
+- Tests: new `fabrication_logic`, `design_table_fabrication`, `design_table_square_plane`, `design_table_fabrication_render`, `e2e_design_table_fabrication`, `e2e_square_plane`.
+
 ## Text drawn where it is (30 Dec; DIDSA-CAD text tool plan, whole-plan review; headless, **not run on a headset**)
 
 - Fixed: the letters of a text that follows a curve stayed on the old curve when only the curve changed; a straight text stayed in its old place after a drag or a dimension edit moved its anchor.

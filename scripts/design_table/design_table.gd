@@ -214,6 +214,7 @@ func setup(left: XRController3D, right: XRController3D, camera: XRCamera3D, main
 	add_child(props)
 	props.setup_for_table(self, left, right, camera)
 	props.option_pressed.connect(func(id: String) -> void: editor.on_option(id))
+	props.option_slid.connect(func(id: String, to: float) -> void: editor.on_option_slid(id, to))
 	ui.options_sink = props
 	drawer = SelectionDrawer.new()
 	drawer.name = "SelectionDrawer"

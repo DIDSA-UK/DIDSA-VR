@@ -8,13 +8,14 @@ extends "res://scripts/diegetic_panel.gd"
 ## It is open whenever the console is: the tool tip (the table's status line) is shown here, then what the tool has picked (the Selected list), then the tool's settings.
 
 signal option_pressed(option_id: String)
+signal option_slid(option_id: String, to: float) ## a slider was moved, 0 to 1
 
 ## Layout (Phase 7.0 of docs/phase-7-plan.md): buttons are laid out two to a line, toggles four to a line, so a long option list needs fewer lines.
 ## An option may carry "wide": true for a line of its own, and "group": "<name>" for a caption over a run of related options. Apply and any text
 ## longer than HALF_LINE_CHARS always take a whole line. A toggle may carry "per_row": n: the run of toggles is then a grid n to a line at 1/n of the
 ## panel's width (a KIND list, whose labels must be readable: a 110 px chip clips "Horizontal length"), not chips that wrap. Not verified on a headset: the
 ## row height is about 2.6 cm on the 0.40 m panel. A toggle with "held": true is moved only by the next option list (a press that changes nothing, or is
-## refused, must not flip it); an option with "setting": true is one of a tool's own settings and does not count towards LONG_MENU.
+## refused, must not flip it); an option with "slider": 0 to 1 is a slider there, and it is kept (not made again) while only words and sliders change; an option with "setting": true is one of a tool's own settings and does not count towards LONG_MENU.
 const ROW_HEIGHT := 38.0 ## 2.2 cm on the 0.30 m panel (it was 44: with 6 px gaps a picked line's Select menu needed 361 px of the 263 the scroll area had)
 const ROW_GAP := 4
 const LONG_MENU := 8 ## a menu of this many captioned options (the Select menu; Extrude and the like are not) drops the tool's idle instruction from the tip (a status phrase, a warning or an error stays): the list is what the panel is for then
@@ -29,6 +30,7 @@ var _rows: VBoxContainer
 var _scroll: ScrollContainer
 var _options: Array = []
 var _buttons := {} ## option id -> Button
+var _sliders := {} ## option id -> HSlider
 var _tool_title := ""
 var _tool_hint := ""
 var _selection: Array = [] ## what the tool has picked so far, a line per kind
@@ -127,8 +129,25 @@ func set_options(options: Array) -> void:
 	## The active tool's settings (an empty list = nothing to show; the window goes away).
 	if options == _options:
 		return
+	var slid := not _sliders.is_empty() and _without_values(options) == _without_values(_options)
 	_options = options.duplicate(true)
+	if slid: # the slider is in the hand: it stays, and only what is said round it changes
+		for o in _options:
+			if o.has("slider"):
+				(_sliders[o["id"]] as HSlider).set_value_no_signal(float(o["slider"]))
+			else:
+				(_buttons[o["id"]] as Button).text = str(o.get("text", ""))
+				(_buttons[o["id"]] as Button).set_pressed_no_signal(bool(o.get("pressed", false)))
+		return
 	_rebuild()
+
+
+static func _without_values(options: Array) -> Array:
+	return options.map(func(o: Dictionary) -> Dictionary:
+		var kept := o.duplicate()
+		for key in ["slider"] if o.has("slider") else ["text", "pressed"]:
+			kept.erase(key)
+		return kept)
 
 
 func option_button(option_id: String) -> Button:
@@ -179,6 +198,7 @@ func _rebuild() -> void:
 		_rows.remove_child(child)
 		child.queue_free()
 	_buttons.clear()
+	_sliders.clear()
 	var group: Container = null # the run of toggles being laid out side by side (an HFlowContainer of chips, or a GridContainer when they carry per_row)
 	var pair: HBoxContainer = null # the line of buttons being filled, two to a line
 	var current_group := ""
@@ -191,6 +211,11 @@ func _rebuild() -> void:
 			pair = null
 			if named != "":
 				_add_group_caption(named)
+		if o.has("slider"):
+			group = null
+			pair = null
+			_rows.add_child(_make_slider(o))
+			continue
 		var b := _make_button(o)
 		_buttons[id] = b
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -244,6 +269,21 @@ func _add_group_caption(named: String) -> void:
 	_rows.add_child(caption)
 
 
+func _make_slider(o: Dictionary) -> HSlider:
+	var s := HSlider.new()
+	s.max_value = 1.0
+	s.step = 0.005
+	s.value = float(o["slider"])
+	s.editable = not bool(o.get("disabled", false))
+	s.scrollable = false
+	s.custom_minimum_size = Vector2(0, ROW_HEIGHT)
+	var id := str(o["id"])
+	s.value_changed.connect(func(to: float) -> void: option_slid.emit(id, to))
+	_sliders[id] = s
+	surface.add_slider(s)
+	return s
+
+
 func _make_button(o: Dictionary) -> Button:
 	var b := Button.new()
 	b.text = str(o.get("text", ""))
@@ -260,7 +300,7 @@ func _make_button(o: Dictionary) -> Button:
 	var id := str(o.get("id", ""))
 	b.pressed.connect(func() -> void:
 		if bool(o.get("held", false)):
-			b.set_pressed_no_signal(bool(o.get("pressed", false)))
+			b.set_pressed_no_signal(_options.any(func(now: Dictionary) -> bool: return now["id"] == id and bool(now.get("pressed", false))))
 		UiFeedback.haptic(_right, "tick")
 		option_pressed.emit(id))
 	return b

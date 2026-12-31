@@ -84,6 +84,7 @@ func setup(p_host: Node3D, p_viewport: SubViewport, p_right: XRController3D, p_p
 
 func add_slider(slider: Control) -> void:
 	## A press that starts on a registered slider (or a control dragged like one, the colour picker) keeps tracking the laser.
+	_sliders = _sliders.filter(func(s: Variant) -> bool: return is_instance_valid(s)) # (a panel that is built again brings new ones)
 	_sliders.append(slider)
 
 

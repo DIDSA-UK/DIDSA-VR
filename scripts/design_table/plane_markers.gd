@@ -17,6 +17,8 @@ const HOT_ALPHA := 0.42
 var extent := 100.0 ## mm, each square's side: when the part has its fitted size, and as long as that is within SIDE
 var side := 100.0 ## mm, as it is now
 var cut: CutBox = null ## what the part is cut off at (in its mm), or null: a square can not be pointed at beyond it
+var _new: MeshInstance3D = null
+var _new_at := {}
 var hovered := ""
 var chosen := ""
 var ghost := "" ## see set_ghost
@@ -88,6 +90,8 @@ func fit(scale_m_per_mm: float, looked_at: Vector3) -> void:
 	_scale_m_per_mm = scale_m_per_mm
 	_looked_at = looked_at
 	side = now
+	if _new != null and _new.visible:
+		_place_new()
 	for name in _quads:
 		var b := _basis_of(name)
 		var home: Vector3 = _homes[name]
@@ -163,6 +167,33 @@ func _basis_of(name: String) -> Dictionary:
 
 func _colour_of(name: String) -> Color:
 	return CUSTOM_COLOUR if _custom.has(name) else COLOURS[name]
+
+
+func show_new(at: Dictionary) -> void:
+	## Where a plane is going to be ({at, way}, in the part's mm), as a square with a dot in its middle, or {}: it can not be pointed at. Its look is guessed: not tried on a headset.
+	if _new != null:
+		_new.visible = not at.is_empty()
+	if at.is_empty():
+		return
+	if _new == null:
+		_new = MeshInstance3D.new()
+		_new.name = "NewPlane"
+		var look := StandardMaterial3D.new()
+		look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		look.cull_mode = BaseMaterial3D.CULL_DISABLED
+		look.albedo_color = Color(CUSTOM_COLOUR, 0.45)
+		_new.material_override = look
+		_new.mesh = QuadMesh.new()
+		add_child(_new)
+	_new_at = at
+	_place_new()
+
+
+func _place_new() -> void:
+	(_new.mesh as QuadMesh).size = Vector2.ONE * side * 0.6
+	var way: Vector3 = _new_at["way"]
+	_new.transform = Transform3D(Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.99 else Vector3.RIGHT), _new_at["at"])
 
 
 func clear_custom() -> void:

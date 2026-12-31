@@ -1,6 +1,6 @@
 extends "res://tests/design_table_fabrication.gd"
 ## Pictures of a frame on the design table, for a person to look at, and a few pixels of each to check that it is really drawn: the section window, the members with their dots, a
-## joint with the small models of its corner, a member with its section to point at, the cut list and the frame after Done. The members are plain bars here (the fake backend).
+## joint with the small models of its corner, a member with its section to point at, the cut list, and a plane square to a line being placed (Create Plane). The members are plain bars here (the fake backend).
 ##   xvfb-run -a godot --path . --script res://tests/design_table_fabrication_render.gd -- <folder>     (default user://shots)
 
 const Look := preload("res://scripts/design_table/fabrication/look.gd")
@@ -42,7 +42,7 @@ func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(_to)
 	RenderingServer.render_loop_enabled = false
 	await boot_fake(5.0)
-	rig.fake.api_features = ["sketch_3d", "fabrications", "sections", "mesh.changed", "cut_list"]
+	rig.fake.api_features = ["sketch_3d", "fabrications", "sections", "mesh.changed", "cut_list", "plane.square_to_line"]
 	_port = SubViewport.new()
 	_port.size = Shot
 	_port.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -104,5 +104,17 @@ func _init() -> void:
 	await shot("cut_list", table.global_transform * Vector3(-0.35, 0.60, 1.05), table.global_transform * Vector3(-0.4, 0.22, 0.0), 65.0)
 	await option("apply")
 	say("closed again", await shut() and frame.view == null)
+
+	frame.cut_list.close()
+	table.manager.activate("create_plane")
+	await rig.ed.on_option("pl_m_line")
+	await rig.frames(4)
+	await laser_to(on_line("bc", 0.6))
+	await rig.pull()
+	rig.ed.on_option_slid("pl_slide", 0.3)
+	table.fit_sketch()
+	await create_timer(0.6).timeout
+	var s := await shot("square_plane", table.global_transform * Vector3(-0.35, 0.62, 0.95), mid)
+	say("the plane that is being placed is seen on its line", seen(s, rig.ed.markers._new.global_position, yellow, 12))
 	RenderingServer.render_loop_enabled = true
 	quit()

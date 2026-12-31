@@ -116,7 +116,7 @@ var _font_list_open := false ## the Text options are showing the list of fonts
 var redo_stack: Array = [] ## what Undo took back, newest last: {kind: "create", type, route, body} (the create request, sent again by Redo: the feature gets a new id) or {kind: "edit", entry} (a Build-tree edit: its new value is put back). Any new action clears it
 var created_requests := {} ## id of a feature made here -> {type, route, body}: how to make it again
 var feature_stack: Array = [] ## what Undo takes back after the sketch is spent, newest last: the id of a feature made here (taken back by deleting it), or {kind: "edit", id, type, payload} for a value changed in the Build tree (taken back by putting the old value back)
-var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "sw_thin": false, "sw_wall": 2.0, "sw_dir": "outward", "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
+var options := {"boss": true, "flip": false, "new_body": false, "depth": 10.0, "pl_method": "offset", "pl_at": 0.5, "pl_from_end": false, "pl_in_mm": false, "ch_angle_on": false, "ch_angle": 45.0, "ch_flip": false, "ch_mixed": false, "mf_dir": "normal", "mf_ref": {}, "pat_kept": {}, "pat_skip": [], "pat_orient": "rotate_with_pattern", "lo_thin": false, "lo_wall": 2.0, "lo_closed": false, "ext_sym": false, "ext_thin": false, "ext_wall": 2.0, "ext_dir": "outward", "rev_thin": false, "rev_wall": 2.0, "rev_dir": "outward", "ext_draft": false, "ext_angle": 5.0, "ext_draft_out": true, "sw_thin": false, "sw_wall": 2.0, "sw_dir": "outward", "radius": 2.0, "distance": 2.0, "angle": 360.0, "thickness": 2.0, "shell_direction": "inward", "mirror_fuse": false, "plane_offset": 10.0, "plane_flip": false, "ruled": false, "mf_offset": 5.0, "mf_flip": false, "mb_dx": 0.0, "mb_dy": 0.0, "mb_dz": 0.0, "mb_rot_axis": "", "mb_rot_angle": 90.0, "mb_rot_kept": {}, "mb_copy": false, "sb_factor": 1.5, "offset_dist": 5.0, "offset_flip": false, "bool_op": "subtract", "bool_consume": true,
 	"pat_type": "rectangular", "pat_dir1": "x", "pat_count1": 3.0, "pat_spacing1": 20.0, "pat_rev1": false, "pat_dir2": "none", "pat_count2": 2.0, "pat_spacing2": 20.0, "pat_rev2": false,
 	"pat_count_ang": 4.0, "pat_angle": 360.0, "pat_rev_ang": false, "pat_merge": false, "pat_pick": "bodies"}
 var faces: Array = [] ## picked face entities (Shell)
@@ -915,7 +915,8 @@ func _hover_curves(origin: Vector3, dir: Vector3) -> void:
 		var other: Dictionary = SketchPicks.nearest_of(sketch_picks.candidates().filter(func(c: Dictionary) -> bool: return not c.has("in_3d")), table.table_copy, origin, dir, CURVE_REACH)
 		hit = hit if other.is_empty() else other
 	var origin_hit := _origin_under_laser(origin, dir) if origin_pick_wanted() else {}
-	var edge_hit := _edge_under_laser(origin, dir) if picks.edges_offered() else {} # Extrude's direction takes an edge too: the nearest of the three
+	var for_line: bool = editing.is_empty() and tools.has(table.active_tool) and tools[table.active_tool].takes_line() # (an edge of a part that has gone on since has another number)
+	var edge_hit := _edge_under_laser(origin, dir) if for_line or picks.edges_offered() else {} # Extrude's direction takes an edge too: the nearest of the three
 	if not edge_hit.is_empty(): # it has to beat both
 		var beats: bool = hit.is_empty() or _edge_beats(edge_hit, hit["points"], float(hit["distance"]))
 		if beats and not origin_hit.is_empty():
@@ -964,7 +965,7 @@ func _hover_vertices(origin: Vector3, dir: Vector3) -> void:
 func _toggle_vertex() -> void:
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "vertex":
 		return
-	if _hover_face.has("in_3d") and str(options["pl_method"]) != "points":
+	if _hover_face.has("in_3d") and not str(options["pl_method"]) in ["points", "line"]:
 		_not_taken_3d("point")
 		return
 	for i in vertices.size():
@@ -3052,6 +3053,14 @@ func _update_options() -> void:
 		return
 	_update_option_list()
 	table.props.set_selection(selection_summary())
+	if markers != null and is_instance_valid(markers):
+		markers.show_new(tools[table.active_tool].new_plane(self) if tools.has(table.active_tool) and session == null and not frame.is_open() else {})
+
+
+func on_option_slid(option_id: String, to: float) -> void:
+	if tools.has(table.active_tool) and not frame.is_open() and not sketch3d.is_open():
+		tools[table.active_tool].handle_slide(self, option_id, to)
+		_update_options()
 
 
 func _update_option_list() -> void:
@@ -3546,6 +3555,14 @@ static func _is_gone(picked: Dictionary) -> bool:
 
 
 func _toggle_curve() -> void:
+	var one_line: bool = tools.has(table.active_tool) and tools[table.active_tool].takes_line()
+	if one_line and not _hover_face.is_empty(): # (a line or an edge: one takes the other's place)
+		if str(_hover_face["kind"]) == "edge":
+			curve_picks.clear()
+			_toggle_edge()
+			tools[table.active_tool].on_pick(self, "line")
+			return
+		edges.clear()
 	if _hover_face.is_empty() or str(_hover_face.get("kind", "")) != "curve":
 		return
 	if _guide_return != "":
@@ -3571,6 +3588,8 @@ func _toggle_curve() -> void:
 		curve_picks.pop_front()
 	_refresh_lit()
 	table.set_status("%d curve(s) picked." % curve_picks.size())
+	if one_line:
+		tools[table.active_tool].on_pick(self, "line")
 	_update_options()
 	schedule_preview()
 
