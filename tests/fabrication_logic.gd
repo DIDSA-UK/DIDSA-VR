@@ -600,7 +600,7 @@ func _no_answers() -> void:
 	say("when it can not be known what else would go, nothing goes", not await b.run.finish() and b.server.frames.size() == 1 and b.run.error != "" and not b.server.calls.has("delete"))
 	b.server.lost = []
 	say("...then it is asked", not await b.run.finish() and b.run.error.contains("1 other feature is") and await b.run.finish())
-	same("...and what went with it is known", b.run.went, ["frame-1", "x", "frame-1"])
+	same("...and what went with it is known", b.run.went, ["frame-1", "x"])
 
 	b = Bench.new(tube)
 	b.tap("a")
@@ -610,7 +610,41 @@ func _no_answers() -> void:
 	b.server.lost = []
 	b.tap("b")
 	await b.run.settled()
-	same("...is made again when the user goes on with it", [b.server.frames.keys(), b.stored(), b.run.feature_id, b.run.went, b.run.error], [["frame-2"], ["b"], "frame-2", ["frame-1", "frame-1"], ""])
+	same("...is made again when the user goes on with it", [b.server.frames.keys(), b.stored(), b.run.feature_id, b.run.went, b.run.error], [["frame-2"], ["b"], "frame-2", ["frame-1"], ""])
+	b.tap("b")
+	await b.run.settled()
+	same("...both are known to be gone when that one goes, too", [await b.run.finish(), b.run.went], [true, ["frame-1", "frame-2"]])
+
+	b = Bench.new(tube)
+	b.tap("a")
+	b.tap("a")
+	b.server.lost = ["delete"]
+	await b.run.finish()
+	b.server.lost = []
+	same("Done once more, with nothing in it, just goes", [await b.run.finish(), b.run.error, b.run.feature_id, b.server.frames.size()], [true, "", "", 0])
+
+	for how in ["cancel", "cancel, unanswered", "undo"]:
+		var first := Bench.new(tube)
+		first.tap("a")
+		first.server.also_go = ["x"]
+		var back := Bench.new(tube, first.server.feature("frame-1"), first.server)
+		back.run.new_id = func() -> String: return "src-9"
+		back.tap("a")
+		await back.run.finish() # (it asks)
+		first.server.lost = ["delete"]
+		await back.run.finish()
+		first.server.lost = []
+		if how == "undo":
+			back.run.undo()
+			await back.run.settled()
+			say("a frame that was made again is a change, though it is as before", back.run.state.same(back.run.before) and back.run.is_changed() and await back.run.finish())
+		else:
+			if how != "cancel":
+				first.server.after = none
+				say("(putting it back is not answered)", not await back.run.cancel())
+				first.server.after = Callable()
+			say("Cancel makes a frame again that went without an answer (%s)" % how, await back.run.cancel())
+		same("...once, as it was, and says what is gone (%s)" % how, [first.server.frames.keys(), first.stored(), back.run.went], [["frame-2"], ["a"], ["frame-1", "x"]])
 
 	b = Bench.new(tube)
 	b.tap("a")

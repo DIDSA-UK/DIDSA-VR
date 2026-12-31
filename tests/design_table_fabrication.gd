@@ -152,6 +152,7 @@ func _init() -> void:
 	await edge()
 	await undone()
 	await cancelled()
+	await made_again()
 	await refused()
 	await blocked()
 	await leaving()
@@ -429,6 +430,28 @@ func cancelled() -> void:
 	say("the tile pressed again is Done: with nothing taken nothing is made", await shut() and fake.frames.size() == 1 and said("No line was taken"))
 
 
+func made_again() -> void:
+	## Every line of a frame that is there taken out, and Done: it goes, but no answer comes. Then Cancel.
+	rig.ed.feature_stack.clear()
+	rig.ed.feature_stack.append("frame-1")
+	frame.reopen("frame-1")
+	await opened()
+	var was := FrameState.new(fake.frames["frame-1"])
+	var none: FrameState = frame.run.state
+	for source in was.sources():
+		none = none.without_source(source["id"])
+	frame.run.change(none)
+	await settled()
+	fake.lost = ["delete"]
+	await option("apply")
+	fake.lost = []
+	say("a frame that goes without an answer stays open", frame.is_open() and not fake.frames.has("frame-1"))
+	await option("frame_cancel")
+	await option("frame_cancel")
+	say("...Cancel makes it again", await shut() and fake.frames.size() == 1 and FrameState.new(fake.frames.values()[0]).same(was))
+	say("...and Undo does not try the one that is gone", rig.ed.feature_stack.is_empty() and said("The frame is as it was"))
+
+
 func refused() -> void:
 	rig.table.manager.activate("fabrication")
 	await opened()
@@ -456,8 +479,9 @@ func leaving() -> void:
 	rig.table.seat(rig.box)
 	await rig.settle(func() -> bool: return rig.ed.state == "pick_plane")
 	await rig.frames(4)
-	frame.reopen("frame-2")
+	var last: String = fake.frames.keys()[-1]
+	frame.reopen(last)
 	await opened()
-	frame.dropped(["frame-2"])
+	frame.dropped([last])
 	say("a frame whose row is deleted closes", not frame.is_open() and rig.ed.state == "pick_plane")
 	fake.lines_of = Callable()

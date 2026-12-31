@@ -37,6 +37,7 @@ var _undo: Array = []
 var _redo: Array = []
 var _cancelling := false
 var went: Array = [] ## the features that are gone since the frame was taken away: itself, and what was built on it
+var own_ids: Array = [] ## the ids the frame itself had: another one when it had to be made again
 var _would_go: Array = [] ## what the server says would go with it
 var _perhaps_gone := false ## taking the frame away got no answer
 var _unsure := false ## a call got no answer, so it may have been done all the same
@@ -148,8 +149,8 @@ func working() -> bool:
 
 
 func is_changed() -> bool:
-	## The frame is not as it was when it was opened (a new one: there is something in it).
-	return not state.is_empty() if before == null else not state.same(before)
+	## The part is not as it was when the frame was opened (a new one: there is something in it).
+	return not state.is_empty() if before == null else not state.same(before) or not went.is_empty()
 
 
 func _behind() -> bool:
@@ -202,10 +203,10 @@ func _send(sent: FrameState) -> Dictionary:
 	else:
 		r = await api.put_state(part_id, feature_id, sent.json)
 		if r["code"] == 404 and _perhaps_gone and not ended: # it did go, and the user went on with it: it is made again
-			went = _would_go + [feature_id]
-			feature_id = ""
-			_unsure = false
-			_perhaps_gone = false
+			_has_gone()
+			if sent.is_empty(): # (as was asked)
+				_accepted = sent
+				return {"ok": true}
 			return await _send(sent)
 	if r["ok"] and not ended:
 		_perhaps_gone = false
@@ -214,6 +215,17 @@ func _send(sent: FrameState) -> Dictionary:
 		if is_new:
 			made.emit(feature_id)
 	return r
+
+
+func _has_gone() -> void:
+	## The frame is not there any more, nor what was built on it.
+	for id in _would_go + [feature_id]:
+		if not went.has(id):
+			went.append(id)
+	_would_go = []
+	feature_id = ""
+	_unsure = false
+	_perhaps_gone = false
 
 
 func _look_for_made() -> Dictionary:
@@ -226,6 +238,8 @@ func _look_for_made() -> Dictionary:
 
 func _take(got: Dictionary) -> void:
 	feature_id = str(got["id"])
+	if not own_ids.has(feature_id):
+		own_ids.append(feature_id)
 	answer = got
 	_accepted = FrameState.new(got["state"])
 	focus = _still_there(focus)
@@ -332,13 +346,12 @@ func cancel() -> bool:
 	var done := true
 	if before == null:
 		done = await _remove()
-	elif not _accepted.same(before) or _unsure:
-		var r: Dictionary = await api.put_state(part_id, feature_id, before.json)
+	elif not _accepted.same(before) or _unsure or feature_id == "":
+		var r := await _send(before)
 		done = r["ok"]
-		error = r["words"]
-		if done:
-			_take(r["value"])
-		_unsure = not done and (_unsure or r["unsure"]) # (it may have been put back all the same: then what is here is sent again)
+		error = "" if done else r["words"]
+		if not done and r["unsure"]:
+			_unsure = true # (it may have been put back all the same: then what is here is sent again)
 	if not done:
 		closing = false
 		_cancelling = false
@@ -367,8 +380,7 @@ func _remove() -> bool:
 			return false
 	var r: Dictionary = await api.delete(part_id, feature_id)
 	if r["ok"] or r["code"] == 404: # (gone already)
-		went = _would_go + [feature_id]
-		feature_id = ""
+		_has_gone()
 		return true
 	error = r["words"]
 	if r["unsure"]:

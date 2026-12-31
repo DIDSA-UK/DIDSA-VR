@@ -229,7 +229,7 @@ func exit() -> bool:
 	if made:
 		editor.feature_stack.append(r.feature_id)
 		editor.created_requests[r.feature_id] = {"type": TOOL, "route": FrameApi.ROUTE, "body": {"state": r.state.json}}
-	elif changed and not gone:
+	elif changed and not gone and not r.state.same(r.before):
 		editor.feature_stack.append({"kind": "edit", "id": r.feature_id, "type": TOOL, "payload": {"state": r.before.json}, "redo_payload": {"state": r.state.json}})
 	if made or changed:
 		editor.redo_stack.clear() # a new action: what was taken back can't be put back any more
@@ -264,6 +264,11 @@ func cancel() -> bool:
 		_stay_open("The frame could not be put back")
 		return false
 	_close()
+	if r.before != null and not r.went.is_empty(): # (it was taken away in between, and is made again)
+		editor.forget_features(r.went)
+		editor.redo_stack.clear()
+		await _rebuilt("The frame is as it was. What was built on it is gone." if r.went.any(func(id: String) -> bool: return not id in r.own_ids) else "The frame is as it was.")
+		return true
 	_show_as_it_was(r)
 	UiFeedback.haptic(table._right, "close")
 	table.set_status("The new frame is taken away." if r.before == null else "The frame is as it was.")
