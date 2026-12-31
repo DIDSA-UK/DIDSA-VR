@@ -104,7 +104,6 @@ func _build_content() -> Control:
 func _button(text: String, pressed: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.clip_text = true
 	b.custom_minimum_size = Vector2(0, ROW)
 	b.add_theme_font_size_override("font_size", tokens.font_tiny)
 	b.pressed.connect(func() -> void:
@@ -205,6 +204,7 @@ func _fill_pages() -> void:
 				_list.add_child(grid)
 			var made := catalogue.choice(family, size, choice.get("material"))
 			var b := _button(str(size["name"]), func() -> void: pick(made))
+			b.clip_text = true
 			b.toggle_mode = true
 			b.set_pressed_no_signal(FrameState.same_json(made["section"], choice.get("section")))
 			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -221,6 +221,7 @@ func _caption(text: String) -> void:
 func _choice_row(c: Dictionary) -> void:
 	var material: Variant = c.get("material")
 	var b := _button("%s%s" % [c["section"]["name"], ",  %s" % material["name"] if material is Dictionary and material.has("name") else ""], func() -> void: pick(c))
+	b.clip_text = true
 	b.toggle_mode = true
 	b.set_pressed_no_signal(FrameState.same_json(c, choice))
 	_list.add_child(b)

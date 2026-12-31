@@ -516,8 +516,7 @@ func hover() -> void:
 	var dir := -right.global_transform.basis.z.normalized()
 	var its := layout()
 	models.follow(table.slab_size, table.pivot.basis * table.table_copy.basis)
-	var main_modes = table._main.view_modes
-	view.set_edges(main_modes.shows_edges(), main_modes.shows_faces())
+	view.set_faces(table._main.view_modes.shows_faces())
 	pointed = {}
 	var lit := {}
 	if not right.get_meta("ui_hover", false):
@@ -600,6 +599,7 @@ func press() -> void:
 		joint.take(pointed["option"])
 	elif pointed.has("joint"):
 		run.set_focus({"joint": pointed["joint"]})
+		table.set_status("Pull on one of the small models to make the corner that way. B goes back to the frame.")
 	elif pointed.has("no"):
 		run.say(pointed["no"])
 	elif pointed.has("member"):
@@ -624,6 +624,7 @@ func _focus_member(id: String) -> void:
 	if its == null or not its.has_member(id):
 		return # (its answer is still on its way)
 	run.set_focus({"members": its.line_ids_of(id)})
+	table.set_status("Change this member below, or go on to another. B goes back to the frame.")
 	if cut_list != null and cut_list.is_open():
 		cut_list.choose_body(its.pieces_of(id)[0]["body_id"])
 
@@ -710,7 +711,7 @@ func _make_section_window() -> void:
 		section_window.place_chosen.connect(func(place: Dictionary) -> void:
 			if member != null:
 				member.place(place["anchor"], place["shift"]))
-	section_window.dock = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-6.0)), Vector3(0.0, Look.ROW_HEIGHT, -table.slab_size.y * 0.5 + 0.02))
+	section_window.dock = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-6.0)), Vector3(0.0, Look.WINDOW_HEIGHT, -table.slab_size.y * 0.5 + 0.02))
 
 
 func _on_section(choice: Dictionary) -> void:

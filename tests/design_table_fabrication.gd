@@ -98,7 +98,8 @@ func mesh_requests() -> Array:
 	return rig.calls_to("assembly-mesh.glb").map(func(c: Array) -> String: return c[0])
 
 
-func _init() -> void:
+func boot_fake(size := 1.0) -> void:
+	## A part with a 3D sketch beside it: two posts, a beam between them and a post on its own. `size`: how much larger than the least.
 	rig = Rig.new()
 	await rig.boot(self)
 	frame = rig.ed.frame
@@ -107,7 +108,9 @@ func _init() -> void:
 	rig.fake.filtered_mesh_bytes = rig.fake.mesh_bytes
 	rig.ed.preview_enabled = false
 	side = rig.table.table_copy.get_aabb().end.x + 30.0
-	points = {"a": [side, 0, 0], "b": [side, 0, 90], "c": [side + 80, 0, 90], "d": [side + 80, 0, 0], "e": [side + 40, 60, 90], "f": [side + 40, 60, 0]}
+	points = {"a": [0, 0, 0], "b": [0, 90, 0], "c": [80, 90, 0], "d": [80, 0, 0], "e": [40, 90, -60], "f": [40, 0, -60]}
+	for p in points:
+		points[p] = [side + points[p][0] * size, points[p][1] * size, points[p][2] * size]
 	var state := Portal.loose(points, [["a", "b"], ["b", "c"], ["c", "d"], ["e", "f"]])
 	fake.lines_of = func(sketch: String) -> Array: return ["ab", "bc", "cd", "ef"] if sketch == SKETCH else []
 	fake.place_of = func(line: String) -> Variant:
@@ -117,6 +120,8 @@ func _init() -> void:
 	await rig.table.build.reload()
 	await rig.frames(6)
 
+func _init() -> void:
+	await boot_fake()
 	await no_server()
 	await in_and_section()
 	await lines()

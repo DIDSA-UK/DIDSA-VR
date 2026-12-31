@@ -155,7 +155,6 @@ func _light() -> void:
 	_lit.mesh = surface(places, normals)
 
 
-func set_edges(on: bool, faces := true) -> void:
-	## As the part's own view mode has it (view_modes.gd).
-	_edges.visible = on
-	_all.visible = faces
+func set_faces(on: bool) -> void:
+	## Off for a view with edges only (view_modes.gd). The edges always show: how a joint is made is hard to see without them.
+	_all.visible = on

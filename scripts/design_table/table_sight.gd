@@ -102,12 +102,13 @@ func _across(size_mm: Vector3) -> Vector3:
 
 
 func content_box() -> AABB:
-	## All there is to show, in the part's mm: the part, an open 3D sketch, and the closed sketches of a part that has nothing else.
+	## All there is to show, in the part's mm: the part, an open 3D sketch or frame, and the closed sketches of a part that has nothing else, or that a frame is made on.
 	var editor = _table.editor
 	var state = editor.sketch3d.session.drawing.state if editor.sketch3d.is_open() else null
 	var bare: bool = _table.is_blank()
-	var rest = editor.rest_sketches_3d if bare and is_instance_valid(editor.rest_sketches_3d) else null
-	var curves = editor.rest_sketches if bare and is_instance_valid(editor.rest_sketches) else null
+	var on_sketches: bool = bare or editor.frame.is_open()
+	var rest = editor.rest_sketches_3d if on_sketches and is_instance_valid(editor.rest_sketches_3d) else null
+	var curves = editor.rest_sketches if on_sketches and is_instance_valid(editor.rest_sketches) else null
 	var key := _content_key(state, rest, curves)
 	if key != _box_key:
 		_box_key = key

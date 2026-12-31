@@ -65,6 +65,8 @@ func show_options(options: Array, words: Array, colour_of: Callable, font_size: 
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 		label.position = Vector3(0.0, -Look.PLATE.y * 0.5 + 0.006, -Look.CORNER_SIZE * 0.5 + 0.002)
+		label.render_priority = 2 # (else the plate is drawn over it)
+		label.outline_render_priority = 1
 		node.add_child(label)
 		plates.append({"node": node, "model": model, "plate": its, "words": words[i]})
 	_paint()
@@ -73,7 +75,7 @@ func show_options(options: Array, words: Array, colour_of: Callable, font_size: 
 
 func _model(option: Dictionary, colour_of: Callable) -> Node3D:
 	var model := Node3D.new()
-	model.position.y = 0.014 # (above the words)
+	model.position.y = 0.022 # (above the words)
 	model.name = "Model"
 	var lines := PackedVector3Array()
 	var of_colour := {}
@@ -99,10 +101,10 @@ func _model(option: Dictionary, colour_of: Callable) -> Node3D:
 
 
 func follow(slab: Vector2, turned: Basis) -> void:
-	## Each frame: over the back edge, the models as the part is `turned` (in the table's frame).
+	## Each frame: over the back edge, the models as the part is `turned` (in the table's frame), and a little further, so that no member hides one behind it.
 	position = Vector3(0.0, Look.ROW_HEIGHT, -slab.y * 0.5)
 	for p in plates:
-		(p["model"] as Node3D).basis = turned.orthonormalized().scaled(Vector3.ONE * _scale)
+		(p["model"] as Node3D).basis = (Look.CORNER_TILT * turned.orthonormalized()).scaled(Vector3.ONE * _scale)
 
 
 func set_chosen(index: int) -> void:
