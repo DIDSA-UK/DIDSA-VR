@@ -27,7 +27,7 @@ func _initialize() -> void:
 	ed.preview_enabled = false
 
 	var create: Array = TableTools.FEATURE_GROUPS.filter(func(g): return g[0] == "create")
-	print("SMOKE the Create group holds Helix after Sweep, then Spring: ", create[0][3] == ["extrude", "revolve", "loft", "sweep", "helix", "spring", "create_plane"])
+	print("SMOKE the Create group holds Helix after Sweep, then Spring: ", create[0][3] == ["extrude", "revolve", "loft", "sweep", "helix", "spring", "create_plane", "fabrication"])
 	print("SMOKE ...Helix has an icon, a hint and a feature tool that makes the 'curve' type: ", TableTools.HINTS.has("helix") and UiIcons.has_icon("tool_helix") and FeatureTools.make_all().has("helix") and FeatureTools.for_type("curve").id == "helix" and BuildTree.label("curve") == "Curve" and UiIcons.has_icon(BuildTree.glyph("curve")))
 
 	table.manager.activate("helix")
