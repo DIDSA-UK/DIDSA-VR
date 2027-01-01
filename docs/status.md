@@ -609,4 +609,11 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Built:** the frame tool on the table (sections, lines, joints as small models, members, cut list) and Create Plane's "Square to line" with a slider. How they work, and what 200 members cost: `design-table.md`. In the world the rack is in the part's glb as any body.
 - **Verified:** headless (`fabrication_logic`, `design_table_fabrication`, `design_table_square_plane`), pictures under software GL (`design_table_fabrication_render`), a local backend (`e2e_design_table_fabrication`, `e2e_square_plane`).
 - **Not verified:** a headset: the reaches, sizes and colours (`fabrication/look.gd`, `plane_markers.gd` `show_new`), whether the small models can be told apart, how well a slider is dragged with the laser, and the times on a Quest.
-- **Open:** H2 (a frame at true size in a room, and for the guests of a live session); typed sizes, own sections, a search and saving the cut list are the flat app's.
+- **Open:** typed sizes, own sections, a search and saving the cut list are the flat app's.
+
+## 2027-01-01: Fabrications at true size in the room, and for guests (DIDSA-CAD `docs/fabrications-worker-briefs.md` H2)
+
+- **Built:** an open frame also stands where its part is in the world; joints and members are pulled on there with the same choices. Guests of a live session see it while it is open, and parts made since they joined. How it works, and where the 471 ms of a picture with 200 members go (pixels, half of it the sun's soft shadow): `design-table.md`; guests: `live-sessions.md`.
+- **Verified:** headless (`design_table_frame_in_world`, `session_presenter`, `session_observer`), pictures under software GL (`design_table_fabrication_render`), a local backend and hub with this app twice (`e2e_session_frame`).
+- **Not verified:** a headset: whether a joint some metres away is easy to hit, where the small models stand, the sizes of the dots (`fabrication/look.gd`, `WORLD_*` and `ROW_*`), and the time of a picture on a Quest; guests on a phone or over a slow line.
+- **Open:** a finished rack costs what it did; other placements of the same part follow at Done.

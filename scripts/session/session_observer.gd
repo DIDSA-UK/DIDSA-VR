@@ -608,6 +608,9 @@ func _refetch_parts(parts: Array) -> bool:
 		for node in _nodes.values():
 			if is_instance_valid(node) and str(node.get_meta("owner_part_id", "")) == str(pid):
 				nodes.append(node)
-		if not nodes.is_empty():
-			main.swap_placed_parts(nodes, fetched["bytes"]) # (`pid` is the part they are placed in: each has its own shape)
+		var new_ones: Array = []
+		main.swap_placed_parts(nodes, fetched["bytes"], str(pid), new_ones) # (`pid` is the part they are placed in: each has its own shape)
+		if not new_ones.is_empty(): # a part that was not here when the model was shown: the whole model is read again
+			_etags.erase(glb_url(str(source.get("root_part_id", "")), source)) # (this very answer may have been the root's: a 304 would show nothing)
+			_queue_all = true
 	return true

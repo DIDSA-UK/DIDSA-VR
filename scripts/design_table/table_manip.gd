@@ -342,7 +342,7 @@ func laser_on_part() -> bool:
 	if right == null or bool(right.get_meta("ui_hover", false)):
 		return false
 	if _table.editor != null and _table.editor.hovering:
-		return true
+		return not _table.editor.frame.points_in_world() # (the frame in the world is not the part on the table)
 	if _table.sight.large:
 		return _table.sight.meets(right.global_position, -right.global_transform.basis.z)
 	return TablePose.ray_near_sphere(right.global_position, -right.global_transform.basis.z, _table.pivot.global_position, _table.part_radius() * LASER_MARGIN)

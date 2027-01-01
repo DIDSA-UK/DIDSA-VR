@@ -155,6 +155,19 @@ func _light() -> void:
 	_lit.mesh = surface(places, normals)
 
 
+func shape() -> Mesh:
+	## What is drawn now, for whoever draws it a second time (frame_in_world.gd).
+	return _all.mesh
+
+
+func edges_shape() -> Mesh:
+	return _edges.mesh
+
+
+func lit_shape() -> Mesh:
+	return _lit.mesh
+
+
 func set_faces(on: bool) -> void:
 	## Off for a view with edges only (view_modes.gd). The edges always show: how a joint is made is hard to see without them.
 	_all.visible = on

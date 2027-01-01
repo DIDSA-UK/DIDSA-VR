@@ -78,6 +78,13 @@ static func number(v: Variant, otherwise := 0.0) -> float:
 	return float(v) if v is float or v is int else otherwise
 
 
+static func half_size(section: Dictionary) -> float:
+	## Half of its larger side, in mm: how far from its line a member can be pointed at.
+	var dims: Dictionary = section.get("dims", {})
+	var most := maxf(number(dims.get("h")), maxf(number(dims.get("b")), number(dims.get("d"))))
+	return most * 0.5 if most > 0.0 else 25.0
+
+
 func section_by_key(key: Variant) -> Dictionary:
 	for s in sections():
 		if key != null and str(s["key"]) == str(key):

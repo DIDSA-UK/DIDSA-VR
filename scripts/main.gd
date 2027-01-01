@@ -3268,9 +3268,10 @@ func swap_part_mesh(nodes: Array, glb_bytes: PackedByteArray) -> int:
 	return updated
 
 
-func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray) -> int:
+func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray, owner := "", new_ones: Array = []) -> int:
 	## The same for parts of several kinds, from the glb of the part they are all placed in (a session's observer has no other): each takes what its own occurrence
-	## has there. One that is not in it (hidden there) is left alone. Returns how many were updated.
+	## has there. One that is not in it (hidden there) is left alone. Returns how many were updated. `new_ones` gets the places of what the glb shows in the part `owner`
+	## and none of `nodes` is: a part that was made since.
 	var gltf_document := GLTFDocument.new()
 	var gltf_state := GLTFState.new()
 	if gltf_document.append_from_buffer(glb_bytes, "", gltf_state) != OK:
@@ -3288,10 +3289,12 @@ func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray) -> int:
 		if source is MeshInstance3D and source.has_meta("occurrence_id"):
 			found[_place_in_owner({"owner_part_id": source.get_meta("owner_part_id", ""), "occurrence_id": source.get_meta("occurrence_id"), "instance_path": source.get_meta("instance_path", "")})] = source
 	var changed: Array = []
+	var here := {}
 	for node in nodes:
 		if not is_instance_valid(node) or not (node is MeshInstance3D):
 			continue
 		var place := _place_in_owner({"owner_part_id": node.get_meta("owner_part_id", ""), "occurrence_id": node.get_meta("occurrence_id", ""), "instance_path": node.get_meta("instance_path", "")})
+		here[place] = true
 		if not found.has(place):
 			continue
 		var source: MeshInstance3D = found[place]
@@ -3309,6 +3312,9 @@ func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray) -> int:
 			WorldSketches.put(node, WorldSketches.of_part(source))
 			_put_part_mesh(node, source.mesh, metas)
 		changed.append(node)
+	for place: String in found:
+		if owner != "" and found[place] != null and place.begins_with(owner + "|") and not here.has(place):
+			new_ones.append(place)
 	scene.free()
 	if not changed.is_empty():
 		_appearance_tool.forget()
@@ -3496,6 +3502,11 @@ func _emit_parts_changed(nodes: Array) -> void:
 	session_doc_changed.emit(owners.keys(), false) # observers refetch just these parts' meshes
 
 
+func tell_guests(nodes: Array) -> void:
+	## A part changed on the server, and what the world shows of it did not (a frame that is still open on the design table): these are its copies in the world.
+	_emit_parts_changed(nodes)
+
+
 func is_observer() -> bool:
 	return session != null and session.is_observer()
 
@@ -3565,6 +3576,12 @@ func session_scene_root() -> Node3D:
 
 func session_world_parts() -> Array:
 	return RoomRegistry.world_parts(get_tree()).filter(func(p: Node) -> bool: return p is MeshInstance3D)
+
+
+func session_published_parts() -> Array:
+	## The parts whose poses a presenter sends: the one on the design table has kept its place in the world, though it is not drawn there.
+	var seated: Node = design_table.seated
+	return session_world_parts() + ([seated] if is_instance_valid(seated) and seated is MeshInstance3D and not RoomRegistry.is_room_part(seated) else [])
 
 
 func session_hands() -> Array:

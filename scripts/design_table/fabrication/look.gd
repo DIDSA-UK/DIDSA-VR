@@ -28,3 +28,17 @@ const PLATE_COLOUR := Color(0.10, 0.12, 0.15, 0.72)
 const PLATE_HOVERED := Color(0.20, 0.27, 0.34, 0.85)
 const PLATE_CHOSEN := Color(0.12, 0.36, 0.52, 0.88)
 const PLATE_REACH := 4.0
+
+# At true size in the world (frame_in_world.gd).
+const WORLD_NEAR := 0.6 ## metres: beyond this a dot, and the reach for it, grow with the distance
+const WORLD_REACH := 12.0 ## metres: how far off a joint or a member can be pulled on
+const WORLD_LINE := 0.012 ## the line through the member that the laser is on
+const WORLD_GROW_MM := 1.0 ## (in the part's mm) as GROW_MM
+const ROW_AWAY := 0.75 ## the small models of a joint opened there: metres from the eye, level,...
+const ROW_NEAREST := 0.45 ## ...or this for a joint that is nearer
+const ROW_UNDER_SIGHT := 0.17 ## this far under the line on which the joint is seen (a plate is half as high)
+const ROW_LOWEST := 0.45 ## that line is taken to go down at most so far
+
+# The guests of a live session fetch the whole part again at each change they are told of, from the same server.
+const GUESTS_REST_MS := 2000 ## they are told when nothing was changed for this long...
+const GUESTS_MOST_MS := 15000 ## ...and at least this often while changes go on

@@ -84,3 +84,4 @@ e2e_table_left_at_once
 e2e_world_sketches
 e2e_design_table_fabrication
 e2e_square_plane
+e2e_session_frame

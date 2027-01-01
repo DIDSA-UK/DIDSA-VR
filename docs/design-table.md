@@ -396,7 +396,7 @@ rules in `scripts/design_table/sketch3d/` (G1); this is what stands around them.
   a 2D one does. When a used line is deleted, the status line and the Build row say "lost reference"; Edit the feature and pick another line, which takes its place
   (for a Loft's guide: Mend guide). Undo and Redo of a sketch and what was made along it work, though the sketch comes back under another id.
 
-## Fabrication: a frame of steel or aluminium sections (DIDSA-CAD fabrications plan, H1)
+## Fabrication: a frame of steel or aluminium sections (DIDSA-CAD fabrications plan, H1 and H2)
 
 The **Fabrication** tile is in the Feature tab when the backend has `fabrication`. A line of a sketch (2D or 3D) or a straight or round edge becomes a member with a section; where members meet is a joint. The entry is
 `scripts/design_table/fabrication/table_frame.gd`; the other files there each say what they are for, and most are the flat app's `client/lib/fabrication/` in GDScript.
@@ -407,11 +407,20 @@ The **Fabrication** tile is in the Feature tab when the backend has `fabrication
 - **Members.** Section, turn, mirror, up, shift and where the line runs in the section: pull on a corner or a point of its drawing.
 - **Cut list.** A window: the rows, the bars to buy, the weight. A row lights its pieces up. Saving it as a file is the flat app's.
 - **Drawing.** The frame is left out of the part's glb while it is open, and its members come from `POST .../mesh` with the keys that are here already. The whole glb is fetched at Done.
+- **In the room.** While a frame is open it also stands where the part is in the world, at the model's own scale there, so at true size when that is 1:1 (`frame_in_world.gd`; **Show in the world** in the panel turns it off, which is
+  remembered). It uses the table's meshes, so each change is there at once. A joint or a member can be pulled on there and opens the same choices; the small models of a joint then stand before the user, under the line on which the joint is
+  seen. Lines to put in are at the table only. Other placements of the same part change at Done.
+- **Guests** of a live session see the open frame in the part (`live-sessions.md`). Each look costs the server the whole part, so they are told when the user has rested for 2 s, or every 15 s.
 - **Not here:** typed sizes, the user's own sections (one that a frame has is shown), a search. A patterned copy of a line can only come in with its whole sketch.
 
 Measured with 200 members of SHS 50x50x3 (79 joints, 51,570 triangles; cloud machine, software renderer, so not a headset's times): the whole glb takes 3.7 to 4.7 s and has 8.2 MB, half of it topology; all meshes 1.1 s and 13.5 MB;
 after a change of one joint 0.15 s and 0.41 MB for 3 bodies. In Godot reading the glb takes 254 ms, all meshes 346 ms, the changed ones 87 ms. A picture of 1500 x 1000: 178 ms with the rack on the table against 92 ms without (56 and
 57 draws, 68,000 and 20,000 primitives), 200 ms with its edges; in the world at full size 471 ms against 69 ms.
+
+Where that time goes (H2; 204 members, 52,224 triangles, 1500 x 1000, the same kind of machine, the rack filling the picture): 37 ms without the rack, 240 to 258 ms with it as a finished part. Without the sun's shadow 111 ms; unshaded 108 ms;
+without MSAA 52 ms; a quarter of the picture 100 ms. In 30 pieces or with shared corners it stays at 238 ms, and not throwing a shadow saves 15 ms. So it is the pixels, half of it reading the sun's soft shadow, and not the draws or the triangles.
+The open frame in the room therefore neither takes nor throws a shadow: 127 ms, 157 ms with its edges. A finished rack is a part like any other and is unchanged; **Shadows** in Settings turns the sun's shadow off for everything. On a Quest
+none of this is measured.
 
 Every guessed size, colour and place is in `fabrication/look.gd`.
 

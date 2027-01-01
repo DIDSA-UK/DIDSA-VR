@@ -151,9 +151,20 @@ func _index() -> void:
 	_unit_mm = 1000.0 if source.get("kind", "") == "demo" else 1.0 # a demo glb is in metres, the wire is millimetres
 	if _scene_root == null:
 		return
-	for node in main.session_world_parts():
+	_index_new()
+
+
+func _index_new() -> void:
+	## Parts that are not known yet: all of them, or one that was made since (New part on the design table). What is new is sent with the next poses.
+	if _scene_root == null or not is_instance_valid(_scene_root):
+		return
+	for node in main.session_published_parts():
+		if _keys.has(node.get_instance_id()):
+			continue
 		var key := part_key(node, _scene_root)
-		if _nodes.has(key):
+		if not node.has_meta("instance_path") and str(node.get_meta("occurrence_id", "")) != "" and str(node.get_meta("owner_part_id", "")) == str(source.get("root_part_id", "")):
+			key = str(node.get_meta("occurrence_id")) # (made here, so it came from no glb: this is the path it has in the observers')
+		if _nodes.has(key) and is_instance_valid(_nodes[key]):
 			continue
 		_nodes[key] = node
 		_keys[node.get_instance_id()] = key
@@ -214,8 +225,8 @@ func _poll(keys: Array) -> void:
 	var changed: Array = []
 	var now := Time.get_ticks_msec()
 	for key in keys:
-		var node: Node3D = _nodes.get(key)
-		if node == null or not is_instance_valid(node):
+		var node: Variant = _nodes.get(key)
+		if not is_instance_valid(node): # (taken away since: an undone New part)
 			continue
 		var xf := model_xf(node)
 		if not _last_xf.has(key) or not xf.is_equal_approx(_last_xf[key]):
@@ -231,7 +242,7 @@ func _poll(keys: Array) -> void:
 func _send_full_poses() -> void:
 	var items: Array = []
 	for key in _nodes:
-		var node: Node3D = _nodes[key]
+		var node: Variant = _nodes[key]
 		if is_instance_valid(node):
 			var xf := model_xf(node)
 			_last_xf[key] = xf
@@ -262,7 +273,7 @@ func _send_visibility(force: bool) -> void:
 	var excluded: Array = main.session_hidden_exclusions()
 	var hidden: Array = []
 	for key in _nodes:
-		var node: Node3D = _nodes[key]
+		var node: Variant = _nodes[key]
 		if is_instance_valid(node) and not node.visible and not excluded.has(node):
 			hidden.append(key)
 	hidden.sort()
@@ -336,6 +347,8 @@ func _flush_doc_changed() -> void:
 			_index() # (the model was rebuilt: the new nodes)
 			_send_full_poses() # the full table after a refetch: observers apply it after their own
 			_send_visibility(true)
+		else:
+			_index_new()
 	_flushing = false
 
 

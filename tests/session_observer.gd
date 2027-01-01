@@ -233,6 +233,23 @@ func _initialize() -> void:
 	backend.bump()
 	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "all": true})
 	await _wait(0.6)
+	# A part that the presenter made since (New part, a frame on it): only what it is placed in is named, and the guest had no place for it.
+	backend.glb = SketchGlb.add(plain, {"part-frame": [SketchGlb.sketch("f1", [[Vector3(0, 0, 0), Vector3(400, 0, 0)]])]}, {"occ-made": "part-frame"}, [["occ-made", "Made", [0, 0, 200]]])
+	backend.bump()
+	_check(_part("occ-made") == null, "a part that is not there yet")
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-root"]})
+	await _wait(0.8)
+	_check(_part("occ-made") != null and main.session_world_parts().size() == 4, "...is there once a change names the part it is placed in")
+	_check(main.assembly_root.transform.is_equal_approx(place_before), "...and the model stays where it is")
+	root_gets = backend.requests_to("assembly-mesh.glb").size()
+	backend.bump()
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-root"]})
+	await _wait(0.6)
+	_check(backend.requests_to("assembly-mesh.glb").size() == root_gets + 1, "...a later change of it is one request again")
+	backend.glb = plain
+	backend.bump()
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "all": true})
+	await _wait(0.6)
 	# queued behind a slow fetch: the newest revision wins and nothing is fetched twice for it
 	presenter.send_state({"t": "visibility", "hidden": []})
 	backend.delay_s = 0.3

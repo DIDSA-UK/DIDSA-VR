@@ -1,5 +1,5 @@
 extends Node3D
-## The ways to make one corner as small models of it, in a row over the table's back edge (a child of the table): each on a plate with its name, all of one size, turned
+## The ways to make one corner as small models of it, in a row over the table's back edge (a child of the table), or before the user for a joint that was opened in the world: each on a plate with its name, all of one size, turned
 ## as the part is. A pull on one makes the corner so.
 
 const Look := preload("res://scripts/design_table/fabrication/look.gd")
@@ -102,7 +102,17 @@ func _model(option: Dictionary, colour_of: Callable) -> Node3D:
 
 func follow(slab: Vector2, turned: Basis) -> void:
 	## Each frame: over the back edge, the models as the part is `turned` (in the table's frame), and a little further, so that no member hides one behind it.
-	position = Vector3(0.0, Look.ROW_HEIGHT, -slab.y * 0.5)
+	transform = Transform3D(Basis.IDENTITY, Vector3(0.0, Look.ROW_HEIGHT, -slab.y * 0.5))
+	_turn_models(turned)
+
+
+func stand(at: Transform3D, part: Basis) -> void:
+	## Each frame, for a joint that was opened in the world: at that place in the world, the models as the `part` is turned there.
+	global_transform = at
+	_turn_models(at.basis.inverse() * part)
+
+
+func _turn_models(turned: Basis) -> void:
 	for p in plates:
 		(p["model"] as Node3D).basis = (Look.CORNER_TILT * turned.orthonormalized()).scaled(Vector3.ONE * _scale)
 

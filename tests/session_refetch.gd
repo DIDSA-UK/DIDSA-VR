@@ -13,6 +13,9 @@ class FakeMain extends Node:
 	func swap_part_mesh(_nodes: Array, _bytes: PackedByteArray) -> void:
 		swapped += 1
 
+	func swap_placed_parts(_nodes: Array, _bytes: PackedByteArray, _owner := "", _new_ones: Array = []) -> int:
+		return 0
+
 	func session_show_model(_bytes: PackedByteArray, same_document: bool = false) -> bool:
 		shown.append(same_document)
 		return true
