@@ -72,6 +72,10 @@ func now() -> int:
 	if chosen.is_empty() or is_same(_options_of, run.answer) and run.state.same(FrameState.new(run.answer["state"])):
 		return built
 	var order: Variant = chosen.get("order")
+	if order == null: # of the mitres of two, the one for the same two
+		var same_ends := options.find_custom(func(o: Dictionary) -> bool: return o["kind"] == chosen["kind"] and FrameLayout.same_ends(o.get("ends", []), chosen["ends"]))
+		if same_ends >= 0:
+			return same_ends
 	var exact := options.find_custom(func(o: Dictionary) -> bool: return o["kind"] == chosen["kind"] and (order == null or o.get("order") == null or o["order"] == order))
 	var alike := options.find_custom(func(o: Dictionary) -> bool: return o["kind"] == chosen["kind"])
 	return exact if exact >= 0 else (alike if alike >= 0 else built)
@@ -99,7 +103,7 @@ func order() -> Array:
 
 
 func words_of(option: Dictionary) -> String:
-	return layout.kind_words(joint, option["kind"], option.get("order"))
+	return layout.kind_words(joint, option["kind"], option.get("order"), option.get("ends", []))
 
 
 func title() -> String:
@@ -107,7 +111,7 @@ func title() -> String:
 
 
 func about() -> String:
-	return layout.kind_words(joint, kind(), order()) + ("" if joint.get("chosen", false) or not choice().is_empty() else ", the usual way")
+	return layout.kind_words(joint, kind(), order(), _now().get("ends", choice().get("ends", []))) + ("" if joint.get("chosen", false) or not choice().is_empty() else ", the usual way")
 
 
 func colour_of(piece: String) -> Color:
@@ -123,7 +127,7 @@ func colour_of(piece: String) -> Color:
 # --- Changing it -----------------------------------------------------------------------------
 
 func _apply(made: Dictionary, step: Variant = null) -> void:
-	run.change(FrameLayout.apply(run.state, made, like if also_others else []), step)
+	run.change(FrameLayout.apply(run.state, joint, made, like if also_others else []), step)
 
 
 func take(index: int) -> void:

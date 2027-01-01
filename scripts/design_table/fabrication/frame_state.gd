@@ -428,10 +428,13 @@ func choice_for(ends: Array) -> Dictionary:
 	return best
 
 
-func with_joint(choice: Dictionary) -> FrameState:
-	## With a choice, in the place of those that name none but its ends.
+func with_joint(choice: Dictionary, at: Array = []) -> FrameState:
+	## With a choice, in the place of those that name none but its ends. `at`: all the ends that meet there. A choice for only some of them
+	## takes the place of every choice that counts there: one that names more of them would go before it (`choice_for`).
 	var ends: Array = choice["ends"]
-	return _with({"joints": joints().filter(func(j: Dictionary) -> bool: return not (j["ends"] as Array).all(ends.has)) + [choice]})
+	var of_some := not at.all(ends.has)
+	return _with({"joints": joints().filter(func(j: Dictionary) -> bool:
+		return not (j["ends"] as Array).all(ends.has) and not (of_some and (j["ends"] as Array).filter(at.has).size() > 1)) + [choice]})
 
 
 func without_joint(ends: Array) -> FrameState:
@@ -451,6 +454,12 @@ static func member_of_end(end: String) -> String:
 
 static func _same_ends(a: Array, b: Array) -> bool:
 	return a.all(b.has) and b.all(a.has)
+
+
+static func _same_corner(a: Array, b: Array) -> bool:
+	## Whether choices for these ends are for one corner: an end is at one only, but the way along a member (":on") can be at several.
+	var both := a.filter(b.has)
+	return both.size() > 1 or both.any(func(end: String) -> bool: return not end.ends_with(":on"))
 
 
 func with_changes(before: FrameState, after: FrameState, but_not: Array = []) -> FrameState:
@@ -508,8 +517,12 @@ func with_changes(before: FrameState, after: FrameState, but_not: Array = []) ->
 		var gone := before.joints().filter(func(j: Dictionary) -> bool: return not after.joints().any(func(o: Dictionary) -> bool: return _same_ends(o["ends"], j["ends"])))
 		next = next._with({"joints": next.joints().filter(func(j: Dictionary) -> bool: return not gone.any(func(o: Dictionary) -> bool: return _same_ends(o["ends"], j["ends"])))})
 		for j in after.joints():
-			if not before.joints().any(func(o: Dictionary) -> bool: return same_json(o, j)):
-				next = next.with_joint(j)
+			if before.joints().any(func(o: Dictionary) -> bool: return same_json(o, j)):
+				continue
+			# What another change chose meanwhile for the same corner would count in its place.
+			next = next._with({"joints": next.joints().filter(func(o: Dictionary) -> bool:
+				return after.joints().any(func(a: Dictionary) -> bool: return _same_ends(a["ends"], o["ends"])) or not _same_corner(o["ends"], j["ends"]))})
+			next = next.with_joint(j)
 	if after.gap() != before.gap():
 		next = next.with_gap(after.gap())
 	return next._tidied()

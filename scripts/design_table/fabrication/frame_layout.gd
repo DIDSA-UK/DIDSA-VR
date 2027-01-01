@@ -103,10 +103,30 @@ func member_words(member: String) -> String:
 	return ", ".join(words)
 
 
-func kind_words(joint: Dictionary, kind: String, order: Variant = null) -> String:
-	## What a way to make a joint is called there. `order`: of the option it is for.
+func _runs_in(joint: Dictionary, ends: Array) -> String:
+	## "along X runs in": what is said of the others where only `ends` are mitred; "" when they are all of the joint.
+	var others: Array = joint["ends"].filter(func(e: String) -> bool: return not ends.has(e))
+	if ends.is_empty() or others.is_empty():
+		return ""
+	var way := func(member: String) -> String:
+		var line := segment_of(member)
+		if line.is_empty():
+			return ""
+		var words := way_words(line[1] - line[0])
+		return words.get_slice(", ", 1) if words.contains(", ") else words.to_lower()
+	var its: String = way.call(FrameState.member_of_end(others[0]))
+	if others.size() == 1 and its != "" and members_of(joint).filter(func(m: String) -> bool: return way.call(m) == its).size() == 1:
+		return "%s runs in" % its
+	return "the other runs in" if others.size() == 1 else "the others run in"
+
+
+func kind_words(joint: Dictionary, kind: String, order: Variant = null, ends: Array = []) -> String:
+	## What a way to make a joint is called there. `order` and `ends`: of the option it is for.
 	match kind:
 		"mitre":
+			var others := _runs_in(joint, ends)
+			if others != "":
+				return "Mitre, %s" % others
 			return "Butt" if in_line(joint) else "Mitre"
 		"bend":
 			return "Bent"
@@ -228,9 +248,9 @@ func _match(here: Array, there: Array) -> Dictionary:
 	return out
 
 
-static func apply(to: FrameState, choice: Dictionary, also: Array) -> FrameState:
-	## `to` with a joint made as `choice` says, and each of `also` (from `like`) made like it.
-	var next := to.with_joint(choice)
+static func apply(to: FrameState, joint: Dictionary, choice: Dictionary, also: Array) -> FrameState:
+	## `to` with `joint` made as `choice` says, and each of `also` (from `like`) made like it.
+	var next := to.with_joint(choice, joint["ends"])
 	for one in also:
 		var members := {}
 		for e in one["ends"]:
@@ -239,7 +259,7 @@ static func apply(to: FrameState, choice: Dictionary, also: Array) -> FrameState
 		its["ends"] = choice["ends"].map(func(e: String) -> String: return one["ends"].get(e, e))
 		if choice.get("order") is Array:
 			its["order"] = choice["order"].map(func(id: String) -> String: return members.get(id, id))
-		next = next.with_joint(its)
+		next = next.with_joint(its, one["joint"]["ends"])
 	return next
 
 
