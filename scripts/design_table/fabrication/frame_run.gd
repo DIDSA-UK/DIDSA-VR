@@ -39,7 +39,7 @@ var _cancelling := false
 var went: Array = [] ## the features that are gone since the frame was taken away: itself, and what was built on it
 var own_ids: Array = [] ## the ids the frame itself had: another one when it had to be made again
 var deleted := false ## somebody else deleted the frame while it was open: Done and Cancel both close it then, and nothing is changed any more
-var still_here: Variant = null ## the ids of the features the part had then; null: no answer
+var still_here: Variant = null ## the ids of the features the part had then
 var _would_go: Array = [] ## what the server says would go with it
 var _perhaps_gone := false ## taking the frame away got no answer
 var _unsure := false ## a call got no answer, so it may have been done all the same
@@ -209,10 +209,13 @@ func _send(sent: FrameState) -> Dictionary:
 	else:
 		r = await api.put_state(part_id, feature_id, sent.json)
 		if r["code"] == 404 and not _perhaps_gone and not ended:
+			var left: Variant = await api.feature_ids(part_id)
+			if ended or left == null or left.has(feature_id): # (the 404 was not about the frame: it can be tried again)
+				return r
+			still_here = left
 			deleted = true
 			_has_gone()
 			r["words"] = "The frame was deleted somewhere else. Done closes it"
-			still_here = await api.feature_ids(part_id)
 			return r
 		if r["code"] == 404 and not ended: # it did go, and the user went on with it: it is made again
 			_has_gone()

@@ -655,6 +655,17 @@ func _no_answers() -> void:
 	b.server.after = Callable()
 	say("...and Done sends it again", await edit.run.finish() and b.stored() == ["a", "c"])
 
+	# A 404 that is not about the frame.
+	b = Bench.new(tube)
+	b.tap("a")
+	b.server.before = func(_call: String) -> Dictionary: return Fake.refusal("Part not found", 404)
+	b.tap("c")
+	await b.run.settled()
+	var can: bool = b.run.can_retry and not b.run.deleted
+	b.server.before = Callable()
+	b.run.retry()
+	await b.run.settled()
+	say("a 404 that is not about the frame can be tried again", can and b.stored() == ["a", "c"])
 	# Deleted by somebody else while it is open here.
 	for is_new in [false, true]:
 		for how in ["finish", "cancel"]:

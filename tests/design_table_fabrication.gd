@@ -486,6 +486,16 @@ func made_again() -> void:
 	say("...and Undo tries nothing that went with it", rig.ed.feature_stack == [SKETCH])
 	fake.frames["frame-1"] = kept
 	rig.ed.feature_stack.clear()
+	frame.reopen("frame-1")
+	await opened()
+	fake.frames.erase("frame-1")
+	frame.run.change(frame.run.state.with_gap(8.0))
+	await settled()
+	var told: bool = frame.run.deleted and frame.run.error.contains("deleted somewhere else")
+	await option("frame_cancel")
+	say("...after Cancel too, and it is pressed only once", told and await shut() and fake.frames.is_empty() and said("deleted somewhere else"))
+	fake.frames["frame-1"] = kept
+	await rig.table.build.reload()
 
 
 func refused() -> void:

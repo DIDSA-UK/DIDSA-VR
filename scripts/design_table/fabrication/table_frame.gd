@@ -262,7 +262,7 @@ func cancel() -> bool:
 	if run == null or busy:
 		return false
 	var r := run
-	if r.is_changed() and Time.get_ticks_msec() > _armed_until:
+	if r.is_changed() and not r.deleted and Time.get_ticks_msec() > _armed_until:
 		_armed_until = Time.get_ticks_msec() + ARM_MS
 		table.set_status("Press Cancel again to lose what you changed since this frame was opened.")
 		UiFeedback.haptic(table._right, "press")
@@ -296,11 +296,10 @@ func cancel() -> bool:
 func _close_deleted(r: Run) -> void:
 	## Somebody else deleted the frame: it stays so, and Undo leaves out what went with it.
 	var gone := r.went.duplicate()
-	if r.still_here != null:
-		for entry in editor.feature_stack:
-			var id := str(entry["id"]) if entry is Dictionary else str(entry)
-			if not r.still_here.has(id) and not gone.has(id):
-				gone.append(id)
+	for entry in editor.feature_stack:
+		var id := str(entry["id"]) if entry is Dictionary else str(entry)
+		if not r.still_here.has(id) and not gone.has(id):
+			gone.append(id)
 	_close()
 	editor.forget_features(gone)
 	editor.redo_stack.clear()
@@ -411,7 +410,10 @@ func _went_meanwhile(r: Run, seat: Variant, done: bool) -> void:
 	if r.is_changed() or not done:
 		table._main.mark_dirty()
 		editor.show_part_in_world(r.part_id, seat, not done) # (the part went back to the world before this was done)
-	if not done:
+	if r.deleted:
+		table.set_status("The frame that was open was deleted somewhere else, and is gone.")
+		UiFeedback.haptic(table._right, "error")
+	elif not done:
 		table.set_status("The frame that was open could not be finished: %s." % r.error.trim_suffix("."))
 		UiFeedback.haptic(table._right, "error")
 
