@@ -174,6 +174,7 @@ func gone_on(row: Dictionary) -> void:
 		if last:
 			say("a plane on an edge, with nothing after it: it is shown, and a corner can be picked", is_shown and caught and not rig.ed.part_went_on())
 		else:
+			say("...its length is still known, so it stays at its mm", is_equal_approx(SquarePlane.length(rig.ed), 90.0) and is_equal_approx(rig.ed.options["pl_at"], 0.2) and rig.table.props.option_button("pl_place").text == "At 18 mm" and is_equal_approx(body()["at_distance"], 18.0))
 			say("...with a feature after it: not shown on a wrong edge, and no corner is taken", not is_shown and not caught and ids().has("pl_info"))
 			await laser_to(points["e"])
 			say("...a point of a 3D sketch still is", rig.ed._hover_face.get("in_3d", false))

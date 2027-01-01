@@ -39,6 +39,7 @@ var _cancelling := false
 var went: Array = [] ## the features that are gone since the frame was taken away: itself, and what was built on it
 var own_ids: Array = [] ## the ids the frame itself had: another one when it had to be made again
 var _would_go: Array = [] ## what the server says would go with it
+var _gone_elsewhere := false ## the frame was deleted by somebody else while it was open
 var _perhaps_gone := false ## taking the frame away got no answer
 var _unsure := false ## a call got no answer, so it may have been done all the same
 var _sent_ids := []
@@ -202,9 +203,10 @@ func _send(sent: FrameState) -> Dictionary:
 		r = await api.create(part_id, sent.json)
 	else:
 		r = await api.put_state(part_id, feature_id, sent.json)
-		if r["code"] == 404 and _perhaps_gone and not ended: # it did go, and the user went on with it: it is made again
+		if r["code"] == 404 and not ended: # it did go (or somebody else deleted it), and the user went on with it: it is made again
+			_gone_elsewhere = not _perhaps_gone
 			_has_gone()
-			if sent.is_empty(): # (as was asked)
+			if sent.is_empty() or _gone_elsewhere and _cancelling: # (as was asked; and after Cancel it stays as others left it)
 				_accepted = sent
 				return {"ok": true}
 			return await _send(sent)
@@ -346,6 +348,8 @@ func cancel() -> bool:
 	var done := true
 	if before == null:
 		done = await _remove()
+	elif feature_id == "" and _gone_elsewhere:
+		pass
 	elif not _accepted.same(before) or _unsure or feature_id == "":
 		var r := await _send(before)
 		done = r["ok"]

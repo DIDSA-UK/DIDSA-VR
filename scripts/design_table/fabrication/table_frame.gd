@@ -279,6 +279,9 @@ func cancel() -> bool:
 	if r.before != null and not r.went.is_empty(): # (it was taken away in between, and is made again)
 		editor.forget_features(r.went)
 		editor.redo_stack.clear()
+		if r.feature_id == "":
+			await _rebuilt("The frame was deleted somewhere else, and is gone.")
+			return true
 		await _rebuilt("The frame is as it was. What was built on it is gone." if r.went.any(func(id: String) -> bool: return not id in r.own_ids) else "The frame is as it was.")
 		return true
 	_show_as_it_was(r)
@@ -443,6 +446,8 @@ func _on_changed() -> void:
 
 func _on_taken() -> void:
 	_taken_at = Time.get_ticks_msec()
+	if run == null: # the part has left the table, and this was still on its way
+		return
 	if _untold_since == 0:
 		_untold_since = _taken_at
 	_draw_members()
@@ -536,6 +541,10 @@ func _show_models() -> void:
 func drawn_box() -> Variant:
 	## Round the members, in the part's mm; null while there are none.
 	return view.box if view != null and view.box.size != Vector3.ZERO else null
+
+
+func drawn_edges() -> PackedVector3Array:
+	return view.edge_pairs() if view != null else PackedVector3Array()
 
 
 func summary() -> Array:
@@ -910,9 +919,9 @@ func on_option(id: String) -> void:
 			"member_mirror": member.mirror(not FrameState.mirrored(member.choice()))
 			"member_centroid": member.place("centroid", Vector2.ZERO)
 			"member_across": _type_number("Shift across (mm)", FrameState.shift_of(member.choice()).x, -INF, func(v: float) -> void:
-				member.place(FrameState.anchor_of(member.choice()), Vector2(v, FrameState.shift_of(member.choice()).y), "shift-x"))
+				member.shift_to(Vector2.AXIS_X, v))
 			"member_up": _type_number("Shift up (mm)", FrameState.shift_of(member.choice()).y, -INF, func(v: float) -> void:
-				member.place(FrameState.anchor_of(member.choice()), Vector2(FrameState.shift_of(member.choice()).x, v), "shift-y"))
+				member.shift_to(Vector2.AXIS_Y, v))
 			"member_place":
 				_make_section_window()
 				section_window.ask_place(api, member.section_of(member.ids[0])["section"], member.choice(), member.one_section())

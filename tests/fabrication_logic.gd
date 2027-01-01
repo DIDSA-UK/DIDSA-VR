@@ -654,3 +654,21 @@ func _no_answers() -> void:
 	say("an edit that was put back without an answer stays open", not await edit.run.cancel() and edit.wanted() == ["a", "c"] and b.stored() == ["a"])
 	b.server.after = Callable()
 	say("...and Done sends it again", await edit.run.finish() and b.stored() == ["a", "c"])
+
+	# Deleted by somebody else while it is open here.
+	for how in ["finish", "cancel"]:
+		b = Bench.new(tube)
+		b.tap("a")
+		edit = Bench.new(tube, b.server.feature("frame-1"), b.server)
+		edit.run.new_id = func() -> String: return "src-9"
+		b.server.frames.clear()
+		if how == "cancel":
+			b.server.before = func(_call: String) -> Dictionary: return b.server.no_answer # (so that the first to hear of it is Cancel)
+		edit.tap("c")
+		await edit.run.settled()
+		b.server.before = Callable()
+		say("a frame that somebody else deleted: %s closes it" % how, await edit.run.call(how) and edit.run.went == ["frame-1"], [edit.run.error, edit.run.went])
+		if how == "finish":
+			same("...made again, with the change", [b.server.frames.keys(), b.stored(), edit.run.feature_id], [["frame-2"], ["a", "c"], "frame-2"])
+		else:
+			same("...and it stays away", [b.server.frames.size(), edit.run.feature_id], [0, ""])

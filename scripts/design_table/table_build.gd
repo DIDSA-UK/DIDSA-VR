@@ -649,6 +649,12 @@ func delete_selected() -> void:
 	var i := index_of(id)
 	if i < 0:
 		return
+	if _table.editor.frame.is_open(): # (its members may stand on what would go, and the shape fetched then has the open frame in it)
+		delete_armed_id = ""
+		_table.set_status("A frame is open. Press Done first, then Delete.")
+		UiFeedback.haptic(_table._right, "error")
+		changed.emit()
+		return
 	var now := Time.get_ticks_msec()
 	if delete_armed_id != id or now > _armed_until_ms:
 		delete_armed_id = ""

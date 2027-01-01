@@ -109,9 +109,25 @@ func mirror(on: bool) -> void:
 	_change(func(was: Dictionary, _against: bool, first: Dictionary) -> Dictionary: return {} if FrameState.mirrored(first) == on else {"mirror": not FrameState.mirrored(was)})
 
 
-func place(anchor: Variant, shift: Vector2, step: Variant = null) -> void:
+func place(anchor: Variant, shift: Vector2) -> void:
 	## Where the line runs in the section: `shift` in the section's own axes, from the anchor.
+	_place_each(func(_first: Dictionary) -> Array: return [anchor, shift])
+
+
+func shift_to(axis: int, mm: float) -> void:
+	## Each member keeps its own anchor, and its shift the other way.
+	_place_each(func(first: Dictionary) -> Array:
+		var shift := FrameState.shift_of(first)
+		shift[axis] = mm
+		return [FrameState.anchor_of(first), shift], "shift-x" if axis == Vector2.AXIS_X else "shift-y")
+
+
+func _place_each(place_of: Callable, step: Variant = null) -> void:
+	## `place_of.call(what is chosen for the first line of a piece)` gives its anchor and its shift.
 	_change(func(was: Dictionary, against: bool, first: Dictionary) -> Dictionary:
+		var to: Array = place_of.call(first)
+		var anchor: Variant = to[0]
+		var shift: Vector2 = to[1]
 		# Seen along the piece, left and right of a line that runs the other way have changed over, unless its section is mirrored for that.
 		if not (against and FrameState.mirrored(was) == FrameState.mirrored(first)):
 			return {"anchor": anchor, "shift": [shift.x, shift.y]}

@@ -137,6 +137,7 @@ var _targets_return := "" ## the state Targets goes back to (pick_sketch, or pic
 var seed_sketch := "" ## the finished sketch picked as the seed of the active tool (Extrude with no sketch open): its feature id
 var rest_sketches: Node3D = null ## sketch_picks.gd, a second one: the finished sketches the Visibility model shows, drawn on the copy at rest
 var _rest_signature := ""
+var _view_asks := 0 ## counts what the table's copy was given to show: an answer that comes after something newer is not put on it
 var _rest_version := 0 ## bumped when a sketch may have changed (the part was rebuilt, a sketch was left): the lines are read again
 var _rest_token := 0
 var _world_version := 0 ## the `_rest_version` whose sketches the parts in the world have
@@ -4276,10 +4277,14 @@ func refresh_view() -> bool:
 	## applied. The arena's real part is not touched. With nothing hidden or rolled back the copy goes back to the whole part.
 	if api == null or table.table_copy == null:
 		return false
+	_view_asks += 1
 	if not view_is_filtered():
 		table.sync_copy_from_seated()
 	else:
+		var mine := _view_asks
 		var fetched: Dictionary = await api.fetch_bytes(glb_path(true))
+		if mine != _view_asks: # the copy has been given something newer, or is about to be
+			return true
 		if not fetched["ok"] or table.table_copy == null:
 			table.set_status("Couldn't update the picture: %s" % str(fetched["error"]))
 			return false
@@ -4362,6 +4367,7 @@ func _put_shape(pid: String, node: Variant, glb: PackedByteArray, left := false)
 			if one.get_meta("blank", false):
 				table._main.stand_in_lines(one) # (no placeholder box in the world)
 		return true
+	_view_asks += 1
 	table.sync_copy_from_seated()
 	if was_blank != table.is_blank() or not table.part_box().size.is_equal_approx(size_before):
 		_rebuild_markers() # the part changed size (or a new part got its first feature, or lost it): the plane squares were sized to the old shape

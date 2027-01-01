@@ -19,6 +19,7 @@ var _held := {} ## mesh key -> mesh; null for a body that is not of this frame
 var _wanted := {} ## what was asked for last
 var _asking := false
 var _again := false
+var _pairs := PackedVector3Array()
 var _all: MeshInstance3D
 var _edges: MeshInstance3D
 var _lit: MeshInstance3D
@@ -110,6 +111,7 @@ func _draw() -> void:
 		lines.append_array(bodies[id]["lines"])
 	_all.mesh = surface(places, normals)
 	_edges.mesh = line_surface(lines)
+	_pairs = lines
 	box = _all.mesh.get_aabb() if _all.mesh != null else AABB()
 	_light()
 	drawn.emit()
@@ -162,6 +164,11 @@ func shape() -> Mesh:
 
 func edges_shape() -> Mesh:
 	return _edges.mesh
+
+
+func edge_pairs() -> PackedVector3Array:
+	## The ends of the members' edges, in the part's mm.
+	return _pairs
 
 
 func lit_shape() -> Mesh:
