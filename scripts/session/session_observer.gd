@@ -47,6 +47,7 @@ var _have_offset := false
 var _etags: Dictionary = {} ## request url -> ETag
 var _busy := false
 var _queue_all := false
+var _asked_for: Dictionary = {} ## places (main.place_of_part) that the whole model was read again for, and did not have
 var _queue_parts: Dictionary = {}
 var _queue_rev := 0
 var _hidden: Array = []
@@ -70,6 +71,7 @@ func start(p_main: Node, p_client: Node, p_http: Node, p_own_view: Node = null) 
 	active = true
 	last_error = ""
 	_etags.clear()
+	_asked_for.clear()
 	requests.clear()
 	_applied_seq.clear()
 	_tracks.clear()
@@ -186,6 +188,7 @@ func _index() -> void:
 	for node in main.session_world_parts():
 		var key := Publisher.part_key(node, _scene_root)
 		_nodes[key] = node
+		_asked_for.erase(main.place_of_part(node)) # (should it go and come back)
 		_initial[key] = inverse * (node as Node3D).global_transform
 	if own_view != null:
 		own_view.on_model_indexed()
@@ -507,6 +510,7 @@ func _on_model(message: Dictionary) -> void:
 	_tracks.clear()
 	_latest.clear()
 	_etags.clear()
+	_asked_for.clear()
 	_model_shown = false
 	_loading = true
 	var shown := await _show(model)
@@ -608,9 +612,12 @@ func _refetch_parts(parts: Array) -> bool:
 		for node in _nodes.values():
 			if is_instance_valid(node) and str(node.get_meta("owner_part_id", "")) == str(pid):
 				nodes.append(node)
-		var new_ones: Array = []
+		var new_ones: Array = [] # places in `pid` that the glb has and this model has not
 		main.swap_placed_parts(nodes, fetched["bytes"], str(pid), new_ones) # (`pid` is the part they are placed in: each has its own shape)
-		if not new_ones.is_empty(): # a part that was not here when the model was shown: the whole model is read again
+		new_ones = new_ones.filter(func(place: String) -> bool: return not _asked_for.has(place) and (str(pid) == str(source.get("root_part_id", "")) or not place.ends_with("|"))) # ("<a part>|" is its own body, which this model has under the part it is placed in)
+		if not new_ones.is_empty(): # a part that was not here when the model was shown: the whole model is read again, once for each: it may be one that is hidden there
+			for place in new_ones:
+				_asked_for[place] = true
 			_etags.erase(glb_url(str(source.get("root_part_id", "")), source)) # (this very answer may have been the root's: a 304 would show nothing)
 			_queue_all = true
 	return true

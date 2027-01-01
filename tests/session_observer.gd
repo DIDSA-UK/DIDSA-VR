@@ -246,6 +246,29 @@ func _initialize() -> void:
 	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-root"]})
 	await _wait(0.6)
 	_check(backend.requests_to("assembly-mesh.glb").size() == root_gets + 1, "...a later change of it is one request again")
+	# One that the whole model does not have either (it is in a sub-assembly that is hidden there): asked for once.
+	var others: Dictionary = SketchGlb.json_of(backend.glb)
+	others["nodes"][-1]["extras"].merge({"owner_part_id": "part-sub", "occurrence_id": "occ-deep", "instance_path": "occ-sub/occ-deep"}, true)
+	others["nodes"][0]["extras"].merge({"owner_part_id": "part-sub"}, true) # (and its own body, which the model has under another name)
+	backend.glbs["part-sub"] = SketchGlb.with_json(backend.glb, others)
+	var gets: Array = []
+	for i in 2:
+		root_gets = backend.requests_to("assembly-mesh.glb").size()
+		backend.bump()
+		presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-sub"]})
+		await _wait(0.6)
+		gets.append(backend.requests_to("assembly-mesh.glb").size() - root_gets)
+	_check(gets == [2, 1] and main.session_world_parts().size() == 4, "a part that is not in the whole model is looked for there once (%s)" % [gets])
+	(others["nodes"] as Array)[-1]["extras"]["occurrence_id"] = "occ-nut"
+	others["nodes"][-1]["extras"]["instance_path"] = "occ-nut"
+	others["nodes"][-1]["extras"]["owner_part_id"] = "part-nut"
+	backend.glbs["part-sub"] = SketchGlb.with_json(backend.glb, others)
+	main.session.observer._asked_for.clear()
+	root_gets = backend.requests_to("assembly-mesh.glb").size()
+	backend.bump()
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-sub"]})
+	await _wait(0.6)
+	_check(backend.requests_to("assembly-mesh.glb").size() == root_gets + 1, "...and a sub-assembly's own body is no new part")
 	backend.glb = plain
 	backend.bump()
 	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "all": true})

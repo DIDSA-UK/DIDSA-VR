@@ -2982,6 +2982,7 @@ func add_blank_part(root_id: String, occurrence_id: String, local_pose: Transfor
 	node.set_meta("owner_part_id", root_id)
 	node.set_meta("blank", true)
 	node.set_meta("new_part", true)
+	node.set_meta("made_as", occurrence_id) # (kept for as long as the node: session_publisher.gd part_key)
 	node.add_to_group("grabbable_parts")
 	assembly_root.add_child(node)
 	node.transform = local_pose
@@ -3287,13 +3288,13 @@ func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray, owner := "", ne
 			found[_place_in_owner(extras)] = null # there, with nothing to show
 	for source in _all_descendants(scene):
 		if source is MeshInstance3D and source.has_meta("occurrence_id"):
-			found[_place_in_owner({"owner_part_id": source.get_meta("owner_part_id", ""), "occurrence_id": source.get_meta("occurrence_id"), "instance_path": source.get_meta("instance_path", "")})] = source
+			found[place_of_part(source)] = source
 	var changed: Array = []
 	var here := {}
 	for node in nodes:
 		if not is_instance_valid(node) or not (node is MeshInstance3D):
 			continue
-		var place := _place_in_owner({"owner_part_id": node.get_meta("owner_part_id", ""), "occurrence_id": node.get_meta("occurrence_id", ""), "instance_path": node.get_meta("instance_path", "")})
+		var place := place_of_part(node)
 		here[place] = true
 		if not found.has(place):
 			continue
@@ -3320,6 +3321,10 @@ func swap_placed_parts(nodes: Array, glb_bytes: PackedByteArray, owner := "", ne
 		_appearance_tool.forget()
 		_part_meshes_changed(changed)
 	return changed.size()
+
+
+static func place_of_part(node: Node) -> String:
+	return _place_in_owner({"owner_part_id": node.get_meta("owner_part_id", ""), "occurrence_id": node.get_meta("occurrence_id", ""), "instance_path": node.get_meta("instance_path", "")})
 
 
 static func _place_in_owner(tags: Dictionary) -> String:

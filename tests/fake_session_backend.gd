@@ -14,6 +14,7 @@ var rev := 3
 var hub_advertised := ""
 var glb: PackedByteArray = FileAccess.get_file_as_bytes("res://tests/fixtures/session_assembly.glb")
 var glb_variant: PackedByteArray = PackedByteArray() ## served after bump() when set (a "changed" mesh)
+var glbs: Dictionary = {} ## part id -> its own, where that is not `glb`
 var tokens: Dictionary = {} ## live token -> true
 var revoked: Array = []
 var log: Array = []
@@ -80,7 +81,7 @@ func handle(method: int, url: String, headers: Array, body: String) -> Dictionar
 			return not_modified
 		_glb_serves += 1
 		var out := {"result": HTTPRequest.RESULT_SUCCESS, "code": 200, "headers": PackedStringArray(["Content-Type: model/gltf-binary", "X-Document-Revision: %d" % rev] + (["ETag: " + etag] if token_ok else [])),
-			"body": glb_variant if not glb_variant.is_empty() and rev > 3 else glb}
+			"body": glbs.get(path.get_slice("/", 3), glb_variant if not glb_variant.is_empty() and rev > 3 else glb)}
 		return out
 	var parts := path.split("/")
 	if parts.size() == 4 and parts[2] == "parts" and method == HTTPClient.METHOD_GET:

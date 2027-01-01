@@ -629,11 +629,12 @@ func _find(its: FrameLayout, origin: Vector3, dir: Vector3) -> Dictionary:
 
 
 func _find_in_world(its: FrameLayout, origin: Vector3, dir: Vector3) -> Dictionary:
-	## The same for the frame in the world, where the laser is on nothing of the table: what is under its slab is not meant.
+	## The same for the frame in the world, where the laser is on nothing of the table that can be taken: what is behind the part on it or under its slab is not meant.
 	var found := world.under(its, origin, dir)
 	if found.is_empty():
 		return {}
-	if _meets_slab(origin, dir, found["distance"]):
+	var on_copy: Dictionary = editor._copy_ray(origin, dir)
+	if _meets_slab(origin, dir, found["distance"]) or float(on_copy.get("distance", INF)) < float(found["distance"]):
 		return {}
 	pointed = {"world": true}
 	if found.has("joint"):

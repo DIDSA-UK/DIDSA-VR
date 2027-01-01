@@ -162,8 +162,6 @@ func _index_new() -> void:
 		if _keys.has(node.get_instance_id()):
 			continue
 		var key := part_key(node, _scene_root)
-		if not node.has_meta("instance_path") and str(node.get_meta("occurrence_id", "")) != "" and str(node.get_meta("owner_part_id", "")) == str(source.get("root_part_id", "")):
-			key = str(node.get_meta("occurrence_id")) # (made here, so it came from no glb: this is the path it has in the observers')
 		if _nodes.has(key) and is_instance_valid(_nodes[key]):
 			continue
 		_nodes[key] = node
@@ -171,9 +169,12 @@ func _index_new() -> void:
 
 
 static func part_key(node: Node, scene_root: Node) -> String:
-	## What a part is called on the wire: the glb's `instance_path` (unique per placed instance, pattern copies included), else its path below the scene root.
+	## What a part is called on the wire: the glb's `instance_path` (unique per placed instance, pattern copies included), else its path below the scene root. A part that
+	## was made here (main.add_blank_part) came from no glb: it is placed in the root, so its path in the observers' is its occurrence.
 	if node.has_meta("instance_path"):
 		return str(node.get_meta("instance_path"))
+	if node.has_meta("made_as"):
+		return str(node.get_meta("made_as"))
 	return str(scene_root.get_path_to(node)) if scene_root != null else node.name
 
 

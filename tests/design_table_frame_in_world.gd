@@ -7,6 +7,7 @@ const Look := preload("res://scripts/design_table/fabrication/look.gd")
 const FrameInWorld := preload("res://scripts/design_table/fabrication/frame_in_world.gd")
 const ClipLook := preload("res://scripts/clip_look.gd")
 const WorldPreview := preload("res://scripts/room/world_preview.gd")
+const RoomVolume := preload("res://scripts/room/room_volume.gd")
 const RoomRegistry := preload("res://scripts/room/room_registry.gd")
 
 var shown ## frame_in_world.gd
@@ -20,6 +21,12 @@ func laser_there(mm: Array, off := 0.5) -> void:
 	## At a place of the part in the room, from the side on which nothing else stands.
 	var at := there(mm)
 	await rig.aim(at + (Vector3(0.3, 0.5, 1.0) as Vector3).normalized() * off, at)
+
+
+func turns_table() -> bool:
+	## Whether a squeeze would take the part on the table. (Asked before the hover of this frame has claimed the laser.)
+	rig.r.set_meta("ui_hover", false)
+	return rig.table.manip.laser_on_part()
 
 
 func _init() -> void:
@@ -84,7 +91,7 @@ func follows() -> void:
 func joint_there() -> void:
 	await laser_there(points["b"])
 	say("the laser finds a joint there", frame.pointed.get("joint", []).size() == 2 and frame.points_in_world() and rig.ed.hovering)
-	say("...which is not the part on the table, so a squeeze does not turn that", not rig.table.manip.laser_on_part())
+	say("...which is not the part on the table, so a squeeze does not turn that", not turns_table())
 	await rig.pull()
 	await rig.settle(func() -> bool: return frame.models.plates.size() == 3)
 	await rig.frames(2)
@@ -145,18 +152,43 @@ func before_it() -> void:
 	await rig.frames(2)
 	say("...and a hidden one is not", frame.pointed.has("joint"))
 	cyl.global_transform = was
+	# A joint behind a member: the member is what the laser is on.
+	var post := there(on_line("cd", 0.5))
+	var far := there(points["b"])
+	await rig.aim(post + (post - far).normalized() * 0.3, far)
+	say("a member goes before a joint far behind it", frame.pointed.get("member", "") == id_of("cd"))
+	# A room that is open round the joint.
+	RoomRegistry.rooms.append(RoomVolume.make(Transform3D(Basis.IDENTITY, at), Vector3.ONE * 0.1))
+	await rig.aim(from, at)
+	say("what a room cuts away is not found", not frame.pointed.has("joint"))
+	RoomRegistry.rooms.clear()
+	await rig.frames(2)
+	say("...and is again when that is gone", frame.pointed.has("joint"))
 	rig.r.set_meta("ui_hover", true)
 	frame.hover()
 	say("...nor is anything found through a panel", frame.pointed.is_empty())
 	rig.r.set_meta("ui_hover", false)
 	rig.r.set_meta("ui_hover", false)
+	var was_at: Vector3 = rig.box.global_position
 	rig.box.global_position -= Vector3(-1.3, 0.0, 0.0)
 	at = there(points["b"])
 	var slab: Vector3 = rig.table.global_transform * Vector3(0.0, 0.0, rig.table.slab_size.y * 0.3)
 	var dir := (at - slab).normalized()
 	await rig.aim(slab - dir * 0.2, at)
 	say("what the slab hides is not meant", frame.pointed.is_empty() and not shown.under(frame.layout(), slab - dir * 0.2, dir).is_empty())
-	rig.box.global_position += Vector3(-1.3, 0.0, 0.0)
+	# Behind the solid part on the table.
+	var middle := rig.table.table_copy.global_transform * (rig.table.table_copy.get_aabb().get_center()) as Vector3
+	dir = Vector3(0.0, -0.3, -1.0).normalized()
+	rig.box.global_position += middle + dir * 0.35 - there(points["b"])
+	await rig.aim(middle - dir * 0.3, middle)
+	say("what the part on the table hides is not meant", frame.pointed.is_empty() and not shown.under(frame.layout(), middle - dir * 0.3, dir).is_empty())
+	# Past that part, through the frame on the table, with the one in the room behind: the table's part can still be turned.
+	var hole: Vector3 = world([side + 40.0, 40.0, 0.0])
+	dir = Vector3(0.6, -0.1, -1.0).normalized() # (past the line behind it)
+	rig.box.global_position += hole + dir * 0.45 - there(points["b"])
+	await rig.aim(hole - dir * 0.3, hole)
+	say("the part on the table answers the laser with the frame in the room behind it", frame.points_in_world() and turns_table())
+	rig.box.global_position = was_at
 
 
 func cuts() -> void:
