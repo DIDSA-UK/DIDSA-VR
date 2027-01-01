@@ -176,6 +176,9 @@ func _enter(edit: Dictionary) -> void:
 	if its.is_empty() and not store.recent.is_empty():
 		its = store.recent[0]
 	run = Run.new(api, editor.part_id, its, edit)
+	var at: int = -1 if edit.is_empty() else table.build.index_of(run.feature_id)
+	if at >= 0:
+		run.after = table.build.features.slice(at + 1).map(func(f: Dictionary) -> String: return str(f.get("id", "")))
 	busy = false
 	pointed = {}
 	_layout = null
@@ -552,6 +555,11 @@ func _show_models() -> void:
 func drawn_box() -> Variant:
 	## Round the members, in the part's mm; null while there are none.
 	return view.box if view != null and view.box.size != Vector3.ZERO else null
+
+
+func drawn_count() -> int:
+	## Another one each time the members are drawn.
+	return view.built if view != null else -1
 
 
 func drawn_edges() -> PackedVector3Array:

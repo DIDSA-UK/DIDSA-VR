@@ -130,7 +130,7 @@ func content_box() -> AABB:
 
 func _content_key(state, rest, curves) -> Array:
 	## Changes when what is drawn besides an open 2D sketch does.
-	return [_table.part_box(), _table.editor.frame.drawn_box(), _table.editor.frame.drawn_edges().size(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.get_instance_id(), 0 if curves == null else curves.built]
+	return [_table.part_box(), _table.editor.frame.drawn_box(), _table.editor.frame.drawn_count(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.get_instance_id(), 0 if curves == null else curves.built]
 
 
 # What there is, in the part's mm.

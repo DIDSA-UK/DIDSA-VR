@@ -110,7 +110,7 @@ func request(method: int, path: String, body_dict = null) -> Dictionary:
 	_next_ticket += 1
 	while _serving != ticket:
 		await _turn
-	if insert_before_provider.is_valid() and creates_feature(method, path):
+	if insert_before_provider.is_valid() and creates_feature(method, path) and not path.contains("insert_before="):
 		var at := str(insert_before_provider.call())
 		if at != "" and await _insert_before_supported():
 			path = with_insert_before(path, at) # (rolled back: the new feature goes in at the bar, spec 13; asked inside this call's turn so the order of calls holds)

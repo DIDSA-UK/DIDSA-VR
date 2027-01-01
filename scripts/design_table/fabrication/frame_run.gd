@@ -39,6 +39,8 @@ var _cancelling := false
 var went: Array = [] ## the features that are gone since the frame was taken away: itself, and what was built on it
 var own_ids: Array = [] ## the ids the frame itself had: another one when it had to be made again
 var still_here: Variant = null ## the ids of the features the part had when somebody else turned out to have deleted the frame; null: that did not happen, or was not answered
+var after: Array = [] ## the features that came after the frame when it was opened
+var _insert_before := "" ## the first of them that is left: a frame that is made again goes before it. (Edges go by their number, and what comes after the frame may have changed the numbers.)
 var _would_go: Array = [] ## what the server says would go with it
 var _gone_elsewhere := false ## the frame was deleted by somebody else while it was open
 var _perhaps_gone := false ## taking the frame away got no answer
@@ -201,16 +203,19 @@ func _send(sent: FrameState) -> Dictionary:
 	if is_new:
 		for s in sent.sources():
 			_sent_ids.append(str(s["id"]))
-		r = await api.create(part_id, sent.json)
+		r = await api.create(part_id, sent.json, _insert_before)
 	else:
 		r = await api.put_state(part_id, feature_id, sent.json)
 		if r["code"] == 404 and not ended: # it did go (or somebody else deleted it), and the user went on with it: it is made again
+			var left: Variant = await api.feature_ids(part_id)
+			if ended or left == null: # (then it is asked again)
+				return r
 			_gone_elsewhere = not _perhaps_gone
 			_has_gone()
 			if _gone_elsewhere:
-				still_here = await api.feature_ids(part_id)
-				if ended:
-					return r
+				still_here = left
+			var behind := after.filter(func(id: String) -> bool: return left.has(id))
+			_insert_before = "" if behind.is_empty() else behind[0]
 			if sent.is_empty() or _gone_elsewhere and _cancelling: # (as was asked; and after Cancel it stays as others left it)
 				_accepted = sent
 				return {"ok": true}
@@ -295,7 +300,7 @@ func _take_refusal(r: Dictionary, sent: FrameState) -> void:
 		bad = sent.sources().filter(func(s: Dictionary) -> bool: return not had.has(str(s["id"])))
 	var ids := bad.map(func(s: Dictionary) -> String: return str(s["id"]))
 	# A frame that was deleted elsewhere is being made again: the server has none to go back to, and what it took last may be what it refuses now.
-	var again := before != null and feature_id == ""
+	var again := feature_id == "" and not _accepted.is_empty()
 	if again and not named and sent.same(_accepted):
 		can_retry = true
 		return
