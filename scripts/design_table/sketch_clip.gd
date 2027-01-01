@@ -49,7 +49,7 @@ var _saved_override: Material = null
 var _wrapped: Array[ShaderMaterial] = []
 var _surface_overrides: Array = [] ## the copy's own per-surface overrides before we put ours on (Material or null each)
 var _overlay_dupes: Array[ShaderMaterial] = []
-var _twins := {} ## MeshInstance3D -> {twin (ShaderMaterial), of (StandardMaterial3D), override (what the node had as its override)}
+var _twins := {} ## the instance id of a mesh on the copy -> {"twin", "of", "override"}. Not the mesh itself: a loop over keys of which one has been freed (the members of a frame that was closed) never ends
 var _labels: Array = [] ## the labels that were put out of sight
 
 
@@ -177,7 +177,7 @@ func _tend(node: Node) -> void:
 
 
 func _tend_mesh(node: MeshInstance3D) -> void:
-	var known: Dictionary = _twins.get(node, {})
+	var known: Dictionary = _twins.get(node.get_instance_id(), {})
 	var worn := node.material_override
 	if worn is ShaderMaterial and SWITCHED.has(worn.shader):
 		var m: Material = worn
@@ -193,7 +193,7 @@ func _tend_mesh(node: MeshInstance3D) -> void:
 			return
 		known = {"twin": ShaderMaterial.new(), "of": source, "override": worn}
 		known["twin"].set_shader_parameter("window_clip", true)
-		_twins[node] = known
+		_twins[node.get_instance_id()] = known
 		node.material_override = known["twin"]
 	_follow(known["twin"], known["of"])
 
@@ -224,9 +224,10 @@ static func _follow(twin: ShaderMaterial, of: StandardMaterial3D) -> void:
 
 
 func _untwin() -> void:
-	for node in _twins:
-		if is_instance_valid(node) and node.material_override == _twins[node]["twin"]:
-			node.material_override = _twins[node]["override"]
+	for id in _twins:
+		var node := instance_from_id(id) as MeshInstance3D
+		if node != null and node.material_override == _twins[id]["twin"]:
+			node.material_override = _twins[id]["override"]
 
 
 func _needs_wrap() -> bool:

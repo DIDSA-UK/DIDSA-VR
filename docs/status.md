@@ -617,3 +617,9 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Verified:** headless (`design_table_frame_in_world`, `session_presenter`, `session_observer`), pictures under software GL (`design_table_fabrication_render`), a local backend and hub with this app twice (`e2e_session_frame`).
 - **Not verified:** a headset: whether a joint some metres away is easy to hit, where the small models stand, the sizes of the dots (`fabrication/look.gd`, `WORLD_*` and `ROW_*`), and the time of a picture on a Quest; guests on a phone or over a slow line.
 - **Open:** a finished rack costs what it did; other placements of the same part follow at Done.
+
+## 2027-01-01: whole-plan review of Fabrications (DIDSA-CAD `docs/fabrications-worker-briefs.md`, "Whole-plan review")
+
+- **Fixed:** the app could freeze when a part larger than the table left it, or fitted again, after a frame on it had been closed (`sketch_clip.gd` went through a list with freed members in it); Delete in the Build tree while a frame is open (it says to press Done first); letting go of a part that is looked at from near moved the open frame out of sight; a frame closed at once could be missing from the table; lifting the part while a change was on its way; a frame deleted in the other app while it is open here could not be closed (it stays deleted, and Done or Cancel closes it); a shift typed for several members moved the others; a plane at so many mm along an edge became a percentage when edited.
+- **Verified:** headless (`design_table_fabrication`, `fabrication_logic`, `design_table_square_plane`).
+- **Not verified:** a headset.

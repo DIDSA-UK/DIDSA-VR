@@ -130,7 +130,7 @@ func content_box() -> AABB:
 
 func _content_key(state, rest, curves) -> Array:
 	## Changes when what is drawn besides an open 2D sketch does.
-	return [_table.part_box(), _table.editor.frame.drawn_box(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.get_instance_id(), 0 if curves == null else curves.built]
+	return [_table.part_box(), _table.editor.frame.drawn_box(), _table.editor.frame.drawn_count(), state, 0 if rest == null else rest.built, 0 if curves == null else curves.get_instance_id(), 0 if curves == null else curves.built]
 
 
 # What there is, in the part's mm.
@@ -185,7 +185,7 @@ func _sketch_lines() -> PartLines:
 
 
 func _sketch_pairs() -> PackedVector3Array:
-	## The open sketch: its lines and points. For a part that has nothing but closed sketches, those.
+	## The open sketch: its lines and points. For a part that has nothing but closed sketches, those; while a frame is open, its members and the sketches it is made on.
 	var out := PackedVector3Array()
 	var editor = _table.editor
 	if editor.session != null:
@@ -202,7 +202,8 @@ func _sketch_pairs() -> PackedVector3Array:
 				out.append_array([G.vec(ends[0]), G.vec(ends[1])])
 		for at in state.drawn_places():
 			out.append_array([at, at])
-	elif _table.is_blank():
+	elif _table.is_blank() or editor.frame.is_open():
+		out.append_array(editor.frame.drawn_edges()) # (never `out =`: that is the view's own list, not a copy)
 		if is_instance_valid(editor.rest_sketches_3d):
 			out.append_array(editor.rest_sketches_3d.places())
 		if is_instance_valid(editor.rest_sketches):

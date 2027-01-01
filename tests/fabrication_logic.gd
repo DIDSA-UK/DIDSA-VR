@@ -654,3 +654,34 @@ func _no_answers() -> void:
 	say("an edit that was put back without an answer stays open", not await edit.run.cancel() and edit.wanted() == ["a", "c"] and b.stored() == ["a"])
 	b.server.after = Callable()
 	say("...and Done sends it again", await edit.run.finish() and b.stored() == ["a", "c"])
+
+	# A 404 that is not about the frame.
+	b = Bench.new(tube)
+	b.tap("a")
+	b.server.before = func(_call: String) -> Dictionary: return Fake.refusal("Part not found", 404)
+	b.tap("c")
+	await b.run.settled()
+	var can: bool = b.run.can_retry and not b.run.deleted
+	b.server.before = Callable()
+	b.run.retry()
+	await b.run.settled()
+	say("a 404 that is not about the frame can be tried again", can and b.stored() == ["a", "c"])
+	# Deleted by somebody else while it is open here.
+	for is_new in [false, true]:
+		for how in ["finish", "cancel"]:
+			for first in [false, true]: # (whether Done or Cancel is the first to hear of it)
+				b = Bench.new(tube)
+				b.run.change(b.run.state.with_whole_sketch("sk", "", tube, b.run.new_id))
+				await b.run.settled()
+				var open_one := b if is_new else Bench.new(tube, b.server.feature("frame-1"), b.server)
+				b.server.frames.clear()
+				if first:
+					b.server.before = func(_call: String) -> Dictionary: return b.server.no_answer
+				open_one.turn(90)
+				await open_one.run.settled()
+				b.server.before = Callable()
+				var told: bool = first or open_one.run.error.contains("deleted somewhere else") and not open_one.run.can_retry and not open_one.run.can_undo() and not open_one.run.working()
+				var made: int = b.server.calls.filter(func(c: String) -> bool: return c.begins_with("create")).size()
+				var closes: bool = await open_one.run.call(how)
+				say("a frame that somebody else deleted stays away: %s closes it (new: %s, heard of it first: %s)" % [how, is_new, first], told and closes and b.server.frames.is_empty() and made == 1
+						and b.server.calls.filter(func(c: String) -> bool: return c.begins_with("create")).size() == 1, [told, closes, b.server.calls, open_one.run.error])

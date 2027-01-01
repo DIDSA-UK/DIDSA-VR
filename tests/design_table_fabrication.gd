@@ -147,6 +147,7 @@ func _init() -> void:
 	await edit()
 	await joints()
 	await member()
+	await several()
 	await cut_list()
 	await whole()
 	await edge()
@@ -156,6 +157,9 @@ func _init() -> void:
 	await refused()
 	await blocked()
 	await leaving()
+	await in_view()
+	await quick()
+	await cut_short()
 	quit()
 
 
@@ -339,6 +343,25 @@ func member() -> void:
 	say("...with one Undo it is back", members().size() == 3)
 
 
+func several() -> void:
+	## A shift that is typed for two members leaves each its own point and its other shift.
+	var was: FrameState = frame.run.state
+	frame.run.set_focus({"members": [id_of("cd")]})
+	await option("member_centroid")
+	await option("member_up")
+	await type("10")
+	frame.run.set_focus({"members": [id_of("ab"), id_of("cd")]})
+	await option("member_across")
+	await type("5")
+	var place := func(line: String) -> Array:
+		var now := FrameState.new(fake.frames["frame-1"]).choice_of(id_of(line))
+		return [FrameState.anchor_of(now), FrameState.shift_of(now)]
+	say("a shift for several members is the only thing that changes", place.call("ab") == [5, Vector2(5, 0)] and place.call("cd") == ["centroid", Vector2(5, 10)])
+	frame.run.change(was)
+	frame.run.set_focus({})
+	await settled()
+
+
 func cut_list() -> void:
 	await option("frame_cut_list")
 	var w = frame.cut_list
@@ -450,6 +473,29 @@ func made_again() -> void:
 	await option("frame_cancel")
 	say("...Cancel makes it again", await shut() and fake.frames.size() == 1 and FrameState.new(fake.frames.values()[0]).same(was))
 	say("...and Undo does not try the one that is gone", rig.ed.feature_stack.is_empty() and said("The frame is as it was"))
+	# Deleted in the other app, and with it what was built on it.
+	var id: String = fake.frames.keys()[0]
+	rig.ed.feature_stack.assign([SKETCH, id, "on-the-frame", {"kind": "edit", "id": "on-the-frame", "type": "fillet", "payload": {}}])
+	frame.reopen(id)
+	await opened()
+	var kept: Dictionary = fake.frames[id]
+	fake.frames.erase(id)
+	frame.run.change(frame.run.state.with_gap(7.0))
+	rig.table.manager.deactivate()
+	say("a frame that somebody else deleted stays away after Done, and that is said", await shut() and fake.frames.is_empty() and said("deleted somewhere else"))
+	say("...and Undo tries nothing that went with it", rig.ed.feature_stack == [SKETCH])
+	fake.frames["frame-1"] = kept
+	rig.ed.feature_stack.clear()
+	frame.reopen("frame-1")
+	await opened()
+	fake.frames.erase("frame-1")
+	frame.run.change(frame.run.state.with_gap(8.0))
+	await settled()
+	var told: bool = frame.run.deleted and frame.run.error.contains("deleted somewhere else")
+	await option("frame_cancel")
+	say("...after Cancel too, and it is pressed only once", told and await shut() and fake.frames.is_empty() and said("deleted somewhere else"))
+	fake.frames["frame-1"] = kept
+	await rig.table.build.reload()
 
 
 func refused() -> void:
@@ -469,6 +515,11 @@ func blocked() -> void:
 	rig.table.manager.activate("extrude")
 	await rig.frames(4)
 	say("another tool waits for Done", frame.is_open() and rig.table.active_tool == "fabrication" and said("Press Done first"))
+	await rig.table.build.select(SKETCH)
+	var asked: int = rig.fake.calls.size()
+	await rig.table.build.delete_selected()
+	await rig.table.build.delete_selected()
+	say("...and Delete in the Build tree", said("Press Done first") and rig.table.build.delete_armed_id == "" and rig.fake.calls.size() == asked and rig.table.build.index_of(SKETCH) >= 0)
 	say("...a sketch too", not await rig.ed.begin_sketch({"fixed": "XY"}) and not await rig.ed.sketch3d.start())
 
 
@@ -484,4 +535,72 @@ func leaving() -> void:
 	await opened()
 	frame.dropped([last])
 	say("a frame whose row is deleted closes", not frame.is_open() and rig.ed.state == "pick_plane")
+
+
+func in_view() -> void:
+	## A joint that is looked at from near: letting go of the part does not take it away.
+	frame.reopen(fake.frames.keys()[0])
+	await opened()
+	await rig.settle(func() -> bool: return frame.drawn_box() != null)
+	var c := Vector3(points["c"][0], points["c"][1], points["c"][2])
+	var pose: Dictionary = rig.table.sight.fit_pose(AABB(c, Vector3.ZERO).grow(4.0))
+	rig.table._animate_pose(pose["rotation"], pose["centre"], pose["scale"])
+	await rig.settle(func() -> bool: return rig.table.sight.box().contains(world(points["c"])) and rig.table.sight.large)
+	await rig.frames(10)
+	say("(near a joint, nothing else of the part is in view)", rig.table.sight.large and not rig.table.sight.part_lines().shows_in(rig.table.sight.box().seen_from(rig.table.table_copy.global_transform)))
+	say("the members of the open frame count as in view", rig.table.sight.shift_into_view() == Vector3.ZERO)
+	var edges: int = frame.drawn_edges().size()
+	await rig.frames(10)
+	say("...and looking changes nothing of them", edges > 0 and frame.drawn_edges().size() == edges)
+	await option("frame_cancel")
+	await shut()
+
+
+func quick() -> void:
+	## Done before the picture without the frame has come: that one is not put on the table any more.
+	await rig.frames(40)
+	rig.fake.slow_mesh_frames = 20
+	var asked := mesh_requests().size()
+	frame.reopen(fake.frames.keys()[0])
+	await opened()
+	var whole: Mesh = rig.box.mesh
+	rig.table.manager.deactivate()
+	await shut()
+	await rig.frames(40)
+	# Two asked for, one after the other, and the second is not answered: the first does not say that the picture is there.
+	await rig.table.build.reload()
+	rig.table.build.rollback_to = SKETCH
+	var told := []
+	var ask := func() -> void: told.append(await rig.ed.refresh_view())
+	rig.fake.slow_mesh_frames = 5
+	ask.call()
+	rig.fake.slow_mesh_frames = 200
+	ask.call()
+	await rig.frames(15)
+	var early := told.size()
+	rig.fake.mesh_ok = false
+	for i in 400:
+		if told.size() < 2:
+			await process_frame
+	rig.fake.mesh_ok = true
+	rig.fake.slow_mesh_frames = 0
+	rig.table.build.rollback_to = ""
+	await rig.ed.refresh_view()
+	say("a picture that is overtaken waits for the newest, and says what that says", early == 0 and told == [false, false])
+	say("a frame that is closed at once leaves the whole part on the table", mesh_requests().size() > asked and not frame.is_open() and rig.table.table_copy.mesh == whole)
+
+
+func cut_short() -> void:
+	## The part, cut off at the table's edge since in_view(), is lifted off while a change is on its way. (That it ends at all is a test, too: see sketch_clip.gd `_twins`.)
+	frame.reopen(fake.frames.keys()[0])
+	await opened()
+	var sent: int = fake.calls.size()
+	rig.fake.slow_frames = 8
+	frame.run.change(frame.run.state.with_gap(3.0))
+	rig.table.return_part()
+	var first: bool = not frame.is_open() and fake.calls.size() == sent
+	await rig.settle(func() -> bool: return fake.calls.size() > sent)
+	rig.fake.slow_frames = 0
+	await rig.frames(12)
+	say("a part that leaves before a change is answered still has it", first and not frame.is_open() and fake.calls.size() == sent + 1 and FrameState.new(fake.frames.values()[0]).gap() == 3.0)
 	fake.lines_of = Callable()

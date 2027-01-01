@@ -233,6 +233,9 @@ func exit() -> bool:
 	if not saved:
 		_stay_open("The frame is not finished")
 		return false
+	if r.deleted:
+		await _close_deleted(r)
+		return true
 	var changed := r.is_changed()
 	var gone := r.feature_id == ""
 	if r.before != null and not r.went.is_empty():
@@ -259,7 +262,7 @@ func cancel() -> bool:
 	if run == null or busy:
 		return false
 	var r := run
-	if r.is_changed() and Time.get_ticks_msec() > _armed_until:
+	if r.is_changed() and not r.deleted and Time.get_ticks_msec() > _armed_until:
 		_armed_until = Time.get_ticks_msec() + ARM_MS
 		table.set_status("Press Cancel again to lose what you changed since this frame was opened.")
 		UiFeedback.haptic(table._right, "press")
@@ -275,6 +278,9 @@ func cancel() -> bool:
 	if not put_back:
 		_stay_open("The frame could not be put back")
 		return false
+	if r.deleted:
+		await _close_deleted(r)
+		return true
 	_close()
 	if r.before != null and not r.went.is_empty(): # (it was taken away in between, and is made again)
 		editor.forget_features(r.went)
@@ -285,6 +291,19 @@ func cancel() -> bool:
 	UiFeedback.haptic(table._right, "close")
 	table.set_status("The new frame is taken away." if r.before == null else "The frame is as it was.")
 	return true
+
+
+func _close_deleted(r: Run) -> void:
+	## Somebody else deleted the frame: it stays so, and Undo leaves out what went with it.
+	var gone := r.went.duplicate()
+	for entry in editor.feature_stack:
+		var id := str(entry["id"]) if entry is Dictionary else str(entry)
+		if not r.still_here.has(id) and not gone.has(id):
+			gone.append(id)
+	_close()
+	editor.forget_features(gone)
+	editor.redo_stack.clear()
+	await _rebuilt("The frame was deleted somewhere else, and is gone.")
 
 
 func _show_as_it_was(r: Run) -> void:
@@ -391,7 +410,10 @@ func _went_meanwhile(r: Run, seat: Variant, done: bool) -> void:
 	if r.is_changed() or not done:
 		table._main.mark_dirty()
 		editor.show_part_in_world(r.part_id, seat, not done) # (the part went back to the world before this was done)
-	if not done:
+	if r.deleted:
+		table.set_status("The frame that was open was deleted somewhere else, and is gone.")
+		UiFeedback.haptic(table._right, "error")
+	elif not done:
 		table.set_status("The frame that was open could not be finished: %s." % r.error.trim_suffix("."))
 		UiFeedback.haptic(table._right, "error")
 
@@ -443,6 +465,8 @@ func _on_changed() -> void:
 
 func _on_taken() -> void:
 	_taken_at = Time.get_ticks_msec()
+	if run == null: # the part has left the table, and this was still on its way
+		return
 	if _untold_since == 0:
 		_untold_since = _taken_at
 	_draw_members()
@@ -536,6 +560,15 @@ func _show_models() -> void:
 func drawn_box() -> Variant:
 	## Round the members, in the part's mm; null while there are none.
 	return view.box if view != null and view.box.size != Vector3.ZERO else null
+
+
+func drawn_count() -> int:
+	## Another one each time the members are drawn.
+	return view.built if view != null else -1
+
+
+func drawn_edges() -> PackedVector3Array:
+	return view.edge_pairs() if view != null else PackedVector3Array()
 
 
 func summary() -> Array:
@@ -910,9 +943,9 @@ func on_option(id: String) -> void:
 			"member_mirror": member.mirror(not FrameState.mirrored(member.choice()))
 			"member_centroid": member.place("centroid", Vector2.ZERO)
 			"member_across": _type_number("Shift across (mm)", FrameState.shift_of(member.choice()).x, -INF, func(v: float) -> void:
-				member.place(FrameState.anchor_of(member.choice()), Vector2(v, FrameState.shift_of(member.choice()).y), "shift-x"))
+				member.shift_to(Vector2.AXIS_X, v))
 			"member_up": _type_number("Shift up (mm)", FrameState.shift_of(member.choice()).y, -INF, func(v: float) -> void:
-				member.place(FrameState.anchor_of(member.choice()), Vector2(FrameState.shift_of(member.choice()).x, v), "shift-y"))
+				member.shift_to(Vector2.AXIS_Y, v))
 			"member_place":
 				_make_section_window()
 				section_window.ask_place(api, member.section_of(member.ids[0])["section"], member.choice(), member.one_section())

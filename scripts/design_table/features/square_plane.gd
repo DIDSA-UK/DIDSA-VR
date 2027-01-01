@@ -6,6 +6,7 @@ extends RefCounted
 const PartFeatures := preload("res://scripts/design_table/part_features.gd")
 const AsPicks3D := preload("res://scripts/design_table/sketch3d/as_picks.gd")
 const TopologyPick := preload("res://scripts/topology_pick.gd")
+const FrameState := preload("res://scripts/design_table/fabrication/frame_state.gd")
 const NEEDS := "plane.square_to_line" ## what the server must list
 const TYPE := "square_to_line"
 const PLACES := ["through", "at_fraction", "at_distance"] ## a plane has one of them
@@ -65,7 +66,7 @@ static func length_of(points: PackedVector3Array) -> float:
 static func length(ed) -> float:
 	## Of the line, in mm; 0 when it is not known. A round one is drawn in short pieces, so what the server said of a plane that was made on it is better.
 	var made: Dictionary = ed.editing.get("original", {})
-	if made.get("line_length") != null and PartFeatures.compact_ref(made["along"]) == along(ed):
+	if made.get("line_length") != null and FrameState.same_json(PartFeatures.compact_ref(made["along"]), along(ed)): # (read, the number of an edge is a float)
 		return float(made["line_length"])
 	return length_of(way(ed))
 
