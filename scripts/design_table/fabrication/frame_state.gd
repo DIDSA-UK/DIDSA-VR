@@ -428,10 +428,13 @@ func choice_for(ends: Array) -> Dictionary:
 	return best
 
 
-func with_joint(choice: Dictionary) -> FrameState:
-	## With a choice, in the place of those that name none but its ends.
+func with_joint(choice: Dictionary, at: Array = []) -> FrameState:
+	## With a choice, in the place of those that name none but its ends. `at`: all the ends that meet there. A choice for only some of them
+	## takes the place of every choice that counts there: one that names more of them would go before it (`choice_for`).
 	var ends: Array = choice["ends"]
-	return _with({"joints": joints().filter(func(j: Dictionary) -> bool: return not (j["ends"] as Array).all(ends.has)) + [choice]})
+	var of_some := not at.all(ends.has)
+	return _with({"joints": joints().filter(func(j: Dictionary) -> bool:
+		return not (j["ends"] as Array).all(ends.has) and not (of_some and (j["ends"] as Array).filter(at.has).size() > 1)) + [choice]})
 
 
 func without_joint(ends: Array) -> FrameState:

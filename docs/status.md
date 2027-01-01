@@ -623,3 +623,9 @@ browser relay are CAD-side; the endpoints this client uses are mapped in [`backe
 - **Fixed:** the app could freeze when a part larger than the table left it, or fitted again, after a frame on it had been closed (`sketch_clip.gd` went through a list with freed members in it); Delete in the Build tree while a frame is open (it says to press Done first); letting go of a part that is looked at from near moved the open frame out of sight; a frame closed at once could be missing from the table; lifting the part while a change was on its way; a frame deleted in the other app while it is open here could not be closed (it stays deleted, and Done or Cancel closes it); a shift typed for several members moved the others; a plane at so many mm along an edge became a percentage when edited.
 - **Verified:** headless (`design_table_fabrication`, `fabrication_logic`, `design_table_square_plane`).
 - **Not verified:** a headset.
+
+## 2027-01-01: a mitre of two that the third runs into (DIDSA-CAD bug report, 1 Jan 2027)
+
+- **Built:** where three or four members meet, the ways to make the joint include a mitre of each two that fit, with the others running into them ("Mitre, upright runs in"), so no end stays open. Needs the DIDSA-CAD server of the same day; an older one does not offer it. Choosing it takes the place of a choice for the whole corner.
+- **Verified:** headless (`fabrication_logic`, `design_table_fabrication`). **Not verified:** a headset.
+- **Checked, no change needed:** a sketch on a hidden plane (the flat app's bug of the same day) opens here on its plane: the plane is read from the Build tree, hidden or not.

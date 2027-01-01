@@ -199,12 +199,21 @@ func _layout() -> void:
 	say("upright to upright and long rail to long rail", good)
 	var order: Array = corner["order"].duplicate()
 	order.reverse()
-	var state := FrameLayout.apply(layout.state, FrameState.joint_choice(corner["ends"], "through", order, null, 2.0), like)
+	var state := FrameLayout.apply(layout.state, corner, FrameState.joint_choice(corner["ends"], "through", order, null, 2.0), like)
 	say("a choice is made for all of them with their own ends and order", state.joints().size() == 4 and table["joints"].all(func(j: Dictionary) -> bool:
 		var c := state.choice_for(j["ends"])
 		return FrameLayout.same_ends(c["ends"], j["ends"]) and c["order"].all(FrameLayout.members_of(j).has) and c["gap"] == 2.0))
 	var last := state.joints().map(func(j: Dictionary) -> String: return j["order"][-1])
 	say("last in the order: the same member of each", last.all((["ae", "bf", "cg", "dh"] if last.has(ids["ae"]) else ids.keys()).map(func(k: String) -> String: return ids[k]).has))
+
+	var post: String = corner["ends"].filter(func(e: String) -> bool: return FrameState.member_of_end(e) == ids["ae"])[0]
+	var rails: Array = corner["ends"].filter(func(e: String) -> bool: return e != post)
+	same("two mitred: said by which one runs into them", [layout.kind_words(corner, "mitre", null, rails), layout.kind_words(corner, "mitre", null, corner["ends"])], ["Mitre, upright runs in", "Mitre"])
+	var whole := FrameLayout.apply(layout.state, corner, FrameState.joint_choice(corner["ends"], "open"), [])
+	var of_two := FrameLayout.apply(whole, corner, FrameState.joint_choice(rails, "mitre"), like)
+	say("a choice for two takes the place of one for all three, and is made for the corners like it", of_two.joints().size() == 4 and table["joints"].all(func(j: Dictionary) -> bool:
+		var c := of_two.choice_for(j["ends"])
+		return c["kind"] == "mitre" and c["ends"].size() == 2 and not c["ends"].any(func(e: String) -> bool: return [ids["ae"], ids["bf"], ids["cg"], ids["dh"]].has(FrameState.member_of_end(e)))))
 
 	var cage: Dictionary = real_frames["cage"]
 	var cage_ids := _ids("cage")
