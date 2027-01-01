@@ -473,6 +473,23 @@ func made_again() -> void:
 	await option("frame_cancel")
 	say("...Cancel makes it again", await shut() and fake.frames.size() == 1 and FrameState.new(fake.frames.values()[0]).same(was))
 	say("...and Undo does not try the one that is gone", rig.ed.feature_stack.is_empty() and said("The frame is as it was"))
+	# Deleted in the other app, and with it what was built on it.
+	var id: String = fake.frames.keys()[0]
+	rig.ed.feature_stack.assign([SKETCH, id, "on-the-frame", {"kind": "edit", "id": "on-the-frame", "type": "fillet", "payload": {}}])
+	frame.reopen(id)
+	await opened()
+	fake.frames.erase(id)
+	frame.run.change(frame.run.state.with_gap(7.0))
+	rig.table.manager.deactivate()
+	say("a frame that somebody else deleted is made again at Done, and says so", await shut() and fake.frames.size() == 1 and not fake.frames.has(id) and said("made again"))
+	say("...and Undo tries nothing that went with it", rig.ed.feature_stack.size() == 2 and rig.ed.feature_stack[0] == SKETCH and rig.ed.feature_stack[1]["id"] == fake.frames.keys()[0])
+	frame.reopen(fake.frames.keys()[0])
+	await opened()
+	frame.run.change(frame.run.state.with_gap(0.0))
+	await settled()
+	rig.table.manager.deactivate()
+	await shut()
+	rig.ed.feature_stack.clear()
 
 
 func refused() -> void:
@@ -526,6 +543,9 @@ func in_view() -> void:
 	await rig.frames(10)
 	say("(near a joint, nothing else of the part is in view)", rig.table.sight.large and not rig.table.sight.part_lines().shows_in(rig.table.sight.box().seen_from(rig.table.table_copy.global_transform)))
 	say("the members of the open frame count as in view", rig.table.sight.shift_into_view() == Vector3.ZERO)
+	var edges: int = frame.drawn_edges().size()
+	await rig.frames(10)
+	say("...and looking changes nothing of them", edges > 0 and frame.drawn_edges().size() == edges)
 	await option("frame_cancel")
 	await shut()
 
@@ -541,7 +561,26 @@ func quick() -> void:
 	rig.table.manager.deactivate()
 	await shut()
 	await rig.frames(40)
+	# Two asked for, one after the other, and the second is not answered: the first does not say that the picture is there.
+	await rig.table.build.reload()
+	rig.table.build.rollback_to = SKETCH
+	var told := []
+	var ask := func() -> void: told.append(await rig.ed.refresh_view())
+	rig.fake.slow_mesh_frames = 5
+	ask.call()
+	rig.fake.slow_mesh_frames = 200
+	ask.call()
+	await rig.frames(15)
+	var early := told.size()
+	rig.fake.mesh_ok = false
+	for i in 400:
+		if told.size() < 2:
+			await process_frame
+	rig.fake.mesh_ok = true
 	rig.fake.slow_mesh_frames = 0
+	rig.table.build.rollback_to = ""
+	await rig.ed.refresh_view()
+	say("a picture that is overtaken waits for the newest, and says what that says", early == 0 and told == [false, false])
 	say("a frame that is closed at once leaves the whole part on the table", mesh_requests().size() > asked and not frame.is_open() and rig.table.table_copy.mesh == whole)
 
 

@@ -121,6 +121,15 @@ func find_made(part_id: String, source_ids: Array) -> Dictionary:
 	return r
 
 
+func feature_ids(part_id: String) -> Variant:
+	## The ids of all features the part has, or null when that got no answer.
+	var r := await _ask(HTTPClient.METHOD_GET, _path(part_id, "features"))
+	if not r["ok"]:
+		return null
+	var rows: Array = r["value"] if r["value"] is Array else r["value"].get("features", [])
+	return rows.map(func(f: Dictionary) -> String: return str(f.get("id", "")))
+
+
 func delete(part_id: String, feature_id: String) -> Dictionary:
 	## The frame, with what is built on it.
 	return await _ask(HTTPClient.METHOD_DELETE, _path(part_id, "features/%s/cascade" % feature_id))

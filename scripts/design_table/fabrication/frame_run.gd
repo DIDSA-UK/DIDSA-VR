@@ -38,6 +38,7 @@ var _redo: Array = []
 var _cancelling := false
 var went: Array = [] ## the features that are gone since the frame was taken away: itself, and what was built on it
 var own_ids: Array = [] ## the ids the frame itself had: another one when it had to be made again
+var still_here: Variant = null ## the ids of the features the part had when somebody else turned out to have deleted the frame; null: that did not happen, or was not answered
 var _would_go: Array = [] ## what the server says would go with it
 var _gone_elsewhere := false ## the frame was deleted by somebody else while it was open
 var _perhaps_gone := false ## taking the frame away got no answer
@@ -206,6 +207,10 @@ func _send(sent: FrameState) -> Dictionary:
 		if r["code"] == 404 and not ended: # it did go (or somebody else deleted it), and the user went on with it: it is made again
 			_gone_elsewhere = not _perhaps_gone
 			_has_gone()
+			if _gone_elsewhere:
+				still_here = await api.feature_ids(part_id)
+				if ended:
+					return r
 			if sent.is_empty() or _gone_elsewhere and _cancelling: # (as was asked; and after Cancel it stays as others left it)
 				_accepted = sent
 				return {"ok": true}
@@ -285,10 +290,18 @@ func _take_refusal(r: Dictionary, sent: FrameState) -> void:
 	var had := _accepted.sources().map(func(s: Dictionary) -> String: return str(s["id"]))
 	var blamed := str(r["refused"].get("source_id", ""))
 	var bad := sent.sources().filter(func(s: Dictionary) -> bool: return blamed != "" and str(s["id"]) == blamed)
-	if bad.is_empty():
+	var named := not bad.is_empty()
+	if not named:
 		bad = sent.sources().filter(func(s: Dictionary) -> bool: return not had.has(str(s["id"])))
 	var ids := bad.map(func(s: Dictionary) -> String: return str(s["id"]))
-	if not bad.is_empty() and not bad.any(func(s: Dictionary) -> bool: return FrameState.whole_sketch_of(s) != ""):
+	# A frame that was deleted elsewhere is being made again: the server has none to go back to, and what it took last may be what it refuses now.
+	var again := before != null and feature_id == ""
+	if again and not named and sent.same(_accepted):
+		can_retry = true
+		return
+	if again and named:
+		_accepted = ids.reduce(func(left: FrameState, id: String) -> FrameState: return left.without_source(id), _accepted)
+	if not bad.is_empty() and (again and named or not bad.any(func(s: Dictionary) -> bool: return FrameState.whole_sketch_of(s) != "")):
 		var without := func(of: FrameState) -> FrameState: return ids.reduce(func(left: FrameState, id: String) -> FrameState: return left.without_source(id), of)
 		state = without.call(state)
 		_undo = _undo.map(without)
@@ -346,7 +359,14 @@ func cancel() -> bool:
 	changed.emit()
 	await settled()
 	var done := true
-	if before == null:
+	if before != null and feature_id == "" and _unsure: # (making it again got no answer)
+		var looked := await _look_for_made()
+		done = looked["ok"]
+		error = looked["words"]
+		_unsure = not done
+	if not done:
+		pass
+	elif before == null:
 		done = await _remove()
 	elif feature_id == "" and _gone_elsewhere:
 		pass

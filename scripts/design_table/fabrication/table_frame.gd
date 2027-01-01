@@ -236,7 +236,7 @@ func exit() -> bool:
 	var changed := r.is_changed()
 	var gone := r.feature_id == ""
 	if r.before != null and not r.went.is_empty():
-		editor.forget_features(r.went)
+		_forget(r)
 	var made := r.before == null and not gone
 	if made:
 		editor.feature_stack.append(r.feature_id)
@@ -247,7 +247,7 @@ func exit() -> bool:
 		editor.redo_stack.clear() # a new action: what was taken back can't be put back any more
 	_close()
 	if made or r.before != null and changed:
-		await _rebuilt("Frame kept." if made else ("Every line was taken out, so the frame is gone." if gone else "Frame changed."))
+		await _rebuilt("Frame kept." if made else ("Every line was taken out, so the frame is gone." if gone else ("Frame changed. It had been deleted somewhere else, so it was made again." if r.still_here != null else "Frame changed.")))
 	else:
 		_show_as_it_was(r)
 		table.set_status("No line was taken, so there is no frame." if r.before == null else "Frame closed. Nothing was changed.")
@@ -277,7 +277,7 @@ func cancel() -> bool:
 		return false
 	_close()
 	if r.before != null and not r.went.is_empty(): # (it was taken away in between, and is made again)
-		editor.forget_features(r.went)
+		_forget(r)
 		editor.redo_stack.clear()
 		if r.feature_id == "":
 			await _rebuilt("The frame was deleted somewhere else, and is gone.")
@@ -288,6 +288,17 @@ func cancel() -> bool:
 	UiFeedback.haptic(table._right, "close")
 	table.set_status("The new frame is taken away." if r.before == null else "The frame is as it was.")
 	return true
+
+
+func _forget(r: Run) -> void:
+	## Undo leaves out what went with the frame. When somebody else deleted it, that is all that the part did not have any more.
+	var gone := r.went.duplicate()
+	if r.still_here != null:
+		for entry in editor.feature_stack:
+			var id := str(entry["id"]) if entry is Dictionary else str(entry)
+			if not r.still_here.has(id) and not gone.has(id):
+				gone.append(id)
+	editor.forget_features(gone)
 
 
 func _show_as_it_was(r: Run) -> void:

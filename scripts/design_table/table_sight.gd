@@ -203,7 +203,7 @@ func _sketch_pairs() -> PackedVector3Array:
 		for at in state.drawn_places():
 			out.append_array([at, at])
 	elif _table.is_blank() or editor.frame.is_open():
-		out = editor.frame.drawn_edges()
+		out.append_array(editor.frame.drawn_edges()) # (never `out =`: that is the view's own list, not a copy)
 		if is_instance_valid(editor.rest_sketches_3d):
 			out.append_array(editor.rest_sketches_3d.places())
 		if is_instance_valid(editor.rest_sketches):

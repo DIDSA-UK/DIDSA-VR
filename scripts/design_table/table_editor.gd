@@ -21,6 +21,7 @@ extends Node
 ## protocol every floating panel uses, so a trigger here never also selects something in the arena.
 
 signal state_changed(state: String)
+signal _view_settled ## the newest of `_view_asks` is done
 signal geometry_changed ## the part's mesh was replaced after an edit
 signal view_changed ## only what the table's copy shows changed (Hide / Show, rollback): the part itself did not
 
@@ -137,6 +138,7 @@ var _targets_return := "" ## the state Targets goes back to (pick_sketch, or pic
 var seed_sketch := "" ## the finished sketch picked as the seed of the active tool (Extrude with no sketch open): its feature id
 var rest_sketches: Node3D = null ## sketch_picks.gd, a second one: the finished sketches the Visibility model shows, drawn on the copy at rest
 var _rest_signature := ""
+var _view_shown := [0, false] ## the last of `_view_asks` that is done, and whether it is on the table
 var _view_asks := 0 ## counts what the table's copy was given to show: an answer that comes after something newer is not put on it
 var _rest_version := 0 ## bumped when a sketch may have changed (the part was rebuilt, a sketch was left): the lines are read again
 var _rest_token := 0
@@ -4283,10 +4285,13 @@ func refresh_view() -> bool:
 	else:
 		var mine := _view_asks
 		var fetched: Dictionary = await api.fetch_bytes(glb_path(true))
-		if mine != _view_asks: # the copy has been given something newer, or is about to be
-			return true
+		if mine != _view_asks: # the copy has been given something newer, or is about to be: that one says whether it is shown
+			while _view_shown[0] != _view_asks:
+				await _view_settled
+			return _view_shown[1]
 		if not fetched["ok"] or table.table_copy == null:
 			table.set_status("Couldn't update the picture: %s" % str(fetched["error"]))
+			_settle_view(false)
 			return false
 		table.show_filtered_view(fetched["bytes"])
 	if highlight != null and table.table_copy != null:
@@ -4296,7 +4301,13 @@ func refresh_view() -> bool:
 	bodies.clear()
 	table.build.relight()
 	view_changed.emit()
+	_settle_view(true)
 	return true
+
+
+func _settle_view(shown: bool) -> void:
+	_view_shown = [_view_asks, shown]
+	_view_settled.emit()
 
 
 func forget_features(ids: Array) -> void:
@@ -4373,6 +4384,8 @@ func _put_shape(pid: String, node: Variant, glb: PackedByteArray, left := false)
 		_rebuild_markers() # the part changed size (or a new part got its first feature, or lost it): the plane squares were sized to the old shape
 	if view_is_filtered():
 		await refresh_view() # the table's copy shows the part with the Build tree's hidden / rolled-back features applied
+	else:
+		_settle_view(true)
 	if highlight != null:
 		highlight.invalidate(table.table_copy)
 	edges.clear()

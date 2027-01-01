@@ -672,3 +672,40 @@ func _no_answers() -> void:
 			same("...made again, with the change", [b.server.frames.keys(), b.stored(), edit.run.feature_id], [["frame-2"], ["a", "c"], "frame-2"])
 		else:
 			same("...and it stays away", [b.server.frames.size(), edit.run.feature_id], [0, ""])
+	# ...with its sketch, or something else that the server needs to make it again.
+	for named in [true, false]:
+		b = Bench.new(tube)
+		b.run.change(b.run.state.with_whole_sketch("sk", "", tube, b.run.new_id))
+		edit = Bench.new(tube, b.server.feature("frame-1"), b.server)
+		edit.run.new_id = func() -> String: return "src-9"
+		b.server.frames.clear()
+		var asked := [0]
+		b.server.before = func(call: String) -> Variant:
+			if not call.begins_with("create"):
+				return null
+			asked[0] += 1
+			if asked[0] > 9: # (it would go on for ever)
+				edit.run.end()
+			return Fake.refusal({"type": "line_missing", "source_id": "src-1"}) if named and asked[0] == 1 else (Fake.refusal({"type": "fabrication_failed"}) if not named else null)
+		edit.run.change(edit.run.state.with_lines([edit.line("c", "other")], tube, edit.run.new_id))
+		await edit.run.settled()
+		if named:
+			same("a frame that can not be made again with its sketch is made without it", [asked[0], b.stored(), edit.run.error != "", edit.run.can_undo()], [2, ["c"], true, true])
+		else:
+			same("one that is refused altogether stays open, with the reason", [asked[0], edit.run.error != "", edit.run.can_retry, await edit.run.finish()], [2, true, true, false])
+			say("...and Cancel closes it", await edit.run.cancel() and b.server.frames.is_empty())
+	for found in [true, false]:
+		b = Bench.new(tube)
+		b.tap("a")
+		edit = Bench.new(tube, b.server.feature("frame-1"), b.server)
+		edit.run.new_id = func() -> String: return "src-9"
+		b.server.frames.clear()
+		if found:
+			b.server.after = func(call: String) -> Variant: return b.server.no_answer if call.begins_with("create") else null
+		else:
+			b.server.before = func(call: String) -> Variant: return b.server.no_answer if call.begins_with("create") else null
+		edit.tap("c")
+		await edit.run.settled()
+		b.server.after = Callable()
+		b.server.before = Callable()
+		same("Cancel after making it again got no answer (made: %s)" % found, [await edit.run.cancel(), b.stored()], [true, ["a"] if found else ["no frame"]])
