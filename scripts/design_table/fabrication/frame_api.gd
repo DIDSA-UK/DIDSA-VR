@@ -63,9 +63,8 @@ static func _path(part_id: String, rest: String) -> String:
 	return "/document/parts/%s/%s" % [part_id, rest]
 
 
-func create(part_id: String, state: Dictionary, insert_before := "") -> Dictionary:
-	## `insert_before`: the feature it goes before, if not at the end.
-	return await _ask(HTTPClient.METHOD_POST, _path(part_id, "fabrication-features") + ("" if insert_before == "" else "?insert_before=" + insert_before.uri_encode()), {"state": state})
+func create(part_id: String, state: Dictionary) -> Dictionary:
+	return await _ask(HTTPClient.METHOD_POST, _path(part_id, "fabrication-features"), {"state": state})
 
 
 func read(part_id: String, feature_id: String) -> Dictionary:

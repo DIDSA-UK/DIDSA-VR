@@ -38,11 +38,9 @@ var _redo: Array = []
 var _cancelling := false
 var went: Array = [] ## the features that are gone since the frame was taken away: itself, and what was built on it
 var own_ids: Array = [] ## the ids the frame itself had: another one when it had to be made again
-var still_here: Variant = null ## the ids of the features the part had when somebody else turned out to have deleted the frame; null: that did not happen, or was not answered
-var after: Array = [] ## the features that came after the frame when it was opened
-var _insert_before := "" ## the first of them that is left: a frame that is made again goes before it. (Edges go by their number, and what comes after the frame may have changed the numbers.)
+var deleted := false ## somebody else deleted the frame while it was open: Done and Cancel both close it then, and nothing is changed any more
+var still_here: Variant = null ## the ids of the features the part had then; null: no answer
 var _would_go: Array = [] ## what the server says would go with it
-var _gone_elsewhere := false ## the frame was deleted by somebody else while it was open
 var _perhaps_gone := false ## taking the frame away got no answer
 var _unsure := false ## a call got no answer, so it may have been done all the same
 var _sent_ids := []
@@ -71,11 +69,11 @@ func end() -> void:
 # --- What the user does --------------------------------------------------------------------
 
 func can_undo() -> bool:
-	return not _undo.is_empty() and not closing
+	return not _undo.is_empty() and not closing and not deleted
 
 
 func can_redo() -> bool:
-	return not _redo.is_empty() and not closing
+	return not _redo.is_empty() and not closing and not deleted
 
 
 func set_focus(to: Dictionary) -> void:
@@ -90,7 +88,7 @@ func set_focus(to: Dictionary) -> void:
 
 func change(next: FrameState, step: Variant = null) -> bool:
 	## Makes `next` the frame. False when it is that already. Changes one after the other with the same `step` (a number that is stepped) are undone together.
-	if closing or ended or next.same(state):
+	if closing or ended or deleted or next.same(state):
 		return false
 	if step == null or step != _step or _undo.is_empty():
 		_undo.append(state)
@@ -159,7 +157,7 @@ func is_changed() -> bool:
 
 func _behind() -> bool:
 	# Unsure whether the last call was done: the frame is sent again even when it is back to what was taken before.
-	return not state.is_empty() if feature_id == "" else _unsure or not state.same(_accepted)
+	return not deleted and (not state.is_empty() if feature_id == "" else _unsure or not state.same(_accepted))
 
 
 func _start() -> void:
@@ -173,6 +171,10 @@ func _catch_up() -> void:
 		var sent := state
 		var r := await _send(sent)
 		if ended:
+			break
+		if deleted:
+			error = r["words"]
+			changed.emit()
 			break
 		if not r["ok"]:
 			if r["refused"].is_empty():
@@ -203,20 +205,18 @@ func _send(sent: FrameState) -> Dictionary:
 	if is_new:
 		for s in sent.sources():
 			_sent_ids.append(str(s["id"]))
-		r = await api.create(part_id, sent.json, _insert_before)
+		r = await api.create(part_id, sent.json)
 	else:
 		r = await api.put_state(part_id, feature_id, sent.json)
-		if r["code"] == 404 and not ended: # it did go (or somebody else deleted it), and the user went on with it: it is made again
-			var left: Variant = await api.feature_ids(part_id)
-			if ended or left == null: # (then it is asked again)
-				return r
-			_gone_elsewhere = not _perhaps_gone
+		if r["code"] == 404 and not _perhaps_gone and not ended:
+			deleted = true
 			_has_gone()
-			if _gone_elsewhere:
-				still_here = left
-			var behind := after.filter(func(id: String) -> bool: return left.has(id))
-			_insert_before = "" if behind.is_empty() else behind[0]
-			if sent.is_empty() or _gone_elsewhere and _cancelling: # (as was asked; and after Cancel it stays as others left it)
+			r["words"] = "The frame was deleted somewhere else. Done closes it"
+			still_here = await api.feature_ids(part_id)
+			return r
+		if r["code"] == 404 and not ended: # it did go, and the user went on with it: it is made again
+			_has_gone()
+			if sent.is_empty(): # (as was asked)
 				_accepted = sent
 				return {"ok": true}
 			return await _send(sent)
@@ -295,18 +295,10 @@ func _take_refusal(r: Dictionary, sent: FrameState) -> void:
 	var had := _accepted.sources().map(func(s: Dictionary) -> String: return str(s["id"]))
 	var blamed := str(r["refused"].get("source_id", ""))
 	var bad := sent.sources().filter(func(s: Dictionary) -> bool: return blamed != "" and str(s["id"]) == blamed)
-	var named := not bad.is_empty()
-	if not named:
+	if bad.is_empty():
 		bad = sent.sources().filter(func(s: Dictionary) -> bool: return not had.has(str(s["id"])))
 	var ids := bad.map(func(s: Dictionary) -> String: return str(s["id"]))
-	# A frame that was deleted elsewhere is being made again: the server has none to go back to, and what it took last may be what it refuses now.
-	var again := feature_id == "" and not _accepted.is_empty()
-	if again and not named and sent.same(_accepted):
-		can_retry = true
-		return
-	if again and named:
-		_accepted = ids.reduce(func(left: FrameState, id: String) -> FrameState: return left.without_source(id), _accepted)
-	if not bad.is_empty() and (again and named or not bad.any(func(s: Dictionary) -> bool: return FrameState.whole_sketch_of(s) != "")):
+	if not bad.is_empty() and not bad.any(func(s: Dictionary) -> bool: return FrameState.whole_sketch_of(s) != ""):
 		var without := func(of: FrameState) -> FrameState: return ids.reduce(func(left: FrameState, id: String) -> FrameState: return left.without_source(id), of)
 		state = without.call(state)
 		_undo = _undo.map(without)
@@ -347,6 +339,8 @@ func finish() -> bool:
 	_start()
 	changed.emit()
 	await settled()
+	if deleted:
+		return true
 	# An error by now is about the last pulls: the user is to see it.
 	if error == "" and not _behind() and (not state.is_empty() or await _remove()):
 		return true
@@ -364,20 +358,13 @@ func cancel() -> bool:
 	changed.emit()
 	await settled()
 	var done := true
-	if before != null and feature_id == "" and _unsure: # (making it again got no answer)
-		var looked := await _look_for_made()
-		done = looked["ok"]
-		error = looked["words"]
-		_unsure = not done
-	if not done:
-		pass
-	elif before == null:
+	if deleted:
+		return true
+	if before == null:
 		done = await _remove()
-	elif feature_id == "" and _gone_elsewhere:
-		pass
 	elif not _accepted.same(before) or _unsure or feature_id == "":
 		var r := await _send(before)
-		done = r["ok"]
+		done = r["ok"] or deleted
 		error = "" if done else r["words"]
 		if not done and r["unsure"]:
 			_unsure = true # (it may have been put back all the same: then what is here is sent again)

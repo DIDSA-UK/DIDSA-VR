@@ -176,9 +176,6 @@ func _enter(edit: Dictionary) -> void:
 	if its.is_empty() and not store.recent.is_empty():
 		its = store.recent[0]
 	run = Run.new(api, editor.part_id, its, edit)
-	var at: int = -1 if edit.is_empty() else table.build.index_of(run.feature_id)
-	if at >= 0:
-		run.after = table.build.features.slice(at + 1).map(func(f: Dictionary) -> String: return str(f.get("id", "")))
 	busy = false
 	pointed = {}
 	_layout = null
@@ -236,10 +233,13 @@ func exit() -> bool:
 	if not saved:
 		_stay_open("The frame is not finished")
 		return false
+	if r.deleted:
+		await _close_deleted(r)
+		return true
 	var changed := r.is_changed()
 	var gone := r.feature_id == ""
 	if r.before != null and not r.went.is_empty():
-		_forget(r)
+		editor.forget_features(r.went)
 	var made := r.before == null and not gone
 	if made:
 		editor.feature_stack.append(r.feature_id)
@@ -250,7 +250,7 @@ func exit() -> bool:
 		editor.redo_stack.clear() # a new action: what was taken back can't be put back any more
 	_close()
 	if made or r.before != null and changed:
-		await _rebuilt("Frame kept." if made else ("Every line was taken out, so the frame is gone." if gone else ("Frame changed. It had been deleted somewhere else, so it was made again." if r.still_here != null else "Frame changed.")))
+		await _rebuilt("Frame kept." if made else ("Every line was taken out, so the frame is gone." if gone else "Frame changed."))
 	else:
 		_show_as_it_was(r)
 		table.set_status("No line was taken, so there is no frame." if r.before == null else "Frame closed. Nothing was changed.")
@@ -278,13 +278,13 @@ func cancel() -> bool:
 	if not put_back:
 		_stay_open("The frame could not be put back")
 		return false
+	if r.deleted:
+		await _close_deleted(r)
+		return true
 	_close()
 	if r.before != null and not r.went.is_empty(): # (it was taken away in between, and is made again)
-		_forget(r)
+		editor.forget_features(r.went)
 		editor.redo_stack.clear()
-		if r.feature_id == "":
-			await _rebuilt("The frame was deleted somewhere else, and is gone.")
-			return true
 		await _rebuilt("The frame is as it was. What was built on it is gone." if r.went.any(func(id: String) -> bool: return not id in r.own_ids) else "The frame is as it was.")
 		return true
 	_show_as_it_was(r)
@@ -293,15 +293,18 @@ func cancel() -> bool:
 	return true
 
 
-func _forget(r: Run) -> void:
-	## Undo leaves out what went with the frame. When somebody else deleted it, that is all that the part did not have any more.
+func _close_deleted(r: Run) -> void:
+	## Somebody else deleted the frame: it stays so, and Undo leaves out what went with it.
 	var gone := r.went.duplicate()
 	if r.still_here != null:
 		for entry in editor.feature_stack:
 			var id := str(entry["id"]) if entry is Dictionary else str(entry)
 			if not r.still_here.has(id) and not gone.has(id):
 				gone.append(id)
+	_close()
 	editor.forget_features(gone)
+	editor.redo_stack.clear()
+	await _rebuilt("The frame was deleted somewhere else, and is gone.")
 
 
 func _show_as_it_was(r: Run) -> void:

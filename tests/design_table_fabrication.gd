@@ -478,17 +478,13 @@ func made_again() -> void:
 	rig.ed.feature_stack.assign([SKETCH, id, "on-the-frame", {"kind": "edit", "id": "on-the-frame", "type": "fillet", "payload": {}}])
 	frame.reopen(id)
 	await opened()
+	var kept: Dictionary = fake.frames[id]
 	fake.frames.erase(id)
 	frame.run.change(frame.run.state.with_gap(7.0))
 	rig.table.manager.deactivate()
-	say("a frame that somebody else deleted is made again at Done, and says so", await shut() and fake.frames.size() == 1 and not fake.frames.has(id) and said("made again"))
-	say("...and Undo tries nothing that went with it", rig.ed.feature_stack.size() == 2 and rig.ed.feature_stack[0] == SKETCH and rig.ed.feature_stack[1]["id"] == fake.frames.keys()[0])
-	frame.reopen(fake.frames.keys()[0])
-	await opened()
-	frame.run.change(frame.run.state.with_gap(0.0))
-	await settled()
-	rig.table.manager.deactivate()
-	await shut()
+	say("a frame that somebody else deleted stays away after Done, and that is said", await shut() and fake.frames.is_empty() and said("deleted somewhere else"))
+	say("...and Undo tries nothing that went with it", rig.ed.feature_stack == [SKETCH])
+	fake.frames["frame-1"] = kept
 	rig.ed.feature_stack.clear()
 
 

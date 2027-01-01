@@ -656,83 +656,21 @@ func _no_answers() -> void:
 	say("...and Done sends it again", await edit.run.finish() and b.stored() == ["a", "c"])
 
 	# Deleted by somebody else while it is open here.
-	for how in ["finish", "cancel"]:
-		b = Bench.new(tube)
-		b.tap("a")
-		edit = Bench.new(tube, b.server.feature("frame-1"), b.server)
-		edit.run.new_id = func() -> String: return "src-9"
-		b.server.frames.clear()
-		if how == "cancel":
-			b.server.before = func(_call: String) -> Dictionary: return b.server.no_answer # (so that the first to hear of it is Cancel)
-		edit.tap("c")
-		await edit.run.settled()
-		b.server.before = Callable()
-		say("a frame that somebody else deleted: %s closes it" % how, await edit.run.call(how) and edit.run.went == ["frame-1"], [edit.run.error, edit.run.went])
-		if how == "finish":
-			same("...made again, with the change", [b.server.frames.keys(), b.stored(), edit.run.feature_id], [["frame-2"], ["a", "c"], "frame-2"])
-		else:
-			same("...and it stays away", [b.server.frames.size(), edit.run.feature_id], [0, ""])
-	# ...where it was, before what came after it.
-	b = Bench.new(tube)
-	b.tap("a")
-	edit = Bench.new(tube, b.server.feature("frame-1"), b.server)
-	edit.run.new_id = func() -> String: return "src-9"
-	edit.run.after = ["gone", "other"]
-	b.server.frames["other"] = b.server.frames["frame-1"].duplicate(true)
-	b.server.frames.erase("frame-1")
-	edit.tap("c")
-	await edit.run.settled()
-	same("a frame is made again where it was", b.server.places, ["", "other"])
-	# One that was made just now, and its sketch is gone too: it is not asked for again for ever.
-	b = Bench.new(tube)
-	b.run.change(b.run.state.with_whole_sketch("sk", "", tube, b.run.new_id))
-	await b.run.settled()
-	b.server.frames.clear()
-	var times := [0]
-	b.server.before = func(call: String) -> Variant:
-		if not call.begins_with("create"):
-			return null
-		times[0] += 1
-		if times[0] > 9:
-			b.run.end()
-		return Fake.refusal({"type": "line_missing", "source_id": "src-1"})
-	b.run.change(b.run.state.with_gap(2.0))
-	await b.run.settled()
-	same("a new frame whose sketch is gone is refused once, and closes", [times[0], b.run.state.is_empty(), await b.run.finish()], [1, true, true])
-	# ...with its sketch, or something else that the server needs to make it again.
-	for named in [true, false]:
-		b = Bench.new(tube)
-		b.run.change(b.run.state.with_whole_sketch("sk", "", tube, b.run.new_id))
-		edit = Bench.new(tube, b.server.feature("frame-1"), b.server)
-		edit.run.new_id = func() -> String: return "src-9"
-		b.server.frames.clear()
-		var asked := [0]
-		b.server.before = func(call: String) -> Variant:
-			if not call.begins_with("create"):
-				return null
-			asked[0] += 1
-			if asked[0] > 9: # (it would go on for ever)
-				edit.run.end()
-			return Fake.refusal({"type": "line_missing", "source_id": "src-1"}) if named and asked[0] == 1 else (Fake.refusal({"type": "fabrication_failed"}) if not named else null)
-		edit.run.change(edit.run.state.with_lines([edit.line("c", "other")], tube, edit.run.new_id))
-		await edit.run.settled()
-		if named:
-			same("a frame that can not be made again with its sketch is made without it", [asked[0], b.stored(), edit.run.error != "", edit.run.can_undo()], [2, ["c"], true, true])
-		else:
-			same("one that is refused altogether stays open, with the reason", [asked[0], edit.run.error != "", edit.run.can_retry, await edit.run.finish()], [2, true, true, false])
-			say("...and Cancel closes it", await edit.run.cancel() and b.server.frames.is_empty())
-	for found in [true, false]:
-		b = Bench.new(tube)
-		b.tap("a")
-		edit = Bench.new(tube, b.server.feature("frame-1"), b.server)
-		edit.run.new_id = func() -> String: return "src-9"
-		b.server.frames.clear()
-		if found:
-			b.server.after = func(call: String) -> Variant: return b.server.no_answer if call.begins_with("create") else null
-		else:
-			b.server.before = func(call: String) -> Variant: return b.server.no_answer if call.begins_with("create") else null
-		edit.tap("c")
-		await edit.run.settled()
-		b.server.after = Callable()
-		b.server.before = Callable()
-		same("Cancel after making it again got no answer (made: %s)" % found, [await edit.run.cancel(), b.stored()], [true, ["a"] if found else ["no frame"]])
+	for is_new in [false, true]:
+		for how in ["finish", "cancel"]:
+			for first in [false, true]: # (whether Done or Cancel is the first to hear of it)
+				b = Bench.new(tube)
+				b.run.change(b.run.state.with_whole_sketch("sk", "", tube, b.run.new_id))
+				await b.run.settled()
+				var open_one := b if is_new else Bench.new(tube, b.server.feature("frame-1"), b.server)
+				b.server.frames.clear()
+				if first:
+					b.server.before = func(_call: String) -> Dictionary: return b.server.no_answer
+				open_one.turn(90)
+				await open_one.run.settled()
+				b.server.before = Callable()
+				var told: bool = first or open_one.run.error.contains("deleted somewhere else") and not open_one.run.can_retry and not open_one.run.can_undo() and not open_one.run.working()
+				var made: int = b.server.calls.filter(func(c: String) -> bool: return c.begins_with("create")).size()
+				var closes: bool = await open_one.run.call(how)
+				say("a frame that somebody else deleted stays away: %s closes it (new: %s, heard of it first: %s)" % [how, is_new, first], told and closes and b.server.frames.is_empty() and made == 1
+						and b.server.calls.filter(func(c: String) -> bool: return c.begins_with("create")).size() == 1, [told, closes, b.server.calls, open_one.run.error])

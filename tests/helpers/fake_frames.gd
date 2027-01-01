@@ -17,7 +17,6 @@ var warnings: Array = []
 var bent: Array = [] ## members that are one piece with others
 var also_go: Array = [] ## what is built on a frame
 var lost: Array = [] ## "preview" and "delete" (taking a frame away): done, but not answered
-var places: Array = [] ## before which feature each frame was made: "" at the end
 var listed: Array = [] ## what the cut list was asked for
 var meshed: Array = [] ## what was asked of POST .../mesh
 var before := Callable() ## (call) -> null for the usual, or an answer in its place; it may wait
@@ -165,8 +164,6 @@ func handle(method: int, path: String, body: Variant) -> Dictionary:
 		calls.append("delete")
 		frames.erase(path.get_file())
 		return ok({"id": path.get_file()})
-	var place := path.get_slice("insert_before=", 1) if path.contains("insert_before=") else ""
-	path = path.get_slice("?", 0)
 	var rest := path.get_slice("/fabrication-features", 1).split("/", false)
 	var id: String = "" if rest.is_empty() else rest[0]
 	if rest.size() == 2 and rest[1] == "joint-options":
@@ -184,7 +181,6 @@ func handle(method: int, path: String, body: Variant) -> Dictionary:
 		return refusal("Unknown feature", 404)
 	if id == "":
 		_made += 1
-		places.append(place)
 		id = "frame-%d" % _made
 	frames[id] = body["state"]
 	instead = await after.call(call) if after.is_valid() else null
