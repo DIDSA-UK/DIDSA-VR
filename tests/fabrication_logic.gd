@@ -171,6 +171,10 @@ func _choices() -> void:
 	var both := now.with_changes(before, after)
 	same("changes go on top of what another change made", [both.sources().size(), both.choice_of(ids[0])["turn"], both.choice_of(ids[0])["mirror"], both.joints()[0]["kind"], both.gap()], [2, 180, true, "open", 2])
 	say("and back", both.with_changes(after, before).joints().is_empty())
+	var mitred := before.with_joint(joint.call("mitre", ["x:a", "y:b"]))
+	for theirs in [["x:a", "y:b", "z:a"], ["x:a", "z:a"]]:
+		var merged := before.with_joint(joint.call("open", theirs)).with_joint(joint.call("open", ["p:on", "q:on"])).with_changes(before, mitred)
+		same("a joint chosen here counts before one chosen meanwhile for that corner", [merged.choice_for(["x:a", "y:b", "z:a"])["kind"], merged.choice_for(["p:on", "q:on"])["kind"]], ["mitre", "open"])
 
 
 func _lines() -> void:
