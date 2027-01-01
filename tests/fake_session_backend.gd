@@ -15,6 +15,7 @@ var hub_advertised := ""
 var glb: PackedByteArray = FileAccess.get_file_as_bytes("res://tests/fixtures/session_assembly.glb")
 var glb_variant: PackedByteArray = PackedByteArray() ## served after bump() when set (a "changed" mesh)
 var glbs: Dictionary = {} ## part id -> its own, where that is not `glb`
+var broken: Dictionary = {} ## part id -> the status its glb is answered with
 var tokens: Dictionary = {} ## live token -> true
 var revoked: Array = []
 var log: Array = []
@@ -74,6 +75,8 @@ func handle(method: int, url: String, headers: Array, body: String) -> Dictionar
 			return _json(200, {"rev": rev, "root_part_id": "part-root", "expires_at": Time.get_unix_time_from_system() + 43200.0})
 		return _json(404, {"detail": "view-state is for a view token"})
 	if path.ends_with("/assembly-mesh.glb"):
+		if broken.has(path.get_slice("/", 3)):
+			return _json(broken[path.get_slice("/", 3)], {"detail": "no"})
 		var etag := "\"%d-%d\"" % [rev, query.hash()]
 		if token_ok and h.get("if-none-match", "") == etag:
 			var not_modified := _empty(304)

@@ -295,6 +295,7 @@ func _on_message(message: Dictionary) -> void:
 			_on_poses(message)
 		"visibility":
 			_hidden = message.get("hidden", [])
+			_asked_for.clear() # (something may be shown again that this model does not have)
 			_apply_visibility(false)
 		"section":
 			_section = message
@@ -576,11 +577,13 @@ func _refetch_all() -> bool:
 	if not active or _model_differs(source):
 		return false # (the session ended, or another model came in while this was fetched: these bytes are the old document's, nothing of them is shown, indexed or placed)
 	if not fetched["ok"]:
+		_asked_for.clear() # (what it was read for is asked for again at the next change)
 		_fail(str(fetched["error"]))
 		return true
 	if not bool(fetched["changed"]):
 		return true # a 304: the same revision as the one shown
 	if not main.session_show_model(fetched["bytes"], true): # (the same document, re-read: the viewer's Find words stay)
+		_asked_for.clear()
 		_fail("The presenter's changed model could not be read.")
 		return true
 	if _have_place:

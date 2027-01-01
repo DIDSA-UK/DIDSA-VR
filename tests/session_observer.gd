@@ -259,6 +259,19 @@ func _initialize() -> void:
 		await _wait(0.6)
 		gets.append(backend.requests_to("assembly-mesh.glb").size() - root_gets)
 	_check(gets == [2, 1] and main.session_world_parts().size() == 4, "a part that is not in the whole model is looked for there once (%s)" % [gets])
+	presenter.send_state({"t": "visibility", "hidden": ["occ-nut"]})
+	gets = []
+	for failing in [true, false, false]: # shown or hidden meanwhile: it is looked for again, and once more when the model could not be read
+		if failing:
+			backend.broken["part-root"] = 500
+		root_gets = backend.requests_to("assembly-mesh.glb").size()
+		backend.bump()
+		presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-sub"]})
+		await _wait(0.6)
+		gets.append(backend.requests_to("assembly-mesh.glb").size() - root_gets)
+		backend.broken.clear()
+	presenter.send_state({"t": "visibility", "hidden": []})
+	_check(gets == [2, 2, 1], "...again when what is hidden changed, and again when the model could not be read (%s)" % [gets])
 	(others["nodes"] as Array)[-1]["extras"]["occurrence_id"] = "occ-nut"
 	others["nodes"][-1]["extras"]["instance_path"] = "occ-nut"
 	others["nodes"][-1]["extras"]["owner_part_id"] = "part-nut"

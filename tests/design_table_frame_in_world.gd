@@ -157,6 +157,13 @@ func before_it() -> void:
 	var far := there(points["b"])
 	await rig.aim(post + (post - far).normalized() * 0.3, far)
 	say("a member goes before a joint far behind it", frame.pointed.get("member", "") == id_of("cd"))
+	# From afar the dot is larger: a laser on it, but on a thin member first, that comes from it towards the user.
+	for m in shown._members:
+		m[3] = 2.0
+	var beam := there(on_line("bc", 0.3))
+	await rig.aim(beam + Vector3(0.9, 0.2, 0.5).normalized() * 4.0, beam)
+	say("a joint some metres away is found beside its own member", frame.pointed.get("joint", []).has(id_of("bc") + ":a"))
+	shown._layout = null
 	# A room that is open round the joint.
 	RoomRegistry.rooms.append(RoomVolume.make(Transform3D(Basis.IDENTITY, at), Vector3.ONE * 0.1))
 	await rig.aim(from, at)

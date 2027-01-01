@@ -30,7 +30,7 @@ var _line: MeshInstance3D
 var _dress_key := []
 var _hovered := []
 var _layout: FrameLayout = null
-var _members: Array = [] ## [id, from, to, half its section] of each line of each member, in the part's mm
+var _members: Array = [] ## [id, from, to, half its section, the id of the whole member] of each line of each member, in the part's mm
 
 
 func _init() -> void:
@@ -106,13 +106,16 @@ func follow(faces: bool) -> void:
 
 
 func under(its: FrameLayout, origin: Vector3, dir: Vector3) -> Dictionary:
-	## {joint} or {member} with its {distance}: what the laser is on here, or {}. Of the members the nearest; a joint goes before that one when it is at it or nearer, as
-	## it is inside its members. Nothing where a room cuts the frame away, or when a part of the arena stands before it.
+	## {joint} or {member} with its {distance}: what the laser is on here, or {}. Of the members the nearest; a joint goes before that one when it is its own, or
+	## no further off. Nothing where a room cuts the frame away, or when a part of the arena stands before it.
 	if not visible or its == null:
 		return {}
 	var found := _member_under(its, origin, dir)
-	var within: float = float(found["distance"]) + maxf(found["half"] * 3.0, Look.DOT_REACH) if not found.is_empty() else INF
-	var joint := dots.under(self, origin, dir, within, _is_seen)
+	var within := INF
+	if not found.is_empty():
+		within = found["distance"] + maxf(found["half"] * 3.0, Look.DOT_REACH * maxf(found["distance"] / Look.WORLD_NEAR, 1.0))
+	var joint := dots.under(self, origin, dir, func(j: Dictionary, at: Vector3, distance: float) -> bool:
+		return _is_seen(at) and (distance < within or j["ends"].any(func(e: String) -> bool: return FrameState.member_of_end(e) == found["whole"])))
 	if not joint.is_empty():
 		found = joint
 	if found.is_empty() or _hidden_behind_a_part(origin, dir, found["distance"] - Look.WORLD_NEAR * 0.1):
@@ -132,7 +135,7 @@ func _member_under(its: FrameLayout, origin: Vector3, dir: Vector3) -> Dictionar
 		var distance := from.distance_to(near[0]) * scale
 		if near[0].distance_to(near[1]) <= maxf(m[3], Look.LINE_REACH / scale) and (best.is_empty() or distance < best["distance"]):
 			if _is_seen(global_transform * near[1]):
-				best = {"member": m[0], "distance": distance, "half": m[3] * scale}
+				best = {"member": m[0], "distance": distance, "half": m[3] * scale, "whole": m[4]}
 	return best
 
 
@@ -151,7 +154,7 @@ func _read(its: FrameLayout) -> void:
 		for id in m["line_ids"]:
 			var ends := its.segment_of(id)
 			if not ends.is_empty():
-				_members.append([id, ends[0], ends[1], half])
+				_members.append([id, ends[0], ends[1], half, m["id"]])
 
 
 func _hidden_behind_a_part(origin: Vector3, dir: Vector3, distance: float) -> bool:

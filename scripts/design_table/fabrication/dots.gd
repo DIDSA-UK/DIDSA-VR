@@ -49,8 +49,8 @@ func show_joints(layout: FrameLayout, open: Array, hovered: Array) -> void:
 	built += 1
 
 
-func under(part: Node3D, origin: Vector3, dir: Vector3, within := INF, seen := Callable()) -> Dictionary:
-	## {joint, distance} of the dot that the laser passes nearest, or {}: not further than `within`, and only where `seen(place in the world)`.
+func under(part: Node3D, origin: Vector3, dir: Vector3, allowed := Callable()) -> Dictionary:
+	## {joint, distance} of the dot that the laser passes nearest, or {}: of those that are `allowed(joint, place in the world, distance)`.
 	var cut: CutBox = CutBox.on(part)
 	var best := {}
 	var gap := Look.DOT_REACH
@@ -61,7 +61,7 @@ func under(part: Node3D, origin: Vector3, dir: Vector3, within := INF, seen := C
 		var world := part.global_transform * at
 		var along := (world - origin).dot(dir)
 		var off := world.distance_to(origin + dir * along) / (maxf(along / _near, 1.0) if _near > 0.0 else 1.0)
-		if along > 0.0 and along < within and off < gap and (not seen.is_valid() or seen.call(world)):
+		if along > 0.0 and off < gap and (not allowed.is_valid() or allowed.call(j, world, along)):
 			gap = off
 			best = {"joint": j, "distance": along}
 	return best
