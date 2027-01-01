@@ -233,6 +233,59 @@ func _initialize() -> void:
 	backend.bump()
 	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "all": true})
 	await _wait(0.6)
+	# A part that the presenter made since (New part, a frame on it): only what it is placed in is named, and the guest had no place for it.
+	backend.glb = SketchGlb.add(plain, {"part-frame": [SketchGlb.sketch("f1", [[Vector3(0, 0, 0), Vector3(400, 0, 0)]])]}, {"occ-made": "part-frame"}, [["occ-made", "Made", [0, 0, 200]]])
+	backend.bump()
+	_check(_part("occ-made") == null, "a part that is not there yet")
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-root"]})
+	await _wait(0.8)
+	_check(_part("occ-made") != null and main.session_world_parts().size() == 4, "...is there once a change names the part it is placed in")
+	_check(main.assembly_root.transform.is_equal_approx(place_before), "...and the model stays where it is")
+	root_gets = backend.requests_to("assembly-mesh.glb").size()
+	backend.bump()
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-root"]})
+	await _wait(0.6)
+	_check(backend.requests_to("assembly-mesh.glb").size() == root_gets + 1, "...a later change of it is one request again")
+	# One that the whole model does not have either (it is in a sub-assembly that is hidden there): asked for once.
+	var others: Dictionary = SketchGlb.json_of(backend.glb)
+	others["nodes"][-1]["extras"].merge({"owner_part_id": "part-sub", "occurrence_id": "occ-deep", "instance_path": "occ-sub/occ-deep"}, true)
+	others["nodes"][0]["extras"].merge({"owner_part_id": "part-sub"}, true) # (and its own body, which the model has under another name)
+	backend.glbs["part-sub"] = SketchGlb.with_json(backend.glb, others)
+	var gets: Array = []
+	for i in 2:
+		root_gets = backend.requests_to("assembly-mesh.glb").size()
+		backend.bump()
+		presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-sub"]})
+		await _wait(0.6)
+		gets.append(backend.requests_to("assembly-mesh.glb").size() - root_gets)
+	_check(gets == [2, 1] and main.session_world_parts().size() == 4, "a part that is not in the whole model is looked for there once (%s)" % [gets])
+	presenter.send_state({"t": "visibility", "hidden": ["occ-nut"]})
+	gets = []
+	for failing in [true, false, false]: # shown or hidden meanwhile: it is looked for again, and once more when the model could not be read
+		if failing:
+			backend.broken["part-root"] = 500
+		root_gets = backend.requests_to("assembly-mesh.glb").size()
+		backend.bump()
+		presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-sub"]})
+		await _wait(0.6)
+		gets.append(backend.requests_to("assembly-mesh.glb").size() - root_gets)
+		backend.broken.clear()
+	presenter.send_state({"t": "visibility", "hidden": []})
+	_check(gets == [2, 2, 1], "...again when what is hidden changed, and again when the model could not be read (%s)" % [gets])
+	(others["nodes"] as Array)[-1]["extras"]["occurrence_id"] = "occ-nut"
+	others["nodes"][-1]["extras"]["instance_path"] = "occ-nut"
+	others["nodes"][-1]["extras"]["owner_part_id"] = "part-nut"
+	backend.glbs["part-sub"] = SketchGlb.with_json(backend.glb, others)
+	main.session.observer._asked_for.clear()
+	root_gets = backend.requests_to("assembly-mesh.glb").size()
+	backend.bump()
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "parts": ["part-sub"]})
+	await _wait(0.6)
+	_check(backend.requests_to("assembly-mesh.glb").size() == root_gets + 1, "...and a sub-assembly's own body is no new part")
+	backend.glb = plain
+	backend.bump()
+	presenter.send_state({"t": "doc_changed", "rev": backend.rev, "all": true})
+	await _wait(0.6)
 	# queued behind a slow fetch: the newest revision wins and nothing is fetched twice for it
 	presenter.send_state({"t": "visibility", "hidden": []})
 	backend.delay_s = 0.3

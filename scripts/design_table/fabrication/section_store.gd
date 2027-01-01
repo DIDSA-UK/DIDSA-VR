@@ -1,5 +1,5 @@
 extends RefCounted
-## The sections used last, the favourites, and how bars are bought and sawn: kept in a file beside the app's settings, for every part. As the app's
+## The sections used last, the favourites, how bars are bought and sawn, and whether an open frame is shown in the world: kept in a file beside the app's settings, for every part. As the app's
 ## `section_preferences.dart` and the BuyingSettings of `cut_list.dart`.
 
 const FrameState := preload("res://scripts/design_table/fabrication/frame_state.gd")
@@ -12,6 +12,7 @@ const USUAL := {"stock_mm": 6000.0, "by_section": {}, "kerf_mm": 3.0, "trim_mm":
 
 var recent: Array = [] ## choices, the last one first
 var favourites: Array = []
+var in_world := true ## an open frame is shown at true size in the world, too
 var buying := USUAL.duplicate(true) ## as the server takes it
 
 
@@ -26,6 +27,7 @@ static func read() -> RefCounted:
 	if json.parse(text) == OK and json.data is Dictionary: # (else it is damaged, or not there yet)
 		store.recent = _choices(json.data.get("recent"))
 		store.favourites = _choices(json.data.get("favourites"))
+		store.in_world = json.data.get("in_world") != false
 		var stored: Variant = json.data.get("buying")
 		if stored is Dictionary:
 			# One the server refuses would keep the whole list away.
@@ -48,7 +50,7 @@ static func _choices(from: Variant) -> Array:
 func write() -> void:
 	var file := FileAccess.open(path(), FileAccess.WRITE)
 	if file != null:
-		file.store_string(JSON.stringify({"recent": recent, "favourites": favourites, "buying": buying}))
+		file.store_string(JSON.stringify({"recent": recent, "favourites": favourites, "buying": buying, "in_world": in_world}))
 
 
 static func index_in(choices: Array, choice: Dictionary) -> int:
@@ -67,6 +69,11 @@ func is_favourite(choice: Dictionary) -> bool:
 
 func set_favourite(choice: Dictionary, on: bool) -> void:
 	favourites = favourites.filter(func(c: Dictionary) -> bool: return not FrameState.same_json(c, choice)) + ([choice] if on else [])
+	write()
+
+
+func set_in_world(on: bool) -> void:
+	in_world = on
 	write()
 
 

@@ -1,7 +1,14 @@
 # Changelog
 
-Newest first. Dates are 2026. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
+Newest first. Dates are 2026 unless a year is given. Labels (Milestone, Phase, R-number) are the ones used in older docs and commit messages.
 "Verified" means headless, software-render or real-backend tests unless a headset is named. Headset testing is ongoing and informal and is not recorded per feature here. See `docs/status.md`.
+
+## Fabrication at true size in the room, and for guests (1 Jan 2027; DIDSA-CAD fabrications plan, brief H2; headless, software render, a local backend and hub, **not run on a headset**)
+
+- An open frame also stands in the world where its part is, and follows each change. A joint or a member can be pulled on there, with the same choices. **Show in the world** turns it off.
+- Guests of a live session see an open frame and its changes, and parts that were made since they joined.
+- Fixed: a part that was taken away while hosting gave errors in the presenter's stream.
+- Tests: new `design_table_frame_in_world`, `e2e_session_frame`.
 
 ## Fabrication on the design table (31 Dec; DIDSA-CAD fabrications plan, brief H1; headless, software render and a local backend, **not run on a headset**)
 

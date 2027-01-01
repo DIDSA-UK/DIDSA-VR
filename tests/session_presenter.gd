@@ -226,6 +226,21 @@ func _initialize() -> void:
 	var changed := _of("doc_changed")
 	_check(changed.size() == 1 and changed[0]["rev"] == backend.rev and changed[0]["parts"].has("part-bolt") and changed[0]["parts"].has("part-nut") and not changed[0].has("all"), "two swaps close together are ONE doc_changed, naming both parts, with the revision from the response header")
 	_check(backend.requests_to("/document/view-state").size() == probes_before, "...and no extra call was needed to learn the revision")
+	# a part that was made here since (New part on the design table): it came from no glb, so it has no instance path
+	var made: MeshInstance3D = main.add_blank_part("part-root", "occ-made", nut.transform)
+	made.mesh = nut.mesh
+	main.document_dirty = false
+	seen.clear()
+	main.tell_guests([made])
+	await _wait(0.8)
+	var of_made := _of("poses").filter(func(m: Dictionary) -> bool: return m["items"].any(func(i: Dictionary) -> bool: return i["path"] == "occ-made"))
+	_check(not of_made.is_empty() and _of("doc_changed").size() == 1 and _of("doc_changed")[0]["parts"] == ["part-root"], "a part made since hosting began: what it is placed in is named, and its place is sent under the path it has with the observers")
+	_check(main.session.marks.nodes_for_target({"path": "occ-made"}) == [made], "...and a mark that names it by that path finds it")
+	made.free()
+	seen.clear()
+	await _wait(0.5)
+	_check(_of("poses").is_empty(), "...and once it is gone again nothing more is sent of it")
+	probes_before = backend.requests_to("/document/view-state").size()
 	seen.clear()
 	backend.bump() # a change nobody noted
 	main.swap_part_mesh([bolt], bytes)

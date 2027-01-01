@@ -64,6 +64,12 @@ Scale and Navigate), Settings, Home, Calculator and Images; the design table clo
 Save, Add, server projects and switching server are refused with a line saying why; the landing's file, server and model rows are off and the pill says whose session it is. Leaving or the end of the
 session puts all of it back and puts the shared model away.
 
+## A part on the design table
+
+Guests see the part as the server has it: after each change that is done, and a frame (Fabrication) while it is still open. For an open frame the presenter's app says `doc_changed` when the user has rested for 2 s, or every 15 s
+(`table_frame.gd` `_keep_guests_told`; each costs the server the whole part once), and again after Cancel. The part on the table is published at its place in the world, and so is one made with New part while hosting; a guest that gets a part
+it has no place for reads the whole model once (`session_observer.gd` `_refetch_parts`). Guests see the frame only: not the dots, the small models or the lit members. Checked by `tests/e2e_session_frame.gd`.
+
 ## Two-device steps (to check it by hand)
 
 **You need:** the DIDSA-CAD backend and the hub running where **both devices can reach them**. The observer fetches the model from the address the presenter's *saved server* has, so that address must

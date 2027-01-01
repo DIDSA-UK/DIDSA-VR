@@ -341,7 +341,7 @@ func laser_on_part() -> bool:
 	var right: XRController3D = _table._right
 	if right == null or bool(right.get_meta("ui_hover", false)):
 		return false
-	if _table.editor != null and _table.editor.hovering:
+	if _table.editor != null and _table.editor.hovering and not _table.editor.frame.points_in_world(): # (the frame in the world is not the part on the table, which may be before it)
 		return true
 	if _table.sight.large:
 		return _table.sight.meets(right.global_position, -right.global_transform.basis.z)

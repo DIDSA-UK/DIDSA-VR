@@ -17,6 +17,7 @@ const Sections := preload("res://scripts/design_table/fabrication/sections.gd")
 const Store := preload("res://scripts/design_table/fabrication/section_store.gd")
 const MembersView := preload("res://scripts/design_table/fabrication/members_view.gd")
 const Dots := preload("res://scripts/design_table/fabrication/dots.gd")
+const FrameInWorld := preload("res://scripts/design_table/fabrication/frame_in_world.gd")
 const CornerModels := preload("res://scripts/design_table/fabrication/corner_models.gd")
 const JointCard := preload("res://scripts/design_table/fabrication/joint_card.gd")
 const MemberCard := preload("res://scripts/design_table/fabrication/member_card.gd")
@@ -39,6 +40,7 @@ var catalogue: Sections = null
 var store: Store = null
 var view: MembersView = null
 var dots: Dots = null
+var world: FrameInWorld = null ## the same at true size, where the part is in the world
 var models: CornerModels = null
 var joint: JointCard = null
 var member: MemberCard = null
@@ -46,7 +48,7 @@ var section_window: SectionWindow = null
 var cut_list: CutListWindow = null
 var busy := false ## Done or Cancel is waiting for the server
 
-var pointed := {} ## what the laser is on: {"option": i}, {"joint": ends}, {"line": a line that can be a member}, {"member": id}, {"no": why it can not be one}
+var pointed := {} ## what the laser is on: {"option": i}, {"joint": ends}, {"line": a line that can be a member}, {"member": id}, {"no": why it can not be one}; with "world" when it is on it there
 var _seat: Node3D = null
 var _edit_id := "" ## the frame the tile was pressed for by Edit
 var _opening := 0 ## counts, so that a late answer to an earlier request opens nothing
@@ -56,6 +58,9 @@ var _lines_key := []
 var _armed_until := 0
 var _said := ""
 var _option_words := []
+var _row_at: Variant = null ## where in the world the small models stand, for a joint that was opened there
+var _taken_at := 0 ## when the server last took a change (ms); 0: none since the frame was opened
+var _untold_since := 0 ## the first of the changes that the guests of a live session were not told of; 0: none
 var _for_members: Array = [] ## the members that the section window was opened for; empty: it is for the lines that are taken next
 
 
@@ -177,12 +182,19 @@ func _enter(edit: Dictionary) -> void:
 	_lines_key = []
 	_armed_until = 0
 	_said = ""
+	_row_at = null
+	_taken_at = 0
+	_untold_since = 0
 	_seat = table.seated
 	view = MembersView.new()
 	table.table_copy.add_child(view)
 	view.failed.connect(func(words: String) -> void: table.set_status("The members could not be drawn: %s" % words))
 	dots = Dots.new()
 	table.table_copy.add_child(dots)
+	world = FrameInWorld.new()
+	table.add_child(world)
+	world.setup(table, view)
+	world.shown = store.in_world and table._seat_shown # (a part that the user hid there stays so)
 	models = CornerModels.new()
 	table.add_child(models)
 	run.changed.connect(_on_changed)
@@ -276,6 +288,8 @@ func cancel() -> bool:
 
 
 func _show_as_it_was(r: Run) -> void:
+	if _taken_at > 0:
+		_tell_guests(r.part_id, table.seated) # (they may have seen it as it was in between)
 	if r.before != null:
 		editor.refresh_view()
 	table.build.reload()
@@ -298,6 +312,7 @@ func _rebuilt(said: String) -> void:
 		editor.sync_undo_redo()
 		table.set_status(said)
 	else:
+		_tell_guests(editor.part_id, on_table)
 		table.build.reload()
 		table.set_status("%s The part's shape couldn't be fetched again." % said)
 
@@ -336,12 +351,14 @@ func _detach() -> void:
 	member = null
 	_layout = null
 	pointed = {}
-	for n in [view, dots, models]:
+	for n in [view, dots, world, models]:
 		if is_instance_valid(n):
 			n.queue_free()
 	view = null
 	dots = null
+	world = null
 	models = null
+	table.world_preview.covered = false
 	if section_window != null:
 		section_window.close()
 
@@ -369,6 +386,8 @@ func _went_meanwhile(r: Run, seat: Variant, done: bool) -> void:
 	r.end()
 	if not is_instance_valid(table):
 		return
+	if _taken_at > 0:
+		_tell_guests(r.part_id, seat)
 	if r.is_changed() or not done:
 		table._main.mark_dirty()
 		editor.show_part_in_world(r.part_id, seat, not done) # (the part went back to the world before this was done)
@@ -423,6 +442,9 @@ func _on_changed() -> void:
 
 
 func _on_taken() -> void:
+	_taken_at = Time.get_ticks_msec()
+	if _untold_since == 0:
+		_untold_since = _taken_at
 	_draw_members()
 	if cut_list != null and cut_list.is_open():
 		cut_list.refresh()
@@ -431,6 +453,24 @@ func _on_taken() -> void:
 func _draw_members() -> void:
 	if run.feature_id != "" and view != null:
 		view.ask(api, run.part_id, run.feature_id, left_out().filter(func(id: String) -> bool: return id != run.feature_id), table._main.quality)
+
+
+func _keep_guests_told() -> void:
+	## Each frame: when the user rests, or after a while. Each time costs the server the whole part, and the user's own calls wait for that.
+	var now := Time.get_ticks_msec()
+	if _untold_since > 0 and not run.working() and (now - _taken_at >= Look.GUESTS_REST_MS or now - _untold_since >= Look.GUESTS_MOST_MS):
+		_untold_since = 0
+		_tell_guests(run.part_id, table.seated)
+
+
+func _tell_guests(part_id: String, node: Variant) -> void:
+	## Of a live session that is hosted here: they see the part as the server has it, the open frame with it.
+	if table._main.session != null and table._main.session.is_presenter():
+		table._main.tell_guests(await editor._copies_with(part_id, node))
+
+
+func points_in_world() -> bool:
+	return pointed.has("world")
 
 
 func lines() -> FrameLines:
@@ -524,12 +564,22 @@ func hover() -> void:
 	var origin := right.global_position
 	var dir := -right.global_transform.basis.z.normalized()
 	var its := layout()
-	models.follow(table.slab_size, table.pivot.basis * table.table_copy.basis)
+	if joint == null:
+		_row_at = null
+	if _row_at != null and is_instance_valid(table.seated):
+		models.stand(_row_at, table.seated.global_basis)
+	else:
+		models.follow(table.slab_size, table.pivot.basis * table.table_copy.basis)
+	world.follow(table._main.view_modes.shows_faces())
+	table.world_preview.covered = world.visible
+	_keep_guests_told()
 	view.set_faces(table._main.view_modes.shows_faces())
 	pointed = {}
 	var lit := {}
 	if not right.get_meta("ui_hover", false):
 		lit = _find(its, origin, dir)
+		if lit.is_empty():
+			lit = _find_in_world(its, origin, dir)
 	else:
 		models.hover(-1)
 	if not pointed.is_empty() and not editor._claim(lit["distance"]):
@@ -537,6 +587,9 @@ func hover() -> void:
 	editor.hovering = not pointed.is_empty()
 	editor.highlight.set_hover_entity(right, table.table_copy, lit.get("entity", {}) if editor.hovering else {})
 	dots.show_joints(its, run.focus.get("joint", []), pointed.get("joint", []))
+	if world.visible:
+		world.dots.show_joints(its, run.focus.get("joint", []), pointed.get("joint", []))
+		world.hover(its, pointed.get("member", "") if points_in_world() else "")
 
 
 func stands_before(origin: Vector3, dir: Vector3, distance: float) -> bool:
@@ -575,13 +628,39 @@ func _find(its: FrameLayout, origin: Vector3, dir: Vector3) -> Dictionary:
 	return {"distance": curve["distance"], "entity": curve}
 
 
+func _find_in_world(its: FrameLayout, origin: Vector3, dir: Vector3) -> Dictionary:
+	## The same for the frame in the world, where the laser is on nothing of the table that can be taken: what is behind the part on it or under its slab is not meant.
+	var found := world.under(its, origin, dir)
+	if found.is_empty():
+		return {}
+	var on_copy: Dictionary = editor._copy_ray(origin, dir)
+	if _meets_slab(origin, dir, found["distance"]) or float(on_copy.get("distance", INF)) < float(found["distance"]):
+		return {}
+	pointed = {"world": true}
+	if found.has("joint"):
+		pointed["joint"] = found["joint"]["ends"]
+		pointed["at"] = found["joint"]["at"]
+	else:
+		pointed["member"] = found["member"]
+	return found
+
+
+func _meets_slab(origin: Vector3, dir: Vector3, within: float) -> bool:
+	## Whether the laser goes through the table's slab before that. (Over the slab it may go on to what stands behind the table.)
+	var at: Variant = Plane(table.global_basis.y.normalized(), table.global_position).intersects_segment(origin, origin + dir * within)
+	if at == null:
+		return false
+	var on: Vector3 = table.to_local(at)
+	return absf(on.x) <= table.slab_size.x * 0.5 and absf(on.z) <= table.slab_size.y * 0.5
+
+
 func _member_under(its: FrameLayout, origin: Vector3, dir: Vector3) -> Dictionary:
 	## The member whose section the laser goes through, by its line.
 	if its == null:
 		return {}
 	var of_size := {}
 	for m in its.answer["members"]:
-		var half := _half_size(its.state.section_by_key(m["section"]).get("section", {}))
+		var half := FrameState.half_size(its.state.section_by_key(m["section"]).get("section", {}))
 		for id in m["line_ids"]:
 			var ends := its.segment_of(id)
 			if not ends.is_empty():
@@ -595,18 +674,16 @@ func _member_under(its: FrameLayout, origin: Vector3, dir: Vector3) -> Dictionar
 	return best
 
 
-static func _half_size(section: Dictionary) -> float:
-	var dims: Dictionary = section.get("dims", {})
-	var most := maxf(FrameState.number(dims.get("h")), maxf(FrameState.number(dims.get("b")), FrameState.number(dims.get("d"))))
-	return most * 0.5 if most > 0.0 else 25.0
-
-
 func press() -> void:
 	if run == null or busy or run.closing or pointed.is_empty():
 		return
 	if pointed.has("option"):
 		joint.take(pointed["option"])
 	elif pointed.has("joint"):
+		_row_at = null
+		if points_in_world():
+			var eye: Node3D = table._camera
+			_row_at = FrameInWorld.row_before(eye.global_position, world.global_transform * FrameLayout.vec(pointed["at"]), -eye.global_basis.z)
 		run.set_focus({"joint": pointed["joint"]})
 		table.set_status("Pull on one of the small models to make the corner that way. B goes back to the frame.")
 	elif pointed.has("no"):
@@ -789,6 +866,7 @@ func _frame_rows(open: bool) -> Array:
 		out.append({"id": "frame_whole", "text": "Whole sketch" if run.state.whole_source_of(one[0]).is_empty() else "Take sketch out", "group": "New members", "disabled": not open})
 	out.append({"id": "frame_gap", "text": "Gap at joints: %s" % Sections.mm_text(run.state.gap()), "group": "All of it", "disabled": not open})
 	out.append({"id": "frame_cut_list", "text": "Cut list", "group": "All of it", "disabled": run.answer.is_empty()})
+	out.append({"id": "frame_in_world", "text": "Show in the world", "toggle": true, "group": "All of it", "pressed": world.shown})
 	var its := layout()
 	if its != null:
 		var lost := its.lost_sources()
@@ -810,6 +888,9 @@ func on_option(id: String) -> void:
 		"frame_section", "member_section": ask_section()
 		"frame_whole": _whole_sketch_pressed()
 		"frame_cut_list": show_cut_list()
+		"frame_in_world":
+			world.shown = not world.shown
+			store.set_in_world(world.shown)
 		"frame_gap": _type_number("Gap at every joint (mm)", run.state.gap(), 0.0, func(mm: float) -> void: run.change(run.state.with_gap(mm), "gap"))
 		"lost": run.change(run.state.without_source(of))
 	if joint != null:
@@ -835,7 +916,9 @@ func on_option(id: String) -> void:
 			"member_place":
 				_make_section_window()
 				section_window.ask_place(api, member.section_of(member.ids[0])["section"], member.choice(), member.one_section())
-			"go_joint": run.set_focus({"joint": Array(of.split(","))})
+			"go_joint":
+				_row_at = null
+				run.set_focus({"joint": Array(of.split(","))})
 			"member_out": _take_out(member.line_ids())
 	editor._update_options()
 

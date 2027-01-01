@@ -14,6 +14,8 @@ var rev := 3
 var hub_advertised := ""
 var glb: PackedByteArray = FileAccess.get_file_as_bytes("res://tests/fixtures/session_assembly.glb")
 var glb_variant: PackedByteArray = PackedByteArray() ## served after bump() when set (a "changed" mesh)
+var glbs: Dictionary = {} ## part id -> its own, where that is not `glb`
+var broken: Dictionary = {} ## part id -> the status its glb is answered with
 var tokens: Dictionary = {} ## live token -> true
 var revoked: Array = []
 var log: Array = []
@@ -73,6 +75,8 @@ func handle(method: int, url: String, headers: Array, body: String) -> Dictionar
 			return _json(200, {"rev": rev, "root_part_id": "part-root", "expires_at": Time.get_unix_time_from_system() + 43200.0})
 		return _json(404, {"detail": "view-state is for a view token"})
 	if path.ends_with("/assembly-mesh.glb"):
+		if broken.has(path.get_slice("/", 3)):
+			return _json(broken[path.get_slice("/", 3)], {"detail": "no"})
 		var etag := "\"%d-%d\"" % [rev, query.hash()]
 		if token_ok and h.get("if-none-match", "") == etag:
 			var not_modified := _empty(304)
@@ -80,7 +84,7 @@ func handle(method: int, url: String, headers: Array, body: String) -> Dictionar
 			return not_modified
 		_glb_serves += 1
 		var out := {"result": HTTPRequest.RESULT_SUCCESS, "code": 200, "headers": PackedStringArray(["Content-Type: model/gltf-binary", "X-Document-Revision: %d" % rev] + (["ETag: " + etag] if token_ok else [])),
-			"body": glb_variant if not glb_variant.is_empty() and rev > 3 else glb}
+			"body": glbs.get(path.get_slice("/", 3), glb_variant if not glb_variant.is_empty() and rev > 3 else glb)}
 		return out
 	var parts := path.split("/")
 	if parts.size() == 4 and parts[2] == "parts" and method == HTTPClient.METHOD_GET:

@@ -13,6 +13,7 @@ const WorldPreview := preload("res://scripts/room/world_preview.gd")
 var table: Node3D
 var mode := WorldPreview.Mode.HIDDEN
 var pulse := false
+var covered := false ## the part as it is now stands there already: an open frame (fabrication/frame_in_world.gd)
 
 var _orig_mesh: Mesh
 var _proxy: MeshInstance3D
@@ -111,6 +112,7 @@ func refresh() -> void:
 		return
 	var seated: MeshInstance3D = table.seated
 	_proxy.global_transform = seated.global_transform
+	_proxy.visible = mode == WorldPreview.Mode.GHOST or not covered
 	var mat := _proxy.material_override as ShaderMaterial
 	if mode == WorldPreview.Mode.GHOST:
 		if _class != 10:

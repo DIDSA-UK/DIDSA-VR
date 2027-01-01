@@ -1,6 +1,6 @@
 extends "res://tests/design_table_fabrication.gd"
-## Pictures of a frame on the design table, for a person to look at, and a few pixels of each to check that it is really drawn: the section window, the members with their dots, a
-## joint with the small models of its corner, a member with its section to point at, the cut list, and a plane square to a line being placed (Create Plane). The members are plain bars here (the fake backend).
+## Pictures of a frame on the design table, for a person to look at, and a few pixels of each to check that it is really drawn: the section window, the members with their dots, the
+## same frame at true size in the room and a joint opened there, a joint with the small models of its corner, a member with its section to point at, the cut list, and a plane square to a line being placed (Create Plane). The members are plain bars here (the fake backend).
 ##   xvfb-run -a godot --path . --script res://tests/design_table_fabrication_render.gd -- <folder>     (default user://shots)
 
 const Look := preload("res://scripts/design_table/fabrication/look.gd")
@@ -81,6 +81,28 @@ func _init() -> void:
 	var f := await shot("frame", eye, mid)
 	say("the members are drawn", seen(f, world(on_line("bc", 0.3)), yellow) and seen(f, world(on_line("cd", 0.6)), yellow))
 	say("a dot is seen on a joint, though it is inside the members", seen(f, world(points["b"]), pale, 3))
+
+	# The room: the same frame at true size beside the table, and the table with it.
+	for p in get_nodes_in_group("grabbable_parts"):
+		p.visible = p == rig.box
+	rig.box.global_position = table.global_position + Vector3(0.75, -0.4, -0.5)
+	await rig.frames(4)
+	var there := func(mm: Array) -> Vector3: return rig.box.global_transform * Vector3(mm[0], mm[1], mm[2])
+	var back: Vector3 = table.global_position + Vector3(0.35, 0.75, 1.3)
+	var r := await shot("room", back, table.global_position + Vector3(0.5, 0.0, 0.0), 75.0)
+	say("the frame is seen in the room, too, and on the table as before", seen(r, there.call(on_line("bc", 0.3)), yellow) and seen(r, there.call(on_line("cd", 0.6)), yellow) and seen(r, world(on_line("bc", 0.3)), yellow))
+	say("...with a dot on its joint", seen(r, there.call(points["b"]), pale, 4))
+	var at: Vector3 = there.call(points["b"])
+	table._camera.global_position = at + Vector3(-0.1, 0.35, 1.2)
+	await rig.aim(at + Vector3(0.2, 0.3, 0.9), at)
+	await rig.pull()
+	await rig.settle(func() -> bool: return frame.models.plates.size() == 3)
+	await rig.frames(4)
+	var o := await shot("room_joint", table._camera.global_position, at + Vector3(0.0, -0.05, 0.0), 75.0)
+	say("a joint that is opened there has its small models before the eyes", frame._row_at != null and seen(o, frame.models.plates[0]["model"].global_position, func(c: Color) -> bool: return yellow.call(c) or blue.call(c), 20))
+	say("...and is seen over them", seen(o, at, blue, 3) and range(3).all(func(i: int) -> bool: return _camera.unproject_position(at).y < _camera.unproject_position(frame.models.plates[i]["node"].global_transform * Vector3(0.0, Look.CORNER_SIZE * 0.5, 0.0)).y))
+	await b()
+	table._camera.global_position = eye
 
 	await laser_to(points["b"])
 	await rig.pull()
